@@ -350,6 +350,11 @@ export interface MultiCliWorkApi {
     refresh(): Promise<UsageSnapshot>;
     onChange(listener: (snapshot: UsageSnapshot) => void): () => void;
   };
+  /** 세션별 마지막 턴·git 상태의 로컬 인계 스냅샷(읽기 전용). */
+  handoff: {
+    local(): Promise<import("./handoff-types").LocalHandoffSnapshot>;
+    onChanged(listener: () => void): () => void;
+  };
   /** 폴더별 팀 보드 — 세션과 사용자의 공개 게시판, 세션 간 send 기록. */
   board: {
     list(projectId: string): Promise<BoardMessage[]>;

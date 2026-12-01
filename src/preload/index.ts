@@ -311,6 +311,14 @@ const api: MultiCliWorkApi = {
       return () => ipcRenderer.removeListener("usage:changed", handler);
     },
   },
+  handoff: {
+    local: () => ipcRenderer.invoke("handoff:local"),
+    onChanged(listener) {
+      const handler = () => listener();
+      ipcRenderer.on("handoff:local-changed", handler);
+      return () => ipcRenderer.removeListener("handoff:local-changed", handler);
+    },
+  },
   board: {
     list: (projectId) => ipcRenderer.invoke("board:list", projectId),
     post: (input) => ipcRenderer.invoke("board:post", input),

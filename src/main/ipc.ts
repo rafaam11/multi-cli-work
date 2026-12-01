@@ -47,6 +47,7 @@ import { driveKindLabel, isDriveKind } from "../shared/drive-kind";
 import { findFolderTemplate } from "../shared/folder-template";
 import { PC_ROOT_KEYS, type PcRootKey } from "../shared/settings-types";
 import type { WorkProjectRole } from "../shared/work-project-types";
+import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
 import {
   createDriveProjectFolder,
   driveNameKey,
@@ -812,6 +813,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("usage:state", () => dependencies.usage.state());
   ipc.handle("usage:history", () => dependencies.usageHistory?.list() ?? { samples: [] });
   ipc.handle("usage:refresh", () => dependencies.usage.refresh());
+  ipc.handle("handoff:local", () => dependencies.handoff?.local() ?? emptyLocalHandoffSnapshot());
   // 패인 머리줄의 "크기 되찾기". 입력할 때와 같은 길이다 — 기기가 갖고 있지 않으면 아무 일도 없다.
   ipc.handle("terminals:reclaim-size", (_event, sessionId: unknown) =>
     dependencies.sizes.desktopInput(nonEmptyString(sessionId, "Session id")),

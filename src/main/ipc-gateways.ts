@@ -25,6 +25,7 @@ import type { BoardMessage, BoardPostInput } from "../shared/board-types";
 import type { PresetLaunchInput, SessionPreset } from "../shared/preset-types";
 import type { SessionIndicatorsUpdate } from "../shared/terminal-types";
 import type { UsageSnapshot } from "../shared/usage-types";
+import type { LocalHandoffSnapshot } from "../shared/handoff-types";
 import { type AppSettings, type AppSettingsPatch } from "../shared/settings-types";
 import type { PcRootsInfo } from "../shared/pc-roots-types";
 import type { ProfileGateway } from "./profile/profile-gateway";
@@ -366,6 +367,7 @@ export interface MainIpcDependencies {
   indicators: SessionIndicatorsGateway;
   worktreeScripts: WorktreeScriptsGateway;
   usage: UsageGateway;
+  handoff?: { local(): LocalHandoffSnapshot };
   usageHistory?: { list(): Promise<import("../shared/usage-types").UsageHistorySnapshot> };
   windowControls: WindowControlsGateway;
   appVersion(): string;

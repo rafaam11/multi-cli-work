@@ -9,6 +9,7 @@ import type { ProjectTagsV1 } from "@shared/project-tags-types";
 import type { WorkspaceSnapshot } from "@shared/workspace-types";
 import type { SharedWorktree } from "@shared/worktree-types";
 import type { TerminalEvent } from "@shared/terminal-types";
+import { emptyLocalHandoffSnapshot } from "@shared/handoff-types";
 import type { RemoteViewAction } from "@shared/remote-types";
 import { DEFAULT_SETTINGS, mergeSettingsPatch, type AppSettings, type AppSettingsPatch } from "@shared/settings-types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -465,6 +466,10 @@ function createApi(options?: {
       state: vi.fn().mockResolvedValue({ claude: null, codex: null }),
       refresh: vi.fn().mockResolvedValue({ claude: null, codex: null }),
       onChange: vi.fn(() => () => undefined),
+    },
+    handoff: {
+      local: vi.fn(async () => emptyLocalHandoffSnapshot()),
+      onChanged: vi.fn(() => () => undefined),
     },
     board: {
       list: vi.fn().mockResolvedValue([]),

@@ -167,6 +167,7 @@ import { HumanInputTracker } from "./terminal/human-input-tracker";
 import { WorktreeScriptRunner } from "./projects/worktree-script-runner";
 import { claudeUsageAllowed, fetchClaudeUsage, parseClaudeUsage, readClaudeCredentials } from "./usage/claude-usage";
 import { readCodexUsage } from "./usage/codex-usage";
+import { HandoffService } from "./handoff/handoff-service";
 import { parseUsageSnapshot, UsageService, type ClaudeReading } from "./usage/usage-service";
 import { readWorktreeScripts, removeWorktreeScripts, setWorktreeScripts } from "./projects/worktree-scripts";
 import { aggregateTaskbarProgress, type TaskbarProgress } from "./window-progress";
@@ -609,6 +610,15 @@ export async function createDesktopRuntime(
   if (controlServer) sessionEnvironment[CONTROL_ENDPOINT_ENV] = controlServer.endpoint;
   await coordinator.initialize();
 
+  const handoff = new HandoffService({
+    turnDir: path.join(userData, "session-turns"),
+    storePath: path.join(userData, "handoff", "local.json"),
+    listSessions: () => coordinator.list(),
+    onCoordinatorEvent: (listener) => coordinator.onEvent(listener),
+    onChange: () => sendToMainWindow(host.getMainWindow(), "handoff:local-changed"),
+  });
+  void handoff.start().catch((error) => console.error("[handoff] start failed", error));
+
   const reviewRegistryPath = process.env.MULTI_CLI_WORK_PR_REVIEWS_PATH;
   const reviewService = new PullRequestReviewService({
     ...(reviewRegistryPath ? { registryPath: reviewRegistryPath } : {}),
@@ -1046,6 +1056,7 @@ export async function createDesktopRuntime(
         }),
     },
     usage: { state: () => usageService.snapshot(), refresh: () => usageService.refresh() },
+    handoff,
     worktreeScripts: {
       get: (projectId) => readWorktreeScripts(projectId, worktreeScriptsOptions),
       set: (projectId, scripts) => setWorktreeScripts(projectId, scripts, worktreeScriptsOptions),
@@ -1392,6 +1403,7 @@ export async function createDesktopRuntime(
     () => void nativeTheme.off("updated", syncClaudeTheme),
     () => activity.stop(),
     () => usageService.stop(),
+    () => handoff.stop(),
     () => coordinator.shutdown(),
     () => worker.dispose(),
   ]);

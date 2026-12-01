@@ -8,6 +8,7 @@ import { notionLinkCheck } from "../shared/notion-types";
 import type { PcRootsInfo } from "../shared/pc-roots-types";
 import { registerMainIpc, type IpcRegistrar } from "./ipc";
 import type { DeliveryRecord } from "../shared/delivery-types";
+import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
 
 function setup(
   options: {
@@ -293,6 +294,7 @@ function setup(
     applyImport: vi.fn(async () => ({ addedWorkProjects: 0, updatedWorkProjects: 0, addedFolders: 0, missingFolders: [], backupDir: "x" })),
   };
   const repoSync = { sync: vi.fn(async () => null), last: vi.fn(async () => null) };
+  const handoffSnapshot = { ...emptyLocalHandoffSnapshot(), writtenAt: "2026-12-01T00:00:00.000Z" };
   const sentRecord: DeliveryRecord = { id: "d1", projectId: "project-1", from: null, to: "session-1", text: "request", state: "held", reason: "working", createdAt: 1, settledAt: null };
   const deliveries = { enqueue: vi.fn(async () => sentRecord), list: vi.fn(() => [sentRecord]), edit: vi.fn(), drop: vi.fn(), sendNow: vi.fn(), move: vi.fn() };
   const board = { list: vi.fn(async () => []), post: vi.fn(async () => { throw new Error("unused"); }), recordDirect: vi.fn(async (_record: DeliveryRecord) => undefined) };
@@ -341,6 +343,7 @@ function setup(
     indicators: { snapshot: () => [] },
     worktreeScripts: { get: vi.fn(async () => null), set: vi.fn(async () => undefined), forget: vi.fn(async () => undefined) },
     usage: { state: () => ({ claude: null, codex: null }), refresh: async () => ({ claude: null, codex: null }) },
+    handoff: { local: vi.fn(() => handoffSnapshot) },
   });
   return {
     handlers,
@@ -383,11 +386,18 @@ function setup(
     chooseDirectory,
     saveTextFile,
     calls,
+    handoffSnapshot,
     onSessionSelected: options.onSessionSelected,
   };
 }
 
 describe("main IPC boundary", () => {
+  it("answers the local handoff snapshot read-only", async () => {
+    const { handlers, handoffSnapshot } = setup();
+
+    await expect(Promise.resolve(handlers.get("handoff:local")!({}))).resolves.toEqual(handoffSnapshot);
+  });
+
   it("reads and writes the native clipboard, rejecting non-string writes", async () => {
     const { handlers, clipboard } = setup();
 
