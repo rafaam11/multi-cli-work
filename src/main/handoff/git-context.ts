@@ -4,8 +4,16 @@ import { runReadOnlyGit } from "../projects/read-only-git";
 const GIT_TIMEOUT_MS = 3_000;
 const MAX_CHANGED_FILES = 50;
 
-function git(cwd: string, args: string[]): Promise<{ stdout: string; stderr: string }> {
-  return runReadOnlyGit(["-C", cwd, ...args], { windowsHide: true, timeout: GIT_TIMEOUT_MS });
+const STATUS_MAX_BUFFER = 16 * 1024 * 1024;
+
+function git(
+  cwd: string,
+  args: string[],
+  maxBuffer?: number,
+): Promise<{ stdout: string; stderr: string }> {
+  return runReadOnlyGit(["-C", cwd, ...args], { windowsHide: true, timeout: GIT_TIMEOUT_MS,
+    ...(maxBuffer ? { maxBuffer } : {}),
+  });
 }
 
 /** Drops user info (`user:token@`) from URL-style remotes; other forms (SCP style) pass through. */
@@ -47,7 +55,7 @@ export async function readGitContext(cwd: string): Promise<GitContext | null> {
   const [branch, head, status, counts, remote] = await Promise.allSettled([
     git(cwd, ["rev-parse", "--abbrev-ref", "HEAD"]),
     git(cwd, ["rev-parse", "HEAD"]),
-    git(cwd, ["-c", "core.quotepath=false", "status", "--porcelain=v1", "-z"]),
+    git(cwd, ["-c", "core.quotepath=false", "status", "--porcelain=v1", "-z"], STATUS_MAX_BUFFER),
     git(cwd, ["rev-list", "--left-right", "--count", "@{upstream}...HEAD"]),
     git(cwd, ["remote", "get-url", "origin"]),
   ]);
