@@ -44,6 +44,8 @@
 | `hooks/` | Claude 상태 훅 스크립트 (`claude-status.ps1` 또는 `claude-status.py`) |
 | `provider-hooks/` | Codex 세션 시작 훅 스크립트 (`codex-session-start.cjs`) |
 | `provider-status/` | 훅이 남기는 세션별 상태 파일. 임시 파일에서 원자적으로 교체된다 |
+| `session-turns/` | 세션별 마지막 요청(`<sessionId>.prompt.json`)과 답변(`<sessionId>.reply.json`). Claude·Codex 훅이 남긴다. 요청은 4,000자, 답변은 12,000자까지만 남기고 임시 파일에서 원자적으로 교체된다. 사라진 세션의 파일은 14일 뒤 지운다 |
+| `handoff/local.json` | 세션별 마지막 턴과 git 요약(브랜치·HEAD·변경 파일 50개까지·ahead/behind·origin, 주소의 사용자 정보는 지움). 턴 파일과 git에서 다시 만들 수 있는 캐시다. 닫힌 세션은 14일 보존하고 최대 200개 |
 | `claude-settings.json` | 위 훅만 얹은 Claude 설정 오버레이 |
 | `bin/` | jk-coding-cli 클라이언트와 명령 shim. 앱이 띄운 세션의 PATH 앞에 붙는다 |
 | `worktree-scripts/` | 워크트리 스크립트를 실행할 때 쓴 스크립트 파일(worktree id별) |
