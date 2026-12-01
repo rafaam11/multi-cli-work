@@ -396,6 +396,66 @@ describe("HandoffService", () => {
     }
   });
 
+  it("does not start git work for a refresh whose turn read finishes after stop", async () => {
+    sessions = [makeSession()];
+    await writeTurn(SID, "prompt", { prompt: "hello" });
+    const { service, readGit } = create();
+    await service.start();
+    readGit.mockClear();
+
+    // Hold the turn read: it resolves only after stop() has been called.
+    const realReadFile = fs.readFile;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = false;
+    const spy = vi.spyOn(fs, "readFile").mockImplementation(async (...args: Parameters<typeof fs.readFile>) => {
+      if (!held && String(args[0]).startsWith(turnDir)) {
+        held = true;
+        await gate;
+      }
+      return realReadFile(...args);
+    });
+    try {
+      emitCoordinator({ type: "status", sessionId: SID, status: "working" });
+      await vi.advanceTimersByTimeAsync(2000);
+      await until(() => held);
+
+      const stopping = service.stop();
+      await flush();
+      release();
+      await stopping;
+      expect(readGit).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps persisting and notifying after a change listener throws", async () => {
+    sessions = [makeSession()];
+    await writeTurn(SID, "prompt", { prompt: "first" });
+    const { service, onChange, log } = create();
+    await service.start();
+    onChange.mockClear();
+    onChange.mockImplementationOnce(() => {
+      throw new Error("listener exploded");
+    });
+
+    emitCoordinator({ type: "status", sessionId: SID, status: "working" });
+    await vi.advanceTimersByTimeAsync(2000);
+    await until(() => onChange.mock.calls.length === 1);
+    await flush();
+    expect(log).toHaveBeenCalledWith("handoff: change listener failed", expect.any(Error));
+
+    await writeTurn(SID, "prompt", { prompt: "second" });
+    emitCoordinator({ type: "status", sessionId: SID, status: "idle" });
+    await vi.advanceTimersByTimeAsync(2000);
+    await until(() => onChange.mock.calls.length === 2);
+    expect(service.local().sessions[0].lastPrompt?.text).toBe("second");
+    expect((await readStore()).sessions[0].lastPrompt?.text).toBe("second");
+  });
+
   it("waits for an in-flight refresh on stop and then stays silent", async () => {
     sessions = [makeSession()];
     await writeTurn(SID, "prompt", { prompt: "hello" });

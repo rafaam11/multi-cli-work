@@ -1403,8 +1403,8 @@ export async function createDesktopRuntime(
     () => void nativeTheme.off("updated", syncClaudeTheme),
     () => activity.stop(),
     () => usageService.stop(),
-    () => handoff.stop(),
     () => coordinator.shutdown(),
+    () => handoff.stop(),
     () => worker.dispose(),
   ]);
 

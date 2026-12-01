@@ -165,7 +165,16 @@ export class HandoffService {
       if (!live.has(record.sessionId) && record.closedAt === null) record.closedAt = closedAt;
     }
     await this.persist();
-    if (!this.stopped) this.options.onChange?.();
+    if (!this.stopped) this.notifyChange();
+  }
+
+  /** A throwing listener must not reject the refresh run or skip its rerun. */
+  private notifyChange(): void {
+    try {
+      this.options.onChange?.();
+    } catch (error) {
+      this.log("handoff: change listener failed", error);
+    }
   }
 
   private async loadStore(): Promise<void> {
@@ -235,7 +244,7 @@ export class HandoffService {
         // The write belongs to the pass, so a call made while it is pending still reruns below.
         if (persist && passChanged && !this.stopped) {
           await this.persist();
-          if (!this.stopped) this.options.onChange?.();
+          if (!this.stopped) this.notifyChange();
         }
       } while (this.rerun.has(sessionId) && !this.stopped);
       return changed;
@@ -258,6 +267,7 @@ export class HandoffService {
     }
     const turns = await readTurns(this.options.turnDir, sessionId);
     if (!hasTurns(turns) && !existing) return false;
+    if (this.stopped) return false;
     const git = await this.readGit(session.cwd).catch(() => null);
     if (this.stopped) return false;
     this.records.set(sessionId, buildSessionRecord(session, turns, git, this.nowIso()));
