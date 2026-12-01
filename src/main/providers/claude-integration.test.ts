@@ -339,8 +339,9 @@ ${options.marker === false ? "" : LINEAR_RECORD_MARKER}
       const statusDir = path.join(root, "status");
       const turnDir = options.turnDir === undefined ? path.join(root, "turns") : options.turnDir;
       const run = async (payload: Record<string, unknown>) => {
+        // Drop the live app's MULTI_CLI_WORK_* variables so the hook cannot write into its real directories.
         const env: Record<string, string | undefined> = {
-          ...process.env,
+          ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("MULTI_CLI_WORK_"))),
           MULTI_CLI_WORK_SESSION_ID: "s-1",
           MULTI_CLI_WORK_GENERATION: "g-1",
           MULTI_CLI_WORK_STATUS_DIR: statusDir,

@@ -32,8 +32,11 @@ describe("ensureCodexIntegration", () => {
   afterEach(async () => Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true }))));
 
   const runTurnHook = async (hookScriptPath: string, turnDir: string, payload: Record<string, unknown>) => {
+    // Drop the live app's MULTI_CLI_WORK_* variables so the hook cannot write into its real directories.
+    const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("MULTI_CLI_WORK_")));
     const child = promisify(execFile)(process.execPath, [hookScriptPath], { env: {
-      ...process.env, MULTI_CLI_WORK_SESSION_ID: "s-1", MULTI_CLI_WORK_GENERATION: "g-1", MULTI_CLI_WORK_TURN_DIR: turnDir, MULTI_CLI_WORK_PROJECT_BRIEF: "",
+      ...inherited, MULTI_CLI_WORK_SESSION_ID: "s-1", MULTI_CLI_WORK_GENERATION: "g-1", MULTI_CLI_WORK_TURN_DIR: turnDir,
+      MULTI_CLI_WORK_STATUS_DIR: path.join(path.dirname(turnDir), "status"),
     } });
     child.child.stdin?.end(JSON.stringify(payload));
     return (await child).stdout;
