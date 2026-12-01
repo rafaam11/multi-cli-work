@@ -31,6 +31,64 @@ describe("ensureCodexIntegration", () => {
   });
   afterEach(async () => Promise.all(roots.splice(0).map((root) => fs.rm(root, { recursive: true, force: true }))));
 
+  const runTurnHook = async (hookScriptPath: string, turnDir: string, payload: Record<string, unknown>) => {
+    const child = promisify(execFile)(process.execPath, [hookScriptPath], { env: {
+      ...process.env, MULTI_CLI_WORK_SESSION_ID: "s-1", MULTI_CLI_WORK_GENERATION: "g-1", MULTI_CLI_WORK_TURN_DIR: turnDir, MULTI_CLI_WORK_PROJECT_BRIEF: "",
+    } });
+    child.child.stdin?.end(JSON.stringify(payload));
+    return (await child).stdout;
+  };
+  const readTurn = async (turnDir: string, kind: "prompt" | "reply") =>
+    JSON.parse(await fs.readFile(path.join(turnDir, `s-1.${kind}.json`), "utf8")) as Record<string, unknown>;
+
+  it("records Codex prompt, reply and interrupt with turn_id and conversation id", async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-codex-hook-"));
+    roots.push(root);
+    const turnDir = path.join(root, "turns");
+    const { hookScriptPath } = await ensureCodexIntegration({ userData: root, codexHome: path.join(root, "codex") });
+    await runTurnHook(hookScriptPath, turnDir, { hook_event_name: "UserPromptSubmit", session_id: "codex-c1", turn_id: "t-1", prompt: "코덱스 요청" });
+    const prompt = await readTurn(turnDir, "prompt");
+    expect(prompt).toMatchObject({
+      sessionId: "s-1", provider: "codex", providerConversationId: "codex-c1", generation: "g-1", turnKey: "t-1", prompt: "코덱스 요청", truncated: false,
+    });
+    expect(prompt.at).toMatch(/Z$/);
+    await runTurnHook(hookScriptPath, turnDir, { hook_event_name: "Stop", session_id: "codex-c1", turn_id: "t-1", last_assistant_message: "완료" });
+    expect(await readTurn(turnDir, "reply")).toMatchObject({ provider: "codex", event: "Stop", message: "완료", turnKey: "t-1", truncated: false });
+    await runTurnHook(hookScriptPath, turnDir, { hook_event_name: "Interrupt", session_id: "codex-c1", turn_id: "t-2" });
+    expect(await readTurn(turnDir, "reply")).toMatchObject({ event: "Interrupt", message: null, turnKey: "t-2", truncated: false });
+  });
+
+  it("writes message null for a null last_assistant_message and still prints {} on Stop", async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-codex-hook-"));
+    roots.push(root);
+    const turnDir = path.join(root, "turns");
+    const { hookScriptPath } = await ensureCodexIntegration({ userData: root, codexHome: path.join(root, "codex") });
+    const stdout = await runTurnHook(hookScriptPath, turnDir, { hook_event_name: "Stop", session_id: "codex-c1", last_assistant_message: null });
+    expect(stdout).toBe("{}");
+    expect(await readTurn(turnDir, "reply")).toMatchObject({ event: "Stop", message: null, turnKey: null, truncated: false });
+  });
+
+  it("truncates a Codex prompt without splitting a surrogate pair", async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-codex-hook-"));
+    roots.push(root);
+    const turnDir = path.join(root, "turns");
+    const { hookScriptPath } = await ensureCodexIntegration({ userData: root, codexHome: path.join(root, "codex") });
+    await runTurnHook(hookScriptPath, turnDir, { hook_event_name: "UserPromptSubmit", session_id: "codex-c1", turn_id: "t-1", prompt: "a".repeat(3999) + "😀" });
+    expect(await readTurn(turnDir, "prompt")).toMatchObject({ prompt: "a".repeat(3999), truncated: true });
+  });
+
+  it("prints {} on Stop and writes no turn file when the turn directory cannot be written", async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-codex-hook-"));
+    roots.push(root);
+    const blocker = path.join(root, "blocker");
+    await fs.writeFile(blocker, "not a directory", "utf8");
+    const turnDir = path.join(blocker, "turns");
+    const { hookScriptPath } = await ensureCodexIntegration({ userData: root, codexHome: path.join(root, "codex") });
+    const stdout = await runTurnHook(hookScriptPath, turnDir, { hook_event_name: "Stop", session_id: "codex-c1", turn_id: "t-1", last_assistant_message: "완료" });
+    expect(stdout).toBe("{}");
+    await expect(fs.stat(turnDir)).rejects.toThrow();
+  });
+
   it("reports the owning terminal generation and Codex working directory from a real hook invocation", async () => {
     const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-codex-hook-"));
     roots.push(root);

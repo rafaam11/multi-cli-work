@@ -53,6 +53,48 @@ function writeStatus(event) {
     } catch {}
   }
 }
+// Turn record: the last prompt and the last reply of this session, one file each, for a later handoff.
+// Limits count UTF-16 code units (.length); a cut that would split a surrogate pair backs off one unit.
+function clipTurn(text, limit) {
+  if (text.length <= limit) return [text, false];
+  let cut = limit;
+  const last = text.charCodeAt(cut - 1);
+  if (last >= 0xD800 && last <= 0xDBFF) cut--;
+  return [text.slice(0, cut), true];
+}
+function writeTurn(event) {
+  const sessionId = process.env.MULTI_CLI_WORK_SESSION_ID;
+  const turnDir = process.env.MULTI_CLI_WORK_TURN_DIR;
+  if (!turnDir || !sessionId || !/^[a-zA-Z0-9-]+$/.test(sessionId)) return;
+  const name = event.hook_event_name;
+  let body;
+  if (name === "UserPromptSubmit") {
+    if (typeof event.prompt !== "string") return;
+    body = clipTurn(event.prompt, 4000);
+  } else if (name === "Stop") {
+    body = typeof event.last_assistant_message === "string" ? clipTurn(event.last_assistant_message, 12000) : [null, false];
+  } else if (name === "Interrupt") {
+    body = [null, false];
+  } else return;
+  fs.mkdirSync(turnDir, { recursive: true });
+  const record = {
+    sessionId,
+    provider: "codex",
+    providerConversationId: typeof event.session_id === "string" && event.session_id ? event.session_id : null,
+    generation: process.env.MULTI_CLI_WORK_GENERATION || null,
+    turnKey: typeof event.turn_id === "string" && event.turn_id ? event.turn_id : null,
+    at: new Date().toISOString(),
+  };
+  if (name === "UserPromptSubmit") record.prompt = body[0];
+  else { record.event = name; record.message = body[0]; }
+  record.truncated = body[1];
+  const target = path.join(turnDir, sessionId + (name === "UserPromptSubmit" ? ".prompt.json" : ".reply.json"));
+  const temporary = target + "." + process.pid + "." + Date.now() + "." + Math.random().toString(16).slice(2) + ".tmp";
+  try {
+    fs.writeFileSync(temporary, JSON.stringify(record), "utf8");
+    fs.renameSync(temporary, target);
+  } finally { fs.rmSync(temporary, { force: true }); }
+}
 // The work-project brief, in the same SessionStart shape the Claude hook prints. Non-ASCII goes out as
 // \\uXXXX so the console code page cannot mangle Korean on the way to Codex.
 function emitBrief() {
@@ -69,6 +111,7 @@ process.stdin.on("end", () => {
   try { event = JSON.parse(input); } catch { return; }
   if (!event || !["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "Interrupt"].includes(event.hook_event_name)) return;
   try { writeStatus(event); } catch {}
+  try { writeTurn(event); } catch {}
   if (event.hook_event_name === "SessionStart") { try { emitBrief(); } catch {} }
   if (["Stop", "Interrupt"].includes(event.hook_event_name)) process.stdout.write("{}");
 });
