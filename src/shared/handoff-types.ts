@@ -38,8 +38,9 @@ export interface GitChangedFile {
 export interface GitContext {
   branch: string;
   head: string;
-  changedFiles: GitChangedFile[];
-  changedCount: number;
+  /** null when `git status` failed (timeout, overflow): unknown, not "no changes". */
+  changedFiles: GitChangedFile[] | null;
+  changedCount: number | null;
   ahead: number | null;
   behind: number | null;
   remote: string | null;
