@@ -311,7 +311,7 @@ ${options.marker === false ? "" : LINEAR_RECORD_MARKER}
       for (const withTurnDir of [false, true]) {
         const { repo, run } = await fixture();
         const turnDir = path.join(path.dirname(repo), "turns");
-        const extraEnv: Record<string, string> = withTurnDir ? { MULTI_CLI_WORK_TURN_DIR: turnDir } : {};
+        const extraEnv: Record<string, string> = withTurnDir ? { MULTI_CLI_WORK_TURN_DIR: turnDir } : { MULTI_CLI_WORK_TURN_DIR: "" };
         await run({ hook_event_name: "SessionStart" }, extraEnv);
         await shellTool((input) => run(input, extraEnv), { between: () => git(repo, "commit", "--allow-empty", "-q", "-m", "two") });
         stops.push(await run({ hook_event_name: "Stop", last_assistant_message: "done" }, extraEnv));
