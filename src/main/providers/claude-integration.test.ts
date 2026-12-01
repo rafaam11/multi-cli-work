@@ -217,7 +217,7 @@ describe("Claude app-owned integration", () => {
 ${options.marker === false ? "" : LINEAR_RECORD_MARKER}
 `, "utf8");
       const stateDir = path.join(root, "session-linear");
-      const run = async (input: Record<string, unknown>) => {
+      const run = async (input: Record<string, unknown>, extraEnv: Record<string, string> = {}) => {
         const child = execFileAsync(hookCommand(), hookArgs(integration.hookPath), {
           env: {
             ...process.env,
@@ -227,6 +227,7 @@ ${options.marker === false ? "" : LINEAR_RECORD_MARKER}
             MULTI_CLI_WORK_LINEAR_STATE_DIR: stateDir,
             // Never let git climb out of the fixture into whatever repository holds the temp folder.
             GIT_CEILING_DIRECTORIES: root,
+            ...extraEnv,
           },
         });
         child.child.stdin?.end(JSON.stringify({ session_id: "claude-1", cwd: repo, ...input }));
@@ -304,8 +305,117 @@ ${options.marker === false ? "" : LINEAR_RECORD_MARKER}
       await expect(fs.readdir(stateDir)).rejects.toThrow();
     }, 30_000);
 
+    it("keeps the Linear Stop block output identical with turn records on", async () => {
+      const stops: string[] = [];
+      const replyFiles: string[][] = [];
+      for (const withTurnDir of [false, true]) {
+        const { repo, run } = await fixture();
+        const turnDir = path.join(path.dirname(repo), "turns");
+        const extraEnv: Record<string, string> = withTurnDir ? { MULTI_CLI_WORK_TURN_DIR: turnDir } : {};
+        await run({ hook_event_name: "SessionStart" }, extraEnv);
+        await shellTool((input) => run(input, extraEnv), { between: () => git(repo, "commit", "--allow-empty", "-q", "-m", "two") });
+        stops.push(await run({ hook_event_name: "Stop", last_assistant_message: "done" }, extraEnv));
+        replyFiles.push(await fs.readdir(turnDir).catch(() => []));
+      }
+      expect(JSON.parse(stops[0])).toEqual({ decision: "block", reason: LINEAR_RECORD_REMINDER });
+      expect(stops[1]).toBe(stops[0]);
+      expect(replyFiles).toEqual([[], ["session-linear.reply.json"]]);
+    }, 60_000);
+
     it("keeps the PowerShell hook pure ASCII", () => {
       expect(CLAUDE_STATUS_HOOK).not.toMatch(/[^\x00-\x7F]/);
     });
+  });
+
+  describe("turn records", () => {
+    const hookCommand = () => (process.platform === "win32" ? "powershell.exe" : "python3");
+    const hookArgs = (hookPath: string) =>
+      process.platform === "win32" ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", hookPath] : [hookPath];
+
+    async function turnFixture(options: { turnDir?: string | null } = {}) {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-claude-turn-"));
+      roots.push(root);
+      const integration = await ensureClaudeIntegration(root, process.platform);
+      const statusDir = path.join(root, "status");
+      const turnDir = options.turnDir === undefined ? path.join(root, "turns") : options.turnDir;
+      const run = async (payload: Record<string, unknown>) => {
+        const env: Record<string, string | undefined> = {
+          ...process.env,
+          MULTI_CLI_WORK_SESSION_ID: "s-1",
+          MULTI_CLI_WORK_GENERATION: "g-1",
+          MULTI_CLI_WORK_STATUS_DIR: statusDir,
+        };
+        if (turnDir !== null) env.MULTI_CLI_WORK_TURN_DIR = turnDir;
+        else delete env.MULTI_CLI_WORK_TURN_DIR;
+        const child = execFileAsync(hookCommand(), hookArgs(integration.hookPath), { env });
+        child.child.stdin?.end(JSON.stringify(payload));
+        return { stdout: (await child).stdout };
+      };
+      return { root, turnDir: turnDir ?? path.join(root, "turns"), statusDir, run };
+    }
+
+    it("records the prompt with its turn key and conversation id, keeping Korean and emoji", async () => {
+      const { turnDir, run } = await turnFixture();
+      await run({ hook_event_name: "UserPromptSubmit", session_id: "conv-1", prompt_id: "p-1", prompt: "한글 요청 🚀\n둘째 줄" });
+      expect(JSON.parse(await fs.readFile(path.join(turnDir, "s-1.prompt.json"), "utf8"))).toEqual({
+        sessionId: "s-1", provider: "claude", providerConversationId: "conv-1", generation: "g-1",
+        turnKey: "p-1", at: expect.stringMatching(/Z$/), prompt: "한글 요청 🚀\n둘째 줄", truncated: false,
+      });
+      expect(await fs.readdir(turnDir)).toEqual(["s-1.prompt.json"]);
+    }, 20_000);
+
+    it("truncates at 4,000 / 12,000 code units without splitting a surrogate pair", async () => {
+      const { turnDir, run } = await turnFixture();
+      await run({ hook_event_name: "UserPromptSubmit", session_id: "conv-1", prompt_id: "p-1", prompt: `${"a".repeat(3999)}😀tail` });
+      const prompt = JSON.parse(await fs.readFile(path.join(turnDir, "s-1.prompt.json"), "utf8"));
+      expect(prompt.prompt).toBe("a".repeat(3999));
+      expect(prompt.truncated).toBe(true);
+
+      await run({ hook_event_name: "Stop", session_id: "conv-1", prompt_id: "p-1", last_assistant_message: "b".repeat(12001) });
+      const reply = JSON.parse(await fs.readFile(path.join(turnDir, "s-1.reply.json"), "utf8"));
+      expect(reply.message).toHaveLength(12000);
+      expect(reply).toMatchObject({ truncated: true, event: "Stop", turnKey: "p-1" });
+    }, 40_000);
+
+    it("writes message null for a Stop without an assistant message and StopFailure as its own event", async () => {
+      const { turnDir, run } = await turnFixture();
+      const replyPath = path.join(turnDir, "s-1.reply.json");
+      await run({ hook_event_name: "Stop" });
+      expect(JSON.parse(await fs.readFile(replyPath, "utf8"))).toEqual({
+        sessionId: "s-1", provider: "claude", providerConversationId: null, generation: "g-1",
+        turnKey: null, at: expect.stringMatching(/Z$/), event: "Stop", message: null, truncated: false,
+      });
+      await run({ hook_event_name: "StopFailure", last_assistant_message: "x" });
+      expect(JSON.parse(await fs.readFile(replyPath, "utf8"))).toMatchObject({ event: "StopFailure", message: "x" });
+    }, 40_000);
+
+    it("writes no turn file for subagent events, SessionEnd, or an unset turn directory", async () => {
+      const { turnDir, run } = await turnFixture();
+      await run({ hook_event_name: "UserPromptSubmit", agent_id: "child", prompt: "sub" });
+      await expect(fs.readdir(turnDir)).rejects.toThrow();
+
+      await run({ hook_event_name: "Stop", last_assistant_message: "final" });
+      const replyPath = path.join(turnDir, "s-1.reply.json");
+      const before = await fs.readFile(replyPath);
+      await run({ hook_event_name: "SessionEnd" });
+      expect((await fs.readFile(replyPath)).equals(before)).toBe(true);
+      expect(await fs.readdir(turnDir)).toEqual(["s-1.reply.json"]);
+
+      const unset = await turnFixture({ turnDir: null });
+      await unset.run({ hook_event_name: "Stop", last_assistant_message: "final" });
+      await expect(fs.readdir(unset.turnDir)).rejects.toThrow();
+      expect(await fs.readdir(unset.root)).not.toContain("turns");
+    }, 60_000);
+
+    it("keeps the status file and exit code when the turn directory cannot be written", async () => {
+      const blocker = await turnFixture();
+      const filePath = path.join(blocker.root, "not-a-directory");
+      await fs.writeFile(filePath, "x", "utf8");
+      const { statusDir, run } = await turnFixture({ turnDir: filePath });
+      await run({ hook_event_name: "UserPromptSubmit", session_id: "conv-1", prompt: "hello" });
+      expect(JSON.parse(await fs.readFile(path.join(statusDir, "s-1.json"), "utf8"))).toMatchObject({
+        sessionId: "s-1", status: "working", event: "UserPromptSubmit",
+      });
+    }, 40_000);
   });
 });

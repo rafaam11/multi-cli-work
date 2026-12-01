@@ -134,6 +134,53 @@ try {
   }
 } catch { }
 
+# Turn record: the last prompt and the last reply of this session, one file each, for a later handoff.
+# It has its own try/catch so a turn directory problem never touches the status file or the exit code.
+$turnDir = $env:MULTI_CLI_WORK_TURN_DIR
+if ($turnDir -and $eventName -in @("UserPromptSubmit", "Stop", "StopFailure")) {
+  try {
+    # Limits count UTF-16 code units (.Length); a cut that would split a surrogate pair backs off one unit.
+    function Clip-Turn([string]$text, [int]$limit) {
+      if ($text.Length -le $limit) { return @($text, $false) }
+      $cut = $limit
+      if ([char]::IsHighSurrogate($text[$cut - 1])) { $cut-- }
+      return @($text.Substring(0, $cut), $true)
+    }
+    $turnBody = $null
+    if ($eventName -eq "UserPromptSubmit") {
+      if ($inputValue.prompt -is [string]) { $turnBody = Clip-Turn $inputValue.prompt 4000 }
+    } else {
+      if ($inputValue.last_assistant_message -is [string]) { $turnBody = Clip-Turn $inputValue.last_assistant_message 12000 } else { $turnBody = @($null, $false) }
+    }
+    if ($null -ne $turnBody) {
+      [IO.Directory]::CreateDirectory($turnDir) | Out-Null
+      $turnRecord = [ordered]@{
+        sessionId = $sessionId
+        provider = "claude"
+        providerConversationId = $(if ($inputValue.session_id) { [string]$inputValue.session_id } else { $null })
+        generation = $(if ($env:MULTI_CLI_WORK_GENERATION) { $env:MULTI_CLI_WORK_GENERATION } else { $null })
+        turnKey = $(if ($inputValue.prompt_id) { [string]$inputValue.prompt_id } else { $null })
+        at = [DateTime]::UtcNow.ToString("o")
+      }
+      if ($eventName -eq "UserPromptSubmit") { $turnRecord.prompt = $turnBody[0] }
+      else { $turnRecord.event = $eventName; $turnRecord.message = $turnBody[0] }
+      $turnRecord.truncated = [bool]$turnBody[1]
+      $turnKind = $(if ($eventName -eq "UserPromptSubmit") { ".prompt.json" } else { ".reply.json" })
+      $turnTarget = Join-Path $turnDir ($sessionId + $turnKind)
+      $turnTemp = $turnTarget + "." + $PID + "." + [guid]::NewGuid().ToString("N") + ".tmp"
+      try {
+        [IO.File]::WriteAllText($turnTemp, ($turnRecord | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+        for ($attempt = 0; $attempt -lt 5; $attempt++) {
+          try { Move-Item -LiteralPath $turnTemp -Destination $turnTarget -Force -ErrorAction Stop; break }
+          catch { Start-Sleep -Milliseconds 20 }
+        }
+      } finally {
+        if (Test-Path -LiteralPath $turnTemp) { Remove-Item -LiteralPath $turnTemp -Force -ErrorAction SilentlyContinue }
+      }
+    }
+  } catch { }
+}
+
 # On SessionStart, hand the work-project brief to Claude as additional context. The app sets
 # MULTI_CLI_WORK_PROJECT_BRIEF only for sessions whose folder belongs to a work project; any
 # failure here degrades to a session without context, never to a failed hook (exit stays 0).
@@ -245,6 +292,37 @@ try:
     finally:
         if os.path.exists(temporary): os.remove(temporary)
 except Exception: pass
+# Turn record: the last prompt and the last reply of this session, one file each, for a later handoff.
+# It has its own try so a turn directory problem never touches the status file or the exit code.
+def _clip(text, limit):
+    # Limits count UTF-16 code units so every platform cuts at the same place; never split a surrogate pair.
+    units = text.encode("utf-16-le", "surrogatepass")
+    if len(units) <= limit * 2: return text, False
+    cut = limit * 2
+    if 0xD800 <= int.from_bytes(units[cut - 2:cut], "little") <= 0xDBFF: cut -= 2
+    return units[:cut].decode("utf-16-le", "surrogatepass"), True
+turn_dir = os.environ.get("MULTI_CLI_WORK_TURN_DIR", "")
+if turn_dir and event in ("UserPromptSubmit", "Stop", "StopFailure"):
+    try:
+        turn_body = None
+        if event == "UserPromptSubmit":
+            if isinstance(value.get("prompt"), str): turn_body = _clip(value["prompt"], 4000)
+        elif isinstance(value.get("last_assistant_message"), str): turn_body = _clip(value["last_assistant_message"], 12000)
+        else: turn_body = (None, False)
+        if turn_body is not None:
+            os.makedirs(turn_dir, exist_ok=True)
+            turn_record = dict(sessionId=session_id, provider="claude", providerConversationId=value.get("session_id") or None, generation=os.environ.get("MULTI_CLI_WORK_GENERATION") or None, turnKey=value.get("prompt_id") or None, at=datetime.datetime.now(datetime.timezone.utc).isoformat().replace("+00:00", "Z"))
+            if event == "UserPromptSubmit": turn_record["prompt"] = turn_body[0]
+            else: turn_record.update(event=event, message=turn_body[0])
+            turn_record["truncated"] = turn_body[1]
+            turn_target = os.path.join(turn_dir, session_id + (".prompt.json" if event == "UserPromptSubmit" else ".reply.json"))
+            turn_fd, turn_temporary = tempfile.mkstemp(prefix=session_id + ".", suffix=".tmp", dir=turn_dir)
+            try:
+                with os.fdopen(turn_fd, "w", encoding="utf-8") as output: json.dump(turn_record, output, separators=(",", ":"))
+                os.replace(turn_temporary, turn_target)
+            finally:
+                if os.path.exists(turn_temporary): os.remove(turn_temporary)
+    except Exception: pass
 # On SessionStart, hand the work-project brief to Claude as additional context. Failures degrade
 # to a session without context, never to a failed hook.
 if event == "SessionStart":
