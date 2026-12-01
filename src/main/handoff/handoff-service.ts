@@ -225,16 +225,19 @@ export class HandoffService {
       let changed = false;
       do {
         this.rerun.delete(sessionId);
+        let passChanged = false;
         try {
-          changed = (await this.refreshOnce(sessionId)) || changed;
+          passChanged = await this.refreshOnce(sessionId);
         } catch (error) {
           this.log(`handoff: refresh failed for ${sessionId}`, error);
         }
+        changed = changed || passChanged;
+        // The write belongs to the pass, so a call made while it is pending still reruns below.
+        if (persist && passChanged && !this.stopped) {
+          await this.persist();
+          if (!this.stopped) this.options.onChange?.();
+        }
       } while (this.rerun.has(sessionId) && !this.stopped);
-      if (persist && changed && !this.stopped) {
-        await this.persist();
-        if (!this.stopped) this.options.onChange?.();
-      }
       return changed;
     })().finally(() => {
       this.inflight.delete(sessionId);

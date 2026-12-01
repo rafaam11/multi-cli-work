@@ -317,8 +317,43 @@ describe("HandoffService", () => {
 
     release();
     await until(() => onChange.mock.calls.length > calls);
+    await until(() => readGit.mock.calls.length === 2);
     await flush();
     expect(readGit).toHaveBeenCalledTimes(2);
+  });
+
+  it("reruns a refresh that was requested while its write is pending", async () => {
+    sessions = [makeSession()];
+    await writeTurn(SID, "prompt", { prompt: "hello" });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let gated = false;
+    const writeFile = vi.fn((target: string, text: string) =>
+      gated ? gate.then(() => fs.writeFile(target, text, "utf8")) : fs.writeFile(target, text, "utf8"),
+    );
+    const { service, onChange, readGit } = create({ writeFile });
+    await service.start();
+    readGit.mockClear();
+    writeFile.mockClear();
+    onChange.mockClear();
+    gated = true;
+
+    emitCoordinator({ type: "status", sessionId: SID, status: "working" });
+    await vi.advanceTimersByTimeAsync(2000);
+    await until(() => writeFile.mock.calls.length === 1);
+    expect(readGit).toHaveBeenCalledTimes(1);
+
+    // The first refresh is now held in its write; this event arrives mid-write.
+    emitCoordinator({ type: "status", sessionId: SID, status: "idle" });
+    await vi.advanceTimersByTimeAsync(2000);
+    await flush();
+
+    release();
+    await until(() => onChange.mock.calls.length === 2);
+    expect(readGit).toHaveBeenCalledTimes(2);
+    expect(writeFile).toHaveBeenCalledTimes(2);
   });
 
   it("ignores turn files of sessions the coordinator does not know", async () => {
