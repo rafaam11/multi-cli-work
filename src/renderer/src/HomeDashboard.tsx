@@ -70,6 +70,20 @@ function progressText(progress: SessionProgress | null): string {
   return progress.state === "indeterminate" ? " · 진행 중" : "";
 }
 
+const PROMPT_LINE_LIMIT = 80;
+const PROMPT_TITLE_LIMIT = 300;
+
+/** One-line preview of a prompt for a monitor row: whitespace collapsed, cut by code point. Null when empty. */
+export function promptPreview(text: string): { line: string; title: string } | null {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (!collapsed) return null;
+  const points = Array.from(collapsed);
+  return {
+    line: points.length > PROMPT_LINE_LIMIT ? `${points.slice(0, PROMPT_LINE_LIMIT).join("")}…` : collapsed,
+    title: points.slice(0, PROMPT_TITLE_LIMIT).join(""),
+  };
+}
+
 interface HomeDashboardProps {
   showUsageHistory?: boolean;
   projects: SharedProject[];
@@ -88,6 +102,8 @@ interface HomeDashboardProps {
   tagsByWorkProject?: Record<string, readonly string[]>;
   /** 세션 → 진행률·상태 칩. 모니터 행이 패인 머리줄과 같은 칩과 퍼센트를 보인다. */
   sessionIndicators?: Readonly<Record<string, SessionIndicators>>;
+  /** 세션 id → 마지막 요청 본문. 모니터 행 아래에 한 줄로 보인다. */
+  lastPrompts?: Readonly<Record<string, string>>;
   /** 이 폴더에서 아무것도 시작할 수 없는 이유(사라진 폴더 등). 없으면 null — 빈 슬롯 메뉴와 같은 판정이다. */
   disabledReasonFor?(projectId: string): string | null;
   onSelectSession(session: TerminalSessionView): void;
@@ -108,6 +124,7 @@ export function HomeDashboard({
   categories,
   tagsByWorkProject = {},
   sessionIndicators,
+  lastPrompts,
   disabledReasonFor = () => null,
   onSelectSession,
   onSelectWorkProject,
@@ -193,6 +210,7 @@ export function HomeDashboard({
                 const peers = sessions.filter((candidate) => candidate.projectId === session.projectId);
                 const label = sessionLabel(session, peers, agents);
                 const project = projects.find((candidate) => candidate.id === session.projectId) ?? null;
+                const preview = promptPreview(lastPrompts?.[session.id] ?? "");
                 return (
                   <li key={session.id}>
                     <button
@@ -205,6 +223,11 @@ export function HomeDashboard({
                       <span className="monitor-copy">
                         <span className="monitor-name">{label}</span>
                         <span className="monitor-project">{project ? projectName(project) : "도구"}</span>
+                        {preview ? (
+                          <span className="monitor-last-prompt" title={preview.title}>
+                            {preview.line}
+                          </span>
+                        ) : null}
                       </span>
                       <SessionChips chips={sessionIndicators?.[session.id]?.chips ?? []} />
                       <span className="monitor-status">

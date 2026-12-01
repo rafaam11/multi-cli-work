@@ -59,6 +59,7 @@ import { DriveRootContext, type DriveRootInfo } from "./drive-root-context";
 import { showToast, Toaster } from "./toast";
 import { repoSyncNoticeToast } from "./WorkProjectRepoSyncCard";
 import { useTransientSet } from "./use-transient-set";
+import { useLocalHandoff } from "./use-local-handoff";
 import { paneContextOf, paneContextOfOwner, type PaneContext } from "./pane-context";
 import { recentProjects } from "./recent-folders";
 import { buildSessionPanelItems } from "./session-panel";
@@ -177,6 +178,7 @@ export function App() {
   const { appSettings, setAppSettings, appVersion } = useAppSettings();
   const remoteSizeOwners = useRemoteSizeOwners();
   const sessionIndicators = useSessionIndicators();
+  const lastPrompts = useLocalHandoff();
   const { usage, refresh: refreshUsage } = useUsage();
   const { keymap, handleMenuActionRef, keyActionEnabledRef } = useAppShortcuts(appSettings.keybindings);
   const [auxiliaryTool, setAuxiliaryTool] = useState<AuxiliaryTool | null>(null);
@@ -2736,6 +2738,7 @@ export function App() {
               projectMembership={projectMembership}
               tagsByWorkProject={tagsByWorkProjectId}
               sessionIndicators={sessionIndicators}
+              lastPrompts={lastPrompts}
               categories={projectCategories}
               sessions={sessions}
               agents={agents}

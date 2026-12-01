@@ -187,6 +187,43 @@ describe("HomeDashboard", () => {
     expect(screen.getByRole("button", { name: "Busy one 세션으로 이동" })).toHaveTextContent("진행 중");
   });
 
+  it("shows the last prompt under the session row on one line, ellipsized at 80", () => {
+    installUpdatesApi();
+    const session = makeSession({ id: "s-1", name: "Prompted" });
+    render(
+      <HomeDashboard
+        {...baseProps()}
+        sessions={[session]}
+        lastPrompts={{ "s-1": "첫 줄\n\n  둘째 줄 " + "가".repeat(100) }}
+      />,
+    );
+    const line = screen.getByText(/^첫 줄 둘째 줄 가/);
+    expect(line).toHaveClass("monitor-last-prompt");
+    const text = line.textContent ?? "";
+    expect(Array.from(text).length).toBe(81);
+    expect(text.endsWith("…")).toBe(true);
+    expect(Array.from(line.getAttribute("title") ?? "").length).toBeLessThanOrEqual(300);
+  });
+
+  it("draws no last-prompt line without a record or for a whitespace-only prompt", () => {
+    installUpdatesApi();
+    const withBlank = makeSession({ id: "s-blank", name: "Blank" });
+    const withNone = makeSession({ id: "s-none", name: "None" });
+    const { container } = render(
+      <HomeDashboard {...baseProps()} sessions={[withBlank, withNone]} lastPrompts={{ "s-blank": " \n\t " }} />,
+    );
+    expect(container.querySelector(".monitor-last-prompt")).toBeNull();
+  });
+
+  it("keeps an emoji whole at the 80-character boundary", () => {
+    installUpdatesApi();
+    const session = makeSession({ id: "s-1", name: "Emoji" });
+    const { container } = render(
+      <HomeDashboard {...baseProps()} sessions={[session]} lastPrompts={{ "s-1": "a".repeat(79) + "😀" + "b" }} />,
+    );
+    expect(container.querySelector(".monitor-last-prompt")?.textContent).toBe("a".repeat(79) + "😀…");
+  });
+
   it("selects the session behind a clicked monitor row", () => {
     installUpdatesApi();
     const session = makeSession({ id: "s-1", name: "My session" });

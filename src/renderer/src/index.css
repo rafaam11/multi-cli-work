@@ -6324,6 +6324,14 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   white-space: nowrap;
 }
 
+.monitor-last-prompt {
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .monitor-status {
   flex: 0 0 auto;
   color: var(--quiet);
