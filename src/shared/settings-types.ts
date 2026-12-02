@@ -198,6 +198,28 @@ export interface AppSettings {
   pcRoots: PcRootsSettings;
   /** 이 PC 문서 루트의 종류(아이콘·이름). null이면 경로로 짐작한다. pcRoots처럼 PC마다 다르다. */
   driveKind: DriveKind | null;
+  /** PC 간 인계 — 턴 기록·Drive 발행·이 PC의 표시 이름. PC마다 다르다. */
+  handoff: HandoffSettings;
+}
+
+export const MAX_PC_NAME_LENGTH = 40;
+
+export interface HandoffSettings {
+  /** 세션 턴을 로컬에 기록한다. */
+  turnRecord: boolean;
+  /** 스냅샷을 Drive에 발행한다. */
+  publish: boolean;
+  /** null이면 os.hostname()을 쓴다. */
+  pcName: string | null;
+}
+
+/** 앞뒤 공백을 지운 1~40자·제어 문자 없음. 안 맞으면 null(= 호스트명 사용). */
+export function normalizePcName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || trimmed.length > MAX_PC_NAME_LENGTH) return null;
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  return trimmed;
 }
 
 export interface AppSettingsPatch {
@@ -223,6 +245,7 @@ export interface AppSettingsPatch {
   usage?: Partial<UsageSettings>;
   pcRoots?: Partial<PcRootsSettings>;
   driveKind?: DriveKind | null;
+  handoff?: Partial<HandoffSettings>;
 }
 
 export const TERMINAL_FONT_SIZE_RANGE = { min: 8, max: 32 } as const;
@@ -275,6 +298,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   usage: { enabled: true, notifyAt90: true },
   pcRoots: { dev: null, data: null, work: null, drive: null },
   driveKind: null,
+  handoff: { turnRecord: true, publish: true, pcName: null },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -442,6 +466,7 @@ export function parseSettings(value: unknown): AppSettings {
   const quietHours = isRecord(notifications.quietHours) ? notifications.quietHours : {};
   const usage = isRecord(raw.usage) ? raw.usage : {};
   const pcRoots = isRecord(raw.pcRoots) ? raw.pcRoots : {};
+  const handoff = isRecord(raw.handoff) ? raw.handoff : {};
 
   const keybindings: Record<string, string | null> = {};
   if (isRecord(raw.keybindings)) {
@@ -573,6 +598,11 @@ export function parseSettings(value: unknown): AppSettings {
       drive: readRootPath(pcRoots.drive),
     },
     driveKind: isDriveKind(raw.driveKind) ? raw.driveKind : null,
+    handoff: {
+      turnRecord: readBoolean(handoff.turnRecord, defaults.handoff.turnRecord),
+      publish: readBoolean(handoff.publish, defaults.handoff.publish),
+      pcName: normalizePcName(handoff.pcName),
+    },
   };
 }
 
@@ -610,5 +640,10 @@ export function mergeSettingsPatch(current: AppSettings, patch: AppSettingsPatch
     usage: { ...current.usage, ...patch.usage },
     pcRoots: { ...current.pcRoots, ...patch.pcRoots },
     driveKind: patch.driveKind !== undefined ? patch.driveKind : current.driveKind,
+    handoff: {
+      turnRecord: patch.handoff?.turnRecord ?? current.handoff.turnRecord,
+      publish: patch.handoff?.publish ?? current.handoff.publish,
+      pcName: patch.handoff?.pcName !== undefined ? normalizePcName(patch.handoff.pcName) : current.handoff.pcName,
+    },
   };
 }

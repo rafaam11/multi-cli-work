@@ -419,3 +419,33 @@ describe("PC 루트", () => {
     expect(merged.pcRoots).toEqual({ dev: null, data: "D:\\data", work: null, drive: "G:\\내 드라이브" });
   });
 });
+
+describe("handoff 설정", () => {
+  it("defaults handoff to record, publish and no PC name", () => {
+    expect(DEFAULT_SETTINGS.handoff).toEqual({ turnRecord: true, publish: true, pcName: null });
+    expect(parseSettings({}).handoff).toEqual({ turnRecord: true, publish: true, pcName: null });
+    expect(parseSettings({ handoff: "x" }).handoff).toEqual({ turnRecord: true, publish: true, pcName: null });
+  });
+
+  it("reads an invalid pcName as null", () => {
+    for (const bad of ["a".repeat(41), "a\tb", "   ", 3]) {
+      expect(parseSettings({ handoff: { pcName: bad } }).handoff.pcName).toBeNull();
+    }
+    expect(parseSettings({ handoff: { pcName: "  집  " } }).handoff.pcName).toBe("집");
+    expect(parseSettings({ handoff: { pcName: "a".repeat(40) } }).handoff.pcName).toBe("a".repeat(40));
+  });
+
+  it("keeps a non-boolean toggle at its default", () => {
+    const parsed = parseSettings({ handoff: { turnRecord: "no", publish: false } });
+    expect(parsed.handoff.turnRecord).toBe(true);
+    expect(parsed.handoff.publish).toBe(false);
+  });
+
+  it("merges a handoff patch key by key", () => {
+    const current = parseSettings({ handoff: { pcName: "집" } });
+    const merged = mergeSettingsPatch(current, { handoff: { publish: false } });
+    expect(merged.handoff).toEqual({ turnRecord: true, publish: false, pcName: "집" });
+    expect(mergeSettingsPatch(merged, { handoff: { pcName: "" } }).handoff.pcName).toBeNull();
+    expect(mergeSettingsPatch(merged, { handoff: { pcName: "  회사  " } }).handoff.pcName).toBe("회사");
+  });
+});

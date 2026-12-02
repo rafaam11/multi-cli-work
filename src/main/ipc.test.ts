@@ -893,6 +893,26 @@ describe("main IPC boundary", () => {
     expect(() => handlers.get("settings:update")!({}, { pcRoots: { dev: "  " } })).toThrow(/pcRoots.dev/);
   });
 
+  it("rejects a bad handoff patch over IPC", async () => {
+    const { handlers, settingsGateway } = setup();
+    const send = (handoff: unknown) => () => handlers.get("settings:update")!({}, { handoff });
+
+    expect(send({ pcName: "a".repeat(41) })).toThrow(/handoff.pcName/);
+    expect(send({ pcName: "a\u0007b" })).toThrow(/handoff.pcName/);
+    expect(send({ pcName: 3 })).toThrow(/handoff.pcName/);
+    expect(send({ turnRecord: "yes" })).toThrow(/handoff.turnRecord/);
+    expect(send({ publish: 1 })).toThrow(/handoff.publish/);
+    expect(send({ extra: true })).toThrow(/unknown/);
+    expect(send("x")).toThrow(/Settings handoff/);
+
+    await handlers.get("settings:update")!({}, { handoff: { pcName: null } });
+    await handlers.get("settings:update")!({}, { handoff: { pcName: "집", turnRecord: false, publish: true } });
+    await handlers.get("settings:update")!({}, { handoff: { pcName: "  " } });
+    expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: null } });
+    expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: "집", turnRecord: false, publish: true } });
+    expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: "  " } });
+  });
+
   it("폴더 템플릿 패치는 id·이름·경로가 맞을 때만 통과한다", async () => {
     const { handlers, settingsGateway } = setup();
     const templates = [{ id: "minimal", name: "최소", folders: ["01_문서", "02_발표자료/회의록"] }];

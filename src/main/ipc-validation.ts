@@ -16,6 +16,7 @@ import {
   MAX_FAN_OUT_TEMPLATE_NAME_LENGTH,
   MAX_FAN_OUT_TEMPLATE_TEXT_LENGTH,
   REMOTE_PORT_RANGE,
+  MAX_PC_NAME_LENGTH,
   TERMINAL_FONT_SIZE_RANGE,
   TERMINAL_LINE_HEIGHT_RANGE,
   TERMINAL_SCROLLBACK_RANGE,
@@ -377,7 +378,7 @@ export function validateRemoteMirror(value: unknown): RemoteMirror {
 export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   const raw = exactObject(
     value,
-    ["language", "general", "terminal", "notifications", "keybindings", "projects", "files", "fanOut", "appearance", "remote", "pcRoots"],
+    ["language", "general", "terminal", "notifications", "keybindings", "projects", "files", "fanOut", "appearance", "remote", "pcRoots", "handoff"],
     "Settings patch",
   );
   const patch: AppSettingsPatch = {};
@@ -667,6 +668,26 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
         throw new Error(`Settings pcRoots.${key} must be a path or null`);
       }
       patch.pcRoots[key] = root === null ? null : root.trim();
+    }
+  }
+  if (raw.handoff !== undefined) {
+    const handoff = exactObject(raw.handoff, ["turnRecord", "publish", "pcName"], "Settings handoff");
+    patch.handoff = {};
+    for (const key of ["turnRecord", "publish"] as const) {
+      if (handoff[key] === undefined) continue;
+      if (typeof handoff[key] !== "boolean") throw new Error(`Settings handoff.${key} must be a boolean`);
+      patch.handoff[key] = handoff[key];
+    }
+    const pcName = handoff.pcName;
+    if (pcName !== undefined) {
+      // A blank name is accepted here; mergeSettingsPatch stores it as null.
+      if (
+        pcName !== null &&
+        (typeof pcName !== "string" || pcName.trim().length > MAX_PC_NAME_LENGTH || /[\u0000-\u001f\u007f]/.test(pcName))
+      ) {
+        throw new Error(`Settings handoff.pcName must be null or a string of at most ${MAX_PC_NAME_LENGTH} characters without control characters`);
+      }
+      patch.handoff.pcName = pcName;
     }
   }
   return patch;

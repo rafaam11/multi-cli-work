@@ -197,6 +197,7 @@ describe("설정 프로필", () => {
     expect(profile).toMatchObject({ format: "mcw-profile", version: 1, exportedFrom: "home" });
     expect(profile.settings).not.toHaveProperty("remote");
     expect(profile.settings).not.toHaveProperty("pcRoots");
+    expect(profile.settings).not.toHaveProperty("handoff");
     expect((profile.settings.notifications as { snoozedUntil: unknown }).snoozedUntil).toBeNull();
     expect(profile.folderProjects.map((entry) => entry.path)).toEqual(
       expect.arrayContaining(["dev/multi-cli-work", "dev/dotori_rcs", "drive/R_DOTORI", path.join(base, "NeuroPilot", "neuropilot_develop")]),
