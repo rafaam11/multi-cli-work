@@ -6442,6 +6442,124 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   background: var(--surface-hover);
 }
 
+.cross-pc-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 92vw);
+  max-height: 86vh;
+  gap: 8px;
+}
+
+.cross-pc-panel-head h2,
+.cross-pc-panel-head p {
+  margin: 0;
+}
+
+.cross-pc-panel-head p {
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  overflow-wrap: anywhere;
+}
+
+.cross-pc-panel-head .cross-pc-panel-project {
+  color: var(--text);
+  font: var(--type-ui-semibold);
+}
+
+.cross-pc-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cross-pc-panel-section h3 {
+  margin: 10px 0 4px;
+  color: var(--text);
+  font: var(--type-ui-semibold);
+}
+
+.cross-pc-panel-at {
+  color: var(--quiet);
+  font-size: var(--type-caption-size);
+  font-weight: normal;
+}
+
+.cross-pc-panel-text {
+  margin: 0;
+  padding: 8px;
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--surface-hover);
+  font-size: var(--type-ui-size);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cross-pc-panel-meta,
+.cross-pc-panel-note {
+  margin: 2px 0;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+.cross-pc-panel-warn {
+  margin: 2px 0;
+  color: var(--text);
+  font: var(--type-ui-semibold);
+}
+
+.cross-pc-panel-files {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-caption-size);
+}
+
+.cross-pc-panel-files td {
+  padding: 2px 6px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.cross-pc-panel-files td:first-child {
+  width: 1%;
+  color: var(--text);
+  white-space: pre;
+}
+
+.cross-pc-panel-others {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cross-pc-panel-others button {
+  display: flex;
+  width: 100%;
+  gap: 12px;
+  padding: 4px 9px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  font-size: var(--type-ui-size);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cross-pc-panel-others button:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.cross-pc-panel-status {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
 .cli-status-list {
   display: flex;
   flex-direction: column;

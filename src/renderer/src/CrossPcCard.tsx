@@ -1,5 +1,6 @@
 import { cutUtf16 } from "@shared/text-cut";
 import { useState } from "react";
+import { CrossPcHandoffPanel } from "./CrossPcHandoffPanel";
 import { buildCrossPcView, type CrossPcProjectRow } from "./cross-pc-model";
 import { relativeTime } from "./session-labels";
 import { useCrossPcHandoff } from "./use-cross-pc-handoff";
@@ -52,11 +53,14 @@ function ProjectRow({
 export function CrossPcCard() {
   const { pcs, hosts } = useCrossPcHandoff();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  // Task 13 opens its detail panel from this selection.
   const [selected, setSelected] = useState<{ hostId: string; key: string } | null>(null);
   const now = Date.now();
   const view = buildCrossPcView(pcs, hosts, now);
   if (view.length === 0) return null;
+  const selectedPc = selected ? view.find((pc) => pc.hostId === selected.hostId) : undefined;
+  const selectedRow = selectedPc
+    ? [...selectedPc.projects, ...selectedPc.hiddenProjects].find((row) => row.key === selected?.key)
+    : undefined;
 
   return (
     <section className="home-card home-card-cross-pc" aria-label="다른 PC에서 하던 일">
@@ -94,6 +98,18 @@ export function CrossPcCard() {
           </div>
         );
       })}
+      {selectedPc && selectedRow ? (
+        <CrossPcHandoffPanel
+          key={`${selectedRow.hostId}:${selectedRow.key}`}
+          hostId={selectedPc.hostId}
+          pcName={selectedPc.pcName}
+          statusLabel={selectedPc.statusLabel}
+          remoteRegistered={selectedPc.remoteRegistered}
+          summary={selectedRow.summary}
+          others={selectedRow.others}
+          onClose={() => setSelected(null)}
+        />
+      ) : null}
     </section>
   );
 }

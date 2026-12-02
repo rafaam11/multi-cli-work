@@ -429,6 +429,17 @@ describe("HomeDashboard", () => {
       expect(screen.getByText("P2 spec을 써 줘")).toBeInTheDocument();
     });
 
+    it("opens the detail panel when a cross-PC row is clicked", async () => {
+      installPcApis([pcEntry([pcSession(new Date(Date.now() - 3 * 3_600_000).toISOString())])]);
+      const api = window.multiCliWork as unknown as { handoff: Record<string, unknown> };
+      api.handoff.read = vi.fn().mockResolvedValue(null);
+      render(<HomeDashboard {...baseProps()} />);
+      fireEvent.click(await screen.findByRole("button", { name: /multi-cli-work/ }));
+      expect(await screen.findByRole("dialog")).toBeInTheDocument();
+      expect(api.handoff.read).toHaveBeenCalledWith("host-a", "s1");
+      expect(await screen.findByText("아직 Drive에서 받지 못했습니다. 잠시 뒤 다시 여세요.")).toBeInTheDocument();
+    });
+
     it("renders without the cross-PC preload API", async () => {
       installUpdatesApi();
       render(<HomeDashboard {...baseProps()} />);
