@@ -153,6 +153,56 @@ describe("DriveStore", () => {
     expect(log).toHaveBeenCalledTimes(1);
   });
 
+  it("treats a pc.json with wrong top-level types as broken", async () => {
+    await putOther("name", { ...snapshot("name"), pcName: 1 });
+    await putOther("ver", { ...snapshot("ver"), appVersion: null });
+    await putOther("at", { ...snapshot("at"), writtenAt: undefined });
+    await putOther("on", { ...snapshot("on"), online: "yes" });
+    await putOther("ok", snapshot("ok"));
+    const res = await store.listOtherPcs(new Map());
+    expect(Object.fromEntries(res.map((r) => [r.hostId, r.status]))).toEqual({
+      name: "broken",
+      ver: "broken",
+      at: "broken",
+      on: "broken",
+      ok: "read",
+    });
+  });
+
+  it("drops sessions whose shape the renderer cannot use", async () => {
+    const full = {
+      ...session("s-full"),
+      workProject: "W",
+      git: { branch: "main", head: "abc", remote: null, changedCount: 0, ahead: null, behind: 1 },
+      lastPrompt: { text: "hi", at: "2026-12-01T00:00:00Z" },
+    };
+    const gitOk = { branch: "b", head: "h", remote: null, changedCount: 0, ahead: 0, behind: 0 };
+    const bad: Array<[string, Record<string, unknown>]> = [
+      ["no-project", { project: undefined }],
+      ["project-name", { project: { name: 1, path: "/p", pathKind: "absolute" } }],
+      ["project-path", { project: { name: "p", path: null, pathKind: "absolute" } }],
+      ["path-kind", { project: { name: "p", path: "/p", pathKind: "relative" } }],
+      ["activity", { lastActivityAt: 0 }],
+      ["label", { label: null }],
+      ["work-project", { workProject: 3 }],
+      ["prompt-text", { lastPrompt: { text: 1, at: "x" } }],
+      ["prompt-at", { lastPrompt: { text: "a" } }],
+      ["prompt-kind", { lastPrompt: "a" }],
+      ["git-branch", { git: { ...gitOk, branch: 1 } }],
+      ["git-head", { git: { ...gitOk, head: undefined } }],
+      ["git-remote", { git: { ...gitOk, remote: 5 } }],
+      ["git-count", { git: { ...gitOk, changedCount: "3" } }],
+      ["git-kind", { git: "main" }],
+    ];
+    await putOther("peer", {
+      ...snapshot("peer", []),
+      sessions: [session("s-ok"), full, ...bad.map(([id, patch]) => ({ ...session(id), ...patch }))],
+    });
+    const [res] = await store.listOtherPcs(new Map());
+    expect(res.status).toBe("read");
+    if (res.status === "read") expect(res.snapshot.sessions.map((s) => s.sessionId)).toEqual(["s-ok", "s-full"]);
+  });
+
   it("does not reread an unchanged pc.json", async () => {
     const file = await putOther("peer", snapshot("peer"));
     const fixed = new Date(Date.now() - 300_000); // whole-millisecond mtime survives utimes exactly
@@ -187,6 +237,50 @@ describe("DriveStore", () => {
     expect(await store.readHandoff("peer", "sess")).toBeNull();
     expect(await store.readHandoff("../peer", "s-1")).toBeNull();
     expect(await store.readHandoff("peer", "a/b")).toBeNull();
+  });
+
+  it("returns null for a handoff whose shape the panel cannot use", async () => {
+    const dir = path.join(base, "pcs", "peer", "handoffs");
+    await fs.mkdir(dir, { recursive: true });
+    const git = {
+      branch: "main",
+      head: "abcdef0",
+      changedFiles: [{ status: " M", path: "a.ts" }],
+      changedCount: 1,
+      ahead: 0,
+      behind: null,
+      remote: null,
+    };
+    const full = {
+      ...handoff("peer", "full"),
+      lastPrompt: { text: "do it", at: "2026-12-01T00:00:00Z", turnKey: null, truncated: false },
+      lastReply: { text: null, at: "2026-12-01T00:00:01Z", event: "Stop", turnKey: null, truncated: true },
+      replyMatchesPrompt: true,
+      git,
+    };
+    await fs.writeFile(path.join(dir, "full.json"), JSON.stringify(full));
+    expect(await store.readHandoff("peer", "full")).toEqual(full);
+
+    const bad: Array<[string, Record<string, unknown>]> = [
+      ["pc-name", { pcName: 1 }],
+      ["matches", { replyMatchesPrompt: "yes" }],
+      ["session-project", { session: { ...session("session-project"), project: null } }],
+      ["session-label", { session: { ...session("session-label"), label: 1 } }],
+      ["session-prompt", { session: { ...session("session-prompt"), lastPrompt: { text: 1, at: "x" } } }],
+      ["prompt-text", { lastPrompt: { text: 1, at: "x", turnKey: null, truncated: false } }],
+      ["prompt-truncated", { lastPrompt: { text: "a", at: "x", turnKey: null } }],
+      ["reply-text", { lastReply: { text: 1, at: "x", event: "Stop", turnKey: null, truncated: false } }],
+      ["reply-at", { lastReply: { text: "a", event: "Stop", turnKey: null, truncated: false } }],
+      ["git-head", { git: { ...git, head: 7 } }],
+      ["git-files", { git: { ...git, changedFiles: "a.ts" } }],
+      ["git-file", { git: { ...git, changedFiles: [{ status: 1, path: "a.ts" }] } }],
+      ["git-remote", { git: { ...git, remote: {} } }],
+      ["git-ahead", { git: { ...git, ahead: "1" } }],
+    ];
+    for (const [id, patch] of bad) {
+      await fs.writeFile(path.join(dir, `${id}.json`), JSON.stringify({ ...handoff("peer", id), ...patch }));
+      expect(await store.readHandoff("peer", id), id).toBeNull();
+    }
   });
 
   it("clears only its own folder", async () => {

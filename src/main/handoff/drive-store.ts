@@ -40,6 +40,69 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
+function isStringOrNull(value: unknown): boolean {
+  return value === null || isString(value);
+}
+
+function isCountOrNull(value: unknown): boolean {
+  return value === null || typeof value === "number";
+}
+
+// Other PCs' files are untrusted: check every field the home card, the handoff panel and
+// buildHandoffPrompt dereference, so one malformed file cannot throw during render.
+
+function isGitSummary(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isString(value.branch) &&
+    isString(value.head) &&
+    isStringOrNull(value.remote) &&
+    isCountOrNull(value.changedCount) &&
+    isCountOrNull(value.ahead) &&
+    isCountOrNull(value.behind)
+  );
+}
+
+function isSessionSummary(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const { project, lastPrompt, git } = value;
+  return (
+    isString(value.sessionId) &&
+    CROSS_PC_ID_PATTERN.test(value.sessionId) &&
+    isString(value.label) &&
+    isString(value.lastActivityAt) &&
+    isStringOrNull(value.workProject) &&
+    isRecord(project) &&
+    isString(project.name) &&
+    isString(project.path) &&
+    (project.pathKind === "logical" || project.pathKind === "absolute") &&
+    (lastPrompt === null || (isRecord(lastPrompt) && isString(lastPrompt.text) && isString(lastPrompt.at))) &&
+    (git === null || isGitSummary(git))
+  );
+}
+
+function isHandoffPrompt(value: unknown): boolean {
+  return value === null || (isRecord(value) && isString(value.text) && isString(value.at) && typeof value.truncated === "boolean");
+}
+
+function isHandoffReply(value: unknown): boolean {
+  return (
+    value === null ||
+    (isRecord(value) && isStringOrNull(value.text) && isString(value.at) && typeof value.truncated === "boolean")
+  );
+}
+
+function isHandoffGit(value: unknown): boolean {
+  if (value === null) return true;
+  if (!isRecord(value) || !isGitSummary(value)) return false;
+  const files = value.changedFiles;
+  return files === null || (Array.isArray(files) && files.every((f) => isRecord(f) && isString(f.status) && isString(f.path)));
+}
+
 /** The only module that touches Google Drive paths. Writes stay inside the own PC folder. */
 export class DriveStore {
   readonly ownDir: string;
@@ -155,7 +218,9 @@ export class DriveStore {
     if (!isRecord(data)) return null;
     if (data.format !== PC_HANDOFF_FORMAT || data.version !== CROSS_PC_VERSION) return null;
     if (data.hostId !== hostId) return null;
-    if (!isRecord(data.session) || data.session.sessionId !== sessionId) return null;
+    if (!isSessionSummary(data.session) || data.session.sessionId !== sessionId) return null;
+    if (!isString(data.pcName) || typeof data.replyMatchesPrompt !== "boolean") return null;
+    if (!isHandoffPrompt(data.lastPrompt) || !isHandoffReply(data.lastReply) || !isHandoffGit(data.git)) return null;
     return data as unknown as PcHandoffFile;
   }
 
@@ -186,10 +251,10 @@ export class DriveStore {
       return { hostId, status: "skip", stamp };
     }
     if (data.hostId !== hostId || !Array.isArray(data.sessions)) return { hostId, status: "skip", stamp };
-    const sessions = data.sessions.filter(
-      (s): s is Record<string, unknown> =>
-        isRecord(s) && typeof s.sessionId === "string" && CROSS_PC_ID_PATTERN.test(s.sessionId),
-    );
+    if (!isString(data.pcName) || !isString(data.appVersion) || !isString(data.writtenAt) || typeof data.online !== "boolean") {
+      return { hostId, status: "broken", stamp };
+    }
+    const sessions = data.sessions.filter(isSessionSummary);
     const snapshot = { ...data, sessions } as unknown as PcSnapshot;
     return { hostId, status: "read", stamp, snapshot };
   }
