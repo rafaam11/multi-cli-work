@@ -318,6 +318,20 @@ const api: MultiCliWorkApi = {
       ipcRenderer.on("handoff:local-changed", handler);
       return () => ipcRenderer.removeListener("handoff:local-changed", handler);
     },
+    driveStatus: () => ipcRenderer.invoke("handoff:drive-status"),
+    onDriveStatusChanged(listener) {
+      const handler = () => listener();
+      ipcRenderer.on("handoff:drive-status-changed", handler);
+      return () => ipcRenderer.removeListener("handoff:drive-status-changed", handler);
+    },
+    listPcs: () => ipcRenderer.invoke("handoff:list-pcs"),
+    onPcsChanged(listener) {
+      const handler = () => listener();
+      ipcRenderer.on("handoff:pcs-changed", handler);
+      return () => ipcRenderer.removeListener("handoff:pcs-changed", handler);
+    },
+    read: (hostId, sessionId) => ipcRenderer.invoke("handoff:read", hostId, sessionId),
+    clearOwn: () => ipcRenderer.invoke("handoff:clear-own"),
   },
   board: {
     list: (projectId) => ipcRenderer.invoke("board:list", projectId),

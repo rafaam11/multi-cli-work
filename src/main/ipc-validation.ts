@@ -47,6 +47,7 @@ import type { WorkProjectRole } from "../shared/work-project-types";
 import type { WorktreeCreateRequest } from "../shared/worktree-types";
 import type { ToolCommand } from "../shared/terminal-types";
 import { AGENT_ID_PATTERN } from "../shared/agent-types";
+import { CROSS_PC_ID_PATTERN } from "../shared/cross-pc-types";
 import { BOARD_MESSAGE_MAX, type BoardPostInput } from "../shared/board-types";
 import type { WorkProjectMetadataUpdate } from "./projects/work-project-service";
 
@@ -71,6 +72,12 @@ export function exactObject(value: unknown, allowed: readonly string[], label: s
 
 export function nonEmptyString(value: unknown, label: string): string {
   if (typeof value !== "string" || value.length === 0) throw new Error(`${label} must be a non-empty string`);
+  return value;
+}
+
+/** A cross-PC host or session id as it names a Drive path segment — never anything outside the pattern. */
+export function crossPcId(value: unknown, label: string): string {
+  if (typeof value !== "string" || !CROSS_PC_ID_PATTERN.test(value)) throw new Error(`${label} is invalid`);
   return value;
 }
 

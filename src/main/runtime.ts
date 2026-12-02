@@ -168,6 +168,7 @@ import { WorktreeScriptRunner } from "./projects/worktree-script-runner";
 import { claudeUsageAllowed, fetchClaudeUsage, parseClaudeUsage, readClaudeCredentials } from "./usage/claude-usage";
 import { readCodexUsage } from "./usage/codex-usage";
 import { HandoffService } from "./handoff/handoff-service";
+import { emptyDriveStatus } from "../shared/cross-pc-types";
 import { parseUsageSnapshot, UsageService, type ClaudeReading } from "./usage/usage-service";
 import { readWorktreeScripts, removeWorktreeScripts, setWorktreeScripts } from "./projects/worktree-scripts";
 import { aggregateTaskbarProgress, type TaskbarProgress } from "./window-progress";
@@ -1056,7 +1057,14 @@ export async function createDesktopRuntime(
         }),
     },
     usage: { state: () => usageService.snapshot(), refresh: () => usageService.refresh() },
-    handoff,
+    // Task 10 replaces the cross-PC stubs with CrossPcService calls.
+    handoff: {
+      local: () => handoff.local(),
+      driveStatus: () => emptyDriveStatus(),
+      listPcs: () => [],
+      read: async () => null,
+      clearOwn: () => Promise.reject(new Error("Cross-PC handoff is unavailable")),
+    },
     worktreeScripts: {
       get: (projectId) => readWorktreeScripts(projectId, worktreeScriptsOptions),
       set: (projectId, scripts) => setWorktreeScripts(projectId, scripts, worktreeScriptsOptions),

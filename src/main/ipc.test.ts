@@ -9,11 +9,13 @@ import type { PcRootsInfo } from "../shared/pc-roots-types";
 import { registerMainIpc, type IpcRegistrar } from "./ipc";
 import type { DeliveryRecord } from "../shared/delivery-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
+import { emptyDriveStatus, type CrossPcEntry, type CrossPcReadResult } from "../shared/cross-pc-types";
 
 function setup(
   options: {
     onSessionSelected?: (sessionId: string | null) => void;
     isTrustedSender?: (event: unknown) => boolean;
+    noHandoff?: boolean;
   } = {},
 ) {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
@@ -295,6 +297,16 @@ function setup(
   };
   const repoSync = { sync: vi.fn(async () => null), last: vi.fn(async () => null) };
   const handoffSnapshot = { ...emptyLocalHandoffSnapshot(), writtenAt: "2026-12-01T00:00:00.000Z" };
+  const driveStatusValue = { ...emptyDriveStatus(), state: "ok" as const };
+  const crossPcEntries: CrossPcEntry[] = [];
+  const crossPcRead = { sessionId: "s-1" } as unknown as CrossPcReadResult;
+  const handoffGateway = {
+    local: vi.fn(() => handoffSnapshot),
+    driveStatus: vi.fn(() => driveStatusValue),
+    listPcs: vi.fn(() => crossPcEntries),
+    read: vi.fn(async (_hostId: string, _sessionId: string) => crossPcRead as CrossPcReadResult | null),
+    clearOwn: vi.fn(async () => driveStatusValue),
+  };
   const sentRecord: DeliveryRecord = { id: "d1", projectId: "project-1", from: null, to: "session-1", text: "request", state: "held", reason: "working", createdAt: 1, settledAt: null };
   const deliveries = { enqueue: vi.fn(async () => sentRecord), list: vi.fn(() => [sentRecord]), edit: vi.fn(), drop: vi.fn(), sendNow: vi.fn(), move: vi.fn() };
   const board = { list: vi.fn(async () => []), post: vi.fn(async () => { throw new Error("unused"); }), recordDirect: vi.fn(async (_record: DeliveryRecord) => undefined) };
@@ -343,7 +355,7 @@ function setup(
     indicators: { snapshot: () => [] },
     worktreeScripts: { get: vi.fn(async () => null), set: vi.fn(async () => undefined), forget: vi.fn(async () => undefined) },
     usage: { state: () => ({ claude: null, codex: null }), refresh: async () => ({ claude: null, codex: null }) },
-    handoff: { local: vi.fn(() => handoffSnapshot) },
+    handoff: options.noHandoff ? undefined : handoffGateway,
   });
   return {
     handlers,
@@ -387,6 +399,10 @@ function setup(
     saveTextFile,
     calls,
     handoffSnapshot,
+    handoffGateway,
+    driveStatusValue,
+    crossPcEntries,
+    crossPcRead,
     onSessionSelected: options.onSessionSelected,
   };
 }
@@ -396,6 +412,41 @@ describe("main IPC boundary", () => {
     const { handlers, handoffSnapshot } = setup();
 
     await expect(Promise.resolve(handlers.get("handoff:local")!({}))).resolves.toEqual(handoffSnapshot);
+  });
+
+  it("serves drive status, PC list and handoff reads", async () => {
+    const { handlers, handoffGateway, driveStatusValue, crossPcEntries, crossPcRead } = setup();
+
+    await expect(Promise.resolve(handlers.get("handoff:drive-status")!({}))).resolves.toBe(driveStatusValue);
+    await expect(Promise.resolve(handlers.get("handoff:list-pcs")!({}))).resolves.toBe(crossPcEntries);
+    await expect(handlers.get("handoff:read")!({}, "pc-1", "sess-9")).resolves.toBe(crossPcRead);
+    expect(handoffGateway.read).toHaveBeenCalledWith("pc-1", "sess-9");
+    await expect(handlers.get("handoff:clear-own")!({})).resolves.toBe(driveStatusValue);
+    expect(handoffGateway.clearOwn).toHaveBeenCalledTimes(1);
+
+    handoffGateway.clearOwn.mockRejectedValueOnce(new Error("publishing is on"));
+    await expect(handlers.get("handoff:clear-own")!({})).rejects.toThrow("publishing is on");
+  });
+
+  it("falls back when the handoff gateway is missing", async () => {
+    const { handlers, handoffGateway } = setup({ noHandoff: true });
+
+    await expect(Promise.resolve(handlers.get("handoff:drive-status")!({}))).resolves.toEqual(emptyDriveStatus());
+    await expect(Promise.resolve(handlers.get("handoff:list-pcs")!({}))).resolves.toEqual([]);
+    await expect(handlers.get("handoff:read")!({}, "pc-1", "sess-9")).resolves.toBeNull();
+    await expect(handlers.get("handoff:clear-own")!({})).rejects.toThrow();
+    expect(handoffGateway.read).not.toHaveBeenCalled();
+  });
+
+  it("rejects bad cross-PC ids", async () => {
+    const { handlers, handoffGateway } = setup();
+    const read = (hostId: unknown, sessionId: unknown) => () => handlers.get("handoff:read")!({}, hostId, sessionId);
+
+    for (const bad of ["a b", "../x", "a".repeat(65), 42, ""]) {
+      expect(read(bad, "ok-1")).toThrow(/id/i);
+      expect(read("ok-1", bad)).toThrow(/id/i);
+    }
+    expect(handoffGateway.read).not.toHaveBeenCalled();
   });
 
   it("reads and writes the native clipboard, rejecting non-string writes", async () => {

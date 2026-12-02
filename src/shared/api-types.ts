@@ -354,6 +354,16 @@ export interface MultiCliWorkApi {
   handoff: {
     local(): Promise<import("./handoff-types").LocalHandoffSnapshot>;
     onChanged(listener: () => void): () => void;
+    /** Google Drive 기준 폴더·이 PC id·게시 상태. */
+    driveStatus(): Promise<import("./cross-pc-types").DriveStatus>;
+    onDriveStatusChanged(listener: () => void): () => void;
+    /** 다른 PC들이 Drive에 올린 세션 목록. */
+    listPcs(): Promise<import("./cross-pc-types").CrossPcEntry[]>;
+    onPcsChanged(listener: () => void): () => void;
+    /** 다른 PC의 세션 인계 기록 하나(없거나 읽을 수 없으면 null). */
+    read(hostId: string, sessionId: string): Promise<import("./cross-pc-types").CrossPcReadResult | null>;
+    /** 이 PC가 Drive에 올린 기록을 지운다(게시 중이면 거부). */
+    clearOwn(): Promise<import("./cross-pc-types").DriveStatus>;
   };
   /** 폴더별 팀 보드 — 세션과 사용자의 공개 게시판, 세션 간 send 기록. */
   board: {

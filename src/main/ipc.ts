@@ -8,6 +8,7 @@ import {
   WINDOW_ZOOM_ACTIONS,
   exactObject,
   nonEmptyString,
+  crossPcId,
   integer,
   slotViewsInput,
   validateBoardPostInput,
@@ -48,6 +49,7 @@ import { findFolderTemplate } from "../shared/folder-template";
 import { PC_ROOT_KEYS, type PcRootKey } from "../shared/settings-types";
 import type { WorkProjectRole } from "../shared/work-project-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
+import { emptyDriveStatus } from "../shared/cross-pc-types";
 import {
   createDriveProjectFolder,
   driveNameKey,
@@ -814,6 +816,17 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("usage:history", () => dependencies.usageHistory?.list() ?? { samples: [] });
   ipc.handle("usage:refresh", () => dependencies.usage.refresh());
   ipc.handle("handoff:local", () => dependencies.handoff?.local() ?? emptyLocalHandoffSnapshot());
+  ipc.handle("handoff:drive-status", () => dependencies.handoff?.driveStatus() ?? emptyDriveStatus());
+  ipc.handle("handoff:list-pcs", () => dependencies.handoff?.listPcs() ?? []);
+  ipc.handle("handoff:read", (_event, hostId, sessionId) => {
+    const validHostId = crossPcId(hostId, "Cross-PC host id");
+    const validSessionId = crossPcId(sessionId, "Cross-PC session id");
+    return dependencies.handoff?.read(validHostId, validSessionId) ?? Promise.resolve(null);
+  });
+  // An explicit user action: a missing gateway or the service's refusal (publishing on) surfaces as a rejection.
+  ipc.handle("handoff:clear-own", () =>
+    dependencies.handoff ? dependencies.handoff.clearOwn() : Promise.reject(new Error("Cross-PC handoff is unavailable")),
+  );
   // 패인 머리줄의 "크기 되찾기". 입력할 때와 같은 길이다 — 기기가 갖고 있지 않으면 아무 일도 없다.
   ipc.handle("terminals:reclaim-size", (_event, sessionId: unknown) =>
     dependencies.sizes.desktopInput(nonEmptyString(sessionId, "Session id")),
