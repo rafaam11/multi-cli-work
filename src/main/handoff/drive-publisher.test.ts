@@ -327,6 +327,7 @@ describe("DrivePublisher", () => {
     expect(build).toHaveBeenCalledTimes(3);
   });
 
+
   it.each([
     ["base", { base: "X:\\old", hostId: "me" }],
     ["hostId", { base: "D:\\drive\\mcw", hostId: "other" }],
@@ -502,6 +503,17 @@ describe("DrivePublisher", () => {
     await vi.advanceTimersByTimeAsync(1);
     await stopping;
     expect(done).toBe(true);
+  });
+
+  it("starts one final write for repeated stop calls", async () => {
+    const pub = make();
+    pub.start(true);
+    await advance(5_000);
+    await Promise.all([pub.stop({ timeoutMs: 3_000 }), pub.stop({ timeoutMs: 3_000 })]);
+    await pub.stop({ timeoutMs: 3_000 });
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(store.writes("pc.json")).toHaveLength(2);
+    expect(store.pc().online).toBe(false);
   });
 
   it("reports write failures without throwing", async () => {

@@ -78,6 +78,7 @@ export class DrivePublisher {
   private pcWrittenThisProcess = false;
   private lastPc: WrittenPc | null = null;
   private disabling: Promise<void> | null = null;
+  private stopWork: Promise<void> | null = null;
   private reconciledKey: string | null = null;
   private lastPublishedAt: string | null = null;
   private lastError: string | null = null;
@@ -129,22 +130,24 @@ export class DrivePublisher {
   }
 
   async stop(options: { timeoutMs: number }): Promise<void> {
-    this.stopped = true;
-    this.clearTimers();
-    this.rerun = false;
-    let work: Promise<void>;
-    if (this.enabled && this.options.target()) {
-      work = (async () => {
-        await this.running;
-        await this.runSerialized(() => this.runOnce(false));
-      })();
-    } else if (this.disabling) {
-      // A disable either finishes the online:false write it already started or, still waiting
-      // for a run, sees `stopped` and writes nothing.
-      work = this.disabling;
-    } else {
-      return;
+    if (!this.stopped) {
+      this.stopped = true;
+      this.clearTimers();
+      this.rerun = false;
+      if (this.enabled && this.options.target()) {
+        this.stopWork = (async () => {
+          await this.running;
+          await this.runSerialized(() => this.runOnce(false));
+        })();
+      } else {
+        // A disable either finishes the online:false write it already started or, still waiting
+        // for a run, sees `stopped` and writes nothing.
+        this.stopWork = this.disabling;
+      }
     }
+    // A repeated stop() waits for the same final write instead of starting a second, concurrent one.
+    const work = this.stopWork;
+    if (!work) return;
     let timeout: ReturnType<typeof setTimeout> | null = null;
     const timedOut = new Promise<void>((resolve) => {
       timeout = setTimeout(resolve, options.timeoutMs);
