@@ -42,8 +42,18 @@ interface PublishedCache {
   handoffs: Record<string, string>;
 }
 
+/** The last pc.json this publisher wrote, and the target it went to. */
+interface WrittenPc {
+  key: string;
+  snapshot: PcSnapshot;
+}
+
 function emptyCache(): PublishedCache {
   return { pcHash: "", handoffs: {} };
+}
+
+function targetKey(target: PublishTarget): string {
+  return `${target.base}\u0000${target.hostId}`;
 }
 
 function withoutWrittenAt<T extends { writtenAt: string }>(value: T): Omit<T, "writtenAt"> {
@@ -66,6 +76,8 @@ export class DrivePublisher {
   private lastRunStartedAt: number | null = null;
   private lastPcWriteAt: number | null = null;
   private pcWrittenThisProcess = false;
+  private lastPc: WrittenPc | null = null;
+  private disabling: Promise<void> | null = null;
   private reconciledKey: string | null = null;
   private lastPublishedAt: string | null = null;
   private lastError: string | null = null;
@@ -106,42 +118,51 @@ export class DrivePublisher {
     this.enabled = false;
     this.clearTimers();
     this.rerun = false;
-    await this.running;
-    if (this.pcWrittenThisProcess && this.options.target()) {
-      await this.runSerialized(false, true);
-      const before = this.state();
-      this.pcWrittenThisProcess = false;
-      this.emitIfChanged(before, this.state());
+    // Concurrent calls share one disable, so online:false is written at most once.
+    if (!this.disabling) {
+      const disabling = this.disable().finally(() => {
+        if (this.disabling === disabling) this.disabling = null;
+      });
+      this.disabling = disabling;
     }
+    await this.disabling;
   }
 
   async stop(options: { timeoutMs: number }): Promise<void> {
     this.stopped = true;
     this.clearTimers();
     this.rerun = false;
-    if (!this.enabled || !this.options.target()) return;
+    let work: Promise<void>;
+    if (this.enabled && this.options.target()) {
+      work = (async () => {
+        await this.running;
+        await this.runSerialized(() => this.runOnce(false));
+      })();
+    } else if (this.disabling) {
+      // A disable either finishes the online:false write it already started or, still waiting
+      // for a run, sees `stopped` and writes nothing.
+      work = this.disabling;
+    } else {
+      return;
+    }
     let timeout: ReturnType<typeof setTimeout> | null = null;
     const timedOut = new Promise<void>((resolve) => {
       timeout = setTimeout(resolve, options.timeoutMs);
     });
-    const final = (async () => {
-      await this.running;
-      await this.runSerialized(false, false);
-    })();
     try {
-      await Promise.race([final, timedOut]);
+      await Promise.race([work, timedOut]);
     } finally {
       if (timeout) clearTimeout(timeout);
     }
   }
 
   /**
-   * Resolves once no run is in flight. Tests use it to wait for a run (including its
-   * published.json I/O) to finish instead of sleeping; a timer-scheduled follow-up run
-   * is not awaited.
+   * Resolves once no run and no disable (including its online:false write) is in flight.
+   * clearOwn waits on it so a late write cannot recreate the folder it removes; tests use it
+   * instead of sleeping. A timer-scheduled follow-up run is not awaited.
    */
   async idle(): Promise<void> {
-    while (this.running) await this.running;
+    while (this.running || this.disabling) await (this.disabling ?? this.running);
   }
 
   state(): DrivePublisherState {
@@ -165,14 +186,47 @@ export class DrivePublisher {
       this.rerun = true;
       return;
     }
-    void this.runSerialized(online, false);
+    void this.runSerialized(() => this.runOnce(online));
   }
 
-  private runSerialized(online: boolean, invalidatePc: boolean): Promise<void> {
+  /**
+   * Spec §3-6: turning publishing off rewrites only the last pc.json this process wrote, with
+   * online:false. It never builds, so no new session content leaves the PC.
+   */
+  private async disable(): Promise<void> {
+    while (this.running) await this.running;
+    if (this.enabled || this.stopped) return;
+    const before = this.state();
+    const last = this.lastPc;
+    const target = this.options.target();
+    // Whatever happens below, the next enabled run writes pc.json (online:true) again.
+    this.lastPc = null;
+    this.pcWrittenThisProcess = false;
+    if (last && target && targetKey(target) === last.key) {
+      await this.runSerialized(() => this.writeOffline(target, last.snapshot));
+    }
+    this.emitIfChanged(before, this.state());
+  }
+
+  private async writeOffline(target: PublishTarget, snapshot: PcSnapshot): Promise<void> {
+    const startedAt = this.now();
+    const writtenAt = new Date(startedAt).toISOString();
+    try {
+      await this.options.store(target).write("pc.json", JSON.stringify({ ...snapshot, online: false, writtenAt }));
+      this.lastPcWriteAt = startedAt;
+      this.lastPublishedAt = writtenAt;
+      this.lastError = null;
+    } catch (error) {
+      this.lastError = errorMessage(error);
+      this.options.log?.("publish failed", error);
+    }
+  }
+
+  private runSerialized(body: () => Promise<void>): Promise<void> {
     this.lastRunStartedAt = this.now();
     if (this.heartbeatTimer) clearTimeout(this.heartbeatTimer);
     this.heartbeatTimer = null;
-    const run = this.runOnce(online, invalidatePc)
+    const run = body()
       .catch((error) => this.options.log?.("publish run crashed", error))
       .then(() => {
         if (this.running === run) this.running = null;
@@ -251,7 +305,7 @@ export class DrivePublisher {
     );
   }
 
-  private async runOnce(online: boolean, invalidatePc: boolean): Promise<void> {
+  private async runOnce(online: boolean): Promise<void> {
     const target = this.options.target();
     if (!target) return;
     const before = this.state();
@@ -262,7 +316,7 @@ export class DrivePublisher {
       let cache = await this.readCache(target);
       let orphanIds: string[] = [];
 
-      const key = `${target.base}\u0000${target.hostId}`;
+      const key = targetKey(target);
       if (this.reconciledKey !== key) {
         await store.cleanupTmp();
         const presentIds = await store.listOwnHandoffIds();
@@ -298,12 +352,10 @@ export class DrivePublisher {
         await store.write("pc.json", JSON.stringify(snapshot));
         this.pcWrittenThisProcess = true;
         this.lastPcWriteAt = startedAt;
+        this.lastPc = { key, snapshot };
       }
 
-      await this.saveCache(target, {
-        pcHash: invalidatePc ? "" : pcHash,
-        handoffs: nextHandoffs,
-      });
+      await this.saveCache(target, { pcHash, handoffs: nextHandoffs });
       this.reconciledKey = key;
       this.lastPublishedAt = writtenAt;
       this.lastError = null;

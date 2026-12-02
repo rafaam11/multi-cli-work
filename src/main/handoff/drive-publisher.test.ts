@@ -340,11 +340,105 @@ describe("DrivePublisher", () => {
     await pub.setEnabled(false);
     expect(store.writes("pc.json")).toHaveLength(2);
     await advance(700_000);
-    expect(build).toHaveBeenCalledTimes(2);
+    expect(build).toHaveBeenCalledTimes(1);
 
     const idle = make();
     await idle.setEnabled(false);
-    expect(build).toHaveBeenCalledTimes(2);
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it("rewrites only the last pc.json when disabled, never new session content (R41)", async () => {
+    useWrittenAt = true;
+    const pub = make();
+    pub.start(true);
+    await advance(5_000);
+    const published = store.pc();
+    ids = ["s-1", "s-3"];
+    pub.notify();
+    await advance(1_000);
+    store.calls = [];
+    build.mockClear();
+    await pub.setEnabled(false);
+    expect(build).not.toHaveBeenCalled();
+    expect(store.calls).toEqual([{ op: "write", rel: "pc.json" }]);
+    const { online, writtenAt, ...rest } = store.pc();
+    const { online: _online, writtenAt: publishedAt, ...publishedRest } = published;
+    expect(online).toBe(false);
+    expect(writtenAt).toBe(new Date().toISOString());
+    expect(writtenAt).not.toBe(publishedAt);
+    expect(rest).toEqual(publishedRest);
+  });
+
+  it("writes nothing on disable when the target changed since the last pc.json", async () => {
+    let target: PublishTarget = TARGET;
+    const pub = make({ target: () => target });
+    pub.start(true);
+    await advance(5_000);
+    target = { base: "E:\\other\\mcw", hostId: "me" };
+    store.calls = [];
+    build.mockClear();
+    await pub.setEnabled(false);
+    expect(store.calls).toEqual([]);
+    expect(build).not.toHaveBeenCalled();
+    expect(store.pc().online).toBe(true);
+  });
+
+  it("writes online:false once for concurrent disables", async () => {
+    const pub = make();
+    pub.start(true);
+    await advance(5_000);
+    store.calls = [];
+    await Promise.all([pub.setEnabled(false), pub.setEnabled(false)]);
+    expect(store.writes("pc.json")).toHaveLength(1);
+    expect(store.pc().online).toBe(false);
+  });
+
+  it("skips online:false when re-enabled while the disable waits for a run", async () => {
+    const pub = make();
+    pub.start(true);
+    store.hangWrites();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await until(() => build.mock.calls.length === 1);
+    const disabling = pub.setEnabled(false);
+    await pub.setEnabled(true);
+    store.openGate();
+    await disabling;
+    await pub.idle();
+    expect(store.writes("pc.json")).toHaveLength(1);
+    expect(store.pc().online).toBe(true);
+  });
+
+  it("writes nothing from a disable still waiting for a run when stop begins", async () => {
+    const pub = make();
+    pub.start(true);
+    store.hangWrites();
+    await vi.advanceTimersByTimeAsync(5_000);
+    await until(() => build.mock.calls.length === 1);
+    const disabling = pub.setEnabled(false);
+    const stopping = pub.stop({ timeoutMs: 60_000 });
+    store.openGate();
+    await Promise.all([disabling, stopping]);
+    await pub.idle();
+    expect(build).toHaveBeenCalledTimes(1);
+    expect(store.writes("pc.json")).toHaveLength(1);
+    expect(store.pc().online).toBe(true);
+  });
+
+  it("idle waits for the online:false write of a disable", async () => {
+    const pub = make();
+    pub.start(true);
+    await advance(5_000);
+    store.hangWrites();
+    const disabling = pub.setEnabled(false);
+    let idle = false;
+    const waiting = pub.idle().then(() => {
+      idle = true;
+    });
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 20));
+    expect(idle).toBe(false);
+    store.openGate();
+    await Promise.all([disabling, waiting]);
+    expect(store.pc().online).toBe(false);
   });
 
   it("writes online:true again when re-enabled", async () => {
