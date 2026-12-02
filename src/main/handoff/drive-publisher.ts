@@ -250,7 +250,19 @@ export class DrivePublisher {
         this.debounceTimer = null;
       }
       this.startRun(true);
-    }, HEARTBEAT_MS);
+    }, this.heartbeatDelay());
+  }
+
+  /**
+   * R40: the heartbeat counts from the last pc.json write, so a run with nothing new does not
+   * push it back. A run that was already due and still wrote no pc.json (a failure, or no target)
+   * waits the full interval instead, so a failing Drive is not retried in a tight loop.
+   */
+  private heartbeatDelay(): number {
+    if (this.lastPcWriteAt === null) return HEARTBEAT_MS;
+    const dueAt = this.lastPcWriteAt + HEARTBEAT_MS;
+    if (this.lastRunStartedAt !== null && this.lastRunStartedAt >= dueAt) return HEARTBEAT_MS;
+    return Math.max(0, dueAt - this.now());
   }
 
   private emitIfChanged(before: DrivePublisherState, after: DrivePublisherState): void {

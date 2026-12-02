@@ -299,6 +299,34 @@ describe("DrivePublisher", () => {
     expect(store.pc().writtenAt).not.toBe(firstAt);
   });
 
+  it("counts the heartbeat from the last pc.json write, not the last run (R40)", async () => {
+    const pub = make();
+    pub.start(true);
+    await advance(5_000);
+    expect(store.writes("pc.json")).toHaveLength(1);
+    await advance(590_000);
+    pub.notify();
+    await advance(5_000);
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(store.writes("pc.json")).toHaveLength(1);
+    await advance(5_000);
+    expect(store.writes("pc.json")).toHaveLength(2);
+  });
+
+  it("waits a full interval after a heartbeat run that could not write pc.json", async () => {
+    const pub = make();
+    pub.start(true);
+    await advance(5_000);
+    store.failWith = new Error("EPERM");
+    await advance(600_000);
+    expect(build).toHaveBeenCalledTimes(2);
+    expect(pub.state().lastError).toContain("EPERM");
+    await advance(599_999);
+    expect(build).toHaveBeenCalledTimes(2);
+    await advance(1);
+    expect(build).toHaveBeenCalledTimes(3);
+  });
+
   it.each([
     ["base", { base: "X:\\old", hostId: "me" }],
     ["hostId", { base: "D:\\drive\\mcw", hostId: "other" }],
