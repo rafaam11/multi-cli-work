@@ -1,5 +1,6 @@
 import type { CrossPcReadResult, PcSessionSummary } from "@shared/cross-pc-types";
 import { buildHandoffPrompt } from "@shared/handoff-prompt";
+import { cutUtf16 } from "@shared/text-cut";
 import { useEffect, useState } from "react";
 
 interface Props {
@@ -188,7 +189,7 @@ export function CrossPcHandoffPanel({
                   <li key={item.sessionId}>
                     <button type="button" onClick={() => switchTo(item.sessionId)}>
                       <span>{item.label}</span>
-                      <span className="cross-pc-panel-at">{item.lastPrompt?.text.replace(/\s+/g, " ").trim().slice(0, 60) ?? "요청 기록 없음"}</span>
+                      <span className="cross-pc-panel-at">{item.lastPrompt ? cutUtf16(item.lastPrompt.text.replace(/\s+/g, " ").trim(), 60).text : "요청 기록 없음"}</span>
                     </button>
                   </li>
                 ))}

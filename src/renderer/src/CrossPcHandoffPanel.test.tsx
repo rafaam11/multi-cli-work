@@ -206,6 +206,14 @@ describe("CrossPcHandoffPanel", () => {
     expect(api.read).toHaveBeenLastCalledWith("host-1", "s1");
   });
 
+  it("cuts another session's prompt line without splitting a surrogate pair", async () => {
+    const lastPrompt = { text: `${"가".repeat(59)}😀 뒤`, at: "2026-12-01T10:00:00.000Z" };
+    renderPanel({ others: [summaryOf("s2", { lastPrompt })] });
+    expect(await screen.findByText("전체 요청 s1")).toBeInTheDocument();
+    const line = screen.getByRole("button", { name: /세션-s2/ }).querySelector(".cross-pc-panel-at");
+    expect(line?.textContent).toBe("가".repeat(59));
+  });
+
   it("ignores a read result for a session that is no longer selected", async () => {
     const pending = new Map<string, (value: CrossPcReadResult | null) => void>();
     install(vi.fn((_host: string, id: string) => new Promise((done) => pending.set(id, done))));
