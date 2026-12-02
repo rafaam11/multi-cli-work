@@ -49,6 +49,10 @@ Windows에서 이 재빌드가 `'GetCommitHash.bat' is not recognized`로 실패
 - **E2E** — Playwright가 패키징된 Electron을 띄우고 **실제 PTY 세션**을 굴린다. 모킹한 터미널이
   아니므로 ConPTY·Unix PTY의 실제 동작 차이가 여기서 잡힌다. Linux는 Xvfb 데스크톱이 필요하다.
 
+개발 실행(`npm run dev`)과 E2E는 Drive에 쓰지도 읽지도 않는다. 다른 PC 이어 가기를 시험하려면
+`MULTI_CLI_WORK_HANDOFF_DIR`을 임시 폴더로 준다. 값이 비어 있지 않으면 그 폴더가 `<Drive>\_config\multi-cli-work`
+자리를 대신한다.
+
 ## CI
 
 | 트리거 | 실행 |
