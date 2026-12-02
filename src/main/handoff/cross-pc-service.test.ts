@@ -386,6 +386,25 @@ describe("CrossPcService", () => {
     expect(await h.service.read(OTHER, "s1")).toBeNull();
   });
 
+  it.each(["..", "a b"])("goes write-failed when the stored host id %j is not a valid id", async (bad) => {
+    const base = await tmp();
+    const other = new DriveStore({ base, hostId: OTHER });
+    await other.write(`handoffs/s1.json`, JSON.stringify(handoffOf(OTHER, "s1", { name: "x", path: "/x", pathKind: "absolute" })));
+    const before = await fs.readdir(base);
+    const h = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: base }, hostId: async () => bad });
+    await h.service.start();
+    const status = h.service.status();
+    expect(status.state).toBe("write-failed");
+    expect(status.lastError).toBeTruthy();
+    expect(status.hostId).toBeNull();
+    await vi.advanceTimersByTimeAsync(700_000);
+    await h.service.idle();
+    expect(await fs.readdir(base)).toEqual(before);
+    expect(await fs.readdir(path.join(base, "pcs"))).toEqual([OTHER]);
+    expect(h.service.listPcs()).toEqual([]);
+    expect(await h.service.read(OTHER, "s1")).toBeNull();
+  });
+
   it("sends drive-status-changed once per change", async () => {
     const base = await tmp();
     const h = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: base }, settings: { publish: false } });

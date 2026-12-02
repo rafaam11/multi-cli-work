@@ -48,6 +48,8 @@ export class DriveStore {
   private readonly log: (message: string, error?: unknown) => void;
 
   constructor(private readonly options: DriveStoreOptions) {
+    // An id such as ".." would put the own folder at the base, and clearOwn would delete every PC's folder.
+    if (!CROSS_PC_ID_PATTERN.test(options.hostId)) throw new Error(`Invalid host id: ${JSON.stringify(options.hostId)}`);
     this.pcsDir = path.join(options.base, "pcs");
     this.ownDir = path.join(this.pcsDir, options.hostId);
     this.now = options.now ?? Date.now;

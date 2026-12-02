@@ -1,9 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type {
-  CrossPcEntry,
-  CrossPcReadResult,
-  DriveStatus,
+import {
+  CROSS_PC_ID_PATTERN,
+  type CrossPcEntry,
+  type CrossPcReadResult,
+  type DriveStatus,
 } from "../../shared/cross-pc-types";
 import type { LocalHandoffSnapshot } from "../../shared/handoff-types";
 import { fromLogicalPath, type LogicalRoots } from "../../shared/logical-path";
@@ -225,7 +226,10 @@ export class CrossPcService {
   private async doStart(): Promise<void> {
     this.publish = this.options.settings().publish;
     try {
-      this.hostId = await this.options.hostId();
+      const hostId = await this.options.hostId();
+      // Same handling as an unreadable id: an invalid one must never become a Drive folder name.
+      if (!CROSS_PC_ID_PATTERN.test(hostId)) throw new Error(`Invalid host id: ${JSON.stringify(hostId)}`);
+      this.hostId = hostId;
     } catch (error) {
       this.hostIdError = errorMessage(error);
       this.log("cross-pc: host id unavailable", error);

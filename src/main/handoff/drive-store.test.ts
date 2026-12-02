@@ -94,6 +94,10 @@ describe("DriveStore", () => {
     await expect(store.remove("../x/pc.json")).rejects.toThrow();
   });
 
+  it.each(["..", ".", "a b", "", "x".repeat(65)])("refuses the host id %j", (hostId) => {
+    expect(() => new DriveStore({ base, hostId })).toThrow();
+  });
+
   it("lists own handoff ids", async () => {
     expect(await store.listOwnHandoffIds()).toEqual([]);
     const dir = path.join(store.ownDir, "handoffs");
