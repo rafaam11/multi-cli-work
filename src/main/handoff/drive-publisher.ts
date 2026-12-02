@@ -1,0 +1,307 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import type { PcHandoffFile, PcSnapshot } from "../../shared/cross-pc-types";
+import { writeFileAtomic } from "./atomic-write";
+import type { DriveStore } from "./drive-store";
+import { stableHash } from "./stable-hash";
+
+export const PUBLISH_DEBOUNCE_MS = 5_000;
+export const PUBLISH_MIN_GAP_MS = 15_000;
+export const HEARTBEAT_MS = 600_000;
+
+const PUBLISHED_FORMAT = "multi-cli-work-published";
+const PUBLISHED_VERSION = 1;
+
+export interface PublishTarget {
+  base: string;
+  hostId: string;
+}
+
+export interface DrivePublisherOptions {
+  target(): PublishTarget | null;
+  build(
+    online: boolean,
+    writtenAt: string,
+  ): Promise<{ snapshot: PcSnapshot; handoffs: PcHandoffFile[] }>;
+  store(target: PublishTarget): Pick<DriveStore, "write" | "remove" | "listOwnHandoffIds" | "cleanupTmp">;
+  /** userData/handoff/published.json */
+  publishedPath: string;
+  now?(): number;
+  log?(message: string, error?: unknown): void;
+  onStateChange?(): void;
+}
+
+export interface DrivePublisherState {
+  lastPublishedAt: string | null;
+  lastError: string | null;
+  publishedThisRun: boolean;
+}
+
+interface PublishedCache {
+  pcHash: string;
+  handoffs: Record<string, string>;
+}
+
+function emptyCache(): PublishedCache {
+  return { pcHash: "", handoffs: {} };
+}
+
+function withoutWrittenAt<T extends { writtenAt: string }>(value: T): Omit<T, "writtenAt"> {
+  const { writtenAt: _writtenAt, ...rest } = value;
+  return rest;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export class DrivePublisher {
+  private readonly now: () => number;
+  private enabled = false;
+  private stopped = false;
+  private running: Promise<void> | null = null;
+  private rerun = false;
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private heartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastRunStartedAt: number | null = null;
+  private lastPcWriteAt: number | null = null;
+  private pcWrittenThisProcess = false;
+  private reconciledKey: string | null = null;
+  private lastPublishedAt: string | null = null;
+  private lastError: string | null = null;
+
+  constructor(private readonly options: DrivePublisherOptions) {
+    this.now = options.now ?? Date.now;
+  }
+
+  start(enabled: boolean): void {
+    this.enabled = enabled;
+    if (enabled) this.notify();
+  }
+
+  notify(): void {
+    if (this.stopped || !this.enabled) return;
+    if (this.running) {
+      this.rerun = true;
+      return;
+    }
+    if (this.debounceTimer) return;
+    const gapWait =
+      this.lastRunStartedAt === null ? 0 : this.lastRunStartedAt + PUBLISH_MIN_GAP_MS - this.now();
+    const delay = Math.max(PUBLISH_DEBOUNCE_MS, gapWait);
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      this.startRun(true);
+    }, delay);
+  }
+
+  async setEnabled(enabled: boolean): Promise<void> {
+    if (this.stopped) return;
+    if (enabled) {
+      this.enabled = true;
+      this.reconciledKey = null;
+      this.notify();
+      return;
+    }
+    this.enabled = false;
+    this.clearTimers();
+    this.rerun = false;
+    await this.running;
+    if (this.pcWrittenThisProcess && this.options.target()) {
+      await this.runSerialized(false, true);
+      const before = this.state();
+      this.pcWrittenThisProcess = false;
+      this.emitIfChanged(before, this.state());
+    }
+  }
+
+  async stop(options: { timeoutMs: number }): Promise<void> {
+    this.stopped = true;
+    this.clearTimers();
+    this.rerun = false;
+    if (!this.enabled || !this.options.target()) return;
+    let timeout: ReturnType<typeof setTimeout> | null = null;
+    const timedOut = new Promise<void>((resolve) => {
+      timeout = setTimeout(resolve, options.timeoutMs);
+    });
+    const final = (async () => {
+      await this.running;
+      await this.runSerialized(false, false);
+    })();
+    try {
+      await Promise.race([final, timedOut]);
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  }
+
+  state(): DrivePublisherState {
+    return {
+      lastPublishedAt: this.lastPublishedAt,
+      lastError: this.lastError,
+      publishedThisRun: this.pcWrittenThisProcess,
+    };
+  }
+
+  private clearTimers(): void {
+    if (this.debounceTimer) clearTimeout(this.debounceTimer);
+    if (this.heartbeatTimer) clearTimeout(this.heartbeatTimer);
+    this.debounceTimer = null;
+    this.heartbeatTimer = null;
+  }
+
+  private startRun(online: boolean): void {
+    if (this.stopped || !this.enabled) return;
+    if (this.running) {
+      this.rerun = true;
+      return;
+    }
+    void this.runSerialized(online, false);
+  }
+
+  private runSerialized(online: boolean, invalidatePc: boolean): Promise<void> {
+    this.lastRunStartedAt = this.now();
+    if (this.heartbeatTimer) clearTimeout(this.heartbeatTimer);
+    this.heartbeatTimer = null;
+    const run = this.runOnce(online, invalidatePc)
+      .catch((error) => this.options.log?.("publish run crashed", error))
+      .then(() => {
+        if (this.running === run) this.running = null;
+        if (this.stopped || !this.enabled) return;
+        this.armHeartbeat();
+        if (this.rerun) {
+          this.rerun = false;
+          this.notify();
+        }
+      });
+    this.running = run;
+    return run;
+  }
+
+  private armHeartbeat(): void {
+    if (this.heartbeatTimer) clearTimeout(this.heartbeatTimer);
+    this.heartbeatTimer = setTimeout(() => {
+      this.heartbeatTimer = null;
+      if (this.debounceTimer) {
+        clearTimeout(this.debounceTimer);
+        this.debounceTimer = null;
+      }
+      this.startRun(true);
+    }, HEARTBEAT_MS);
+  }
+
+  private emitIfChanged(before: DrivePublisherState, after: DrivePublisherState): void {
+    if (
+      before.lastPublishedAt !== after.lastPublishedAt ||
+      before.lastError !== after.lastError ||
+      before.publishedThisRun !== after.publishedThisRun
+    ) {
+      this.options.onStateChange?.();
+    }
+  }
+
+  private async readCache(target: PublishTarget): Promise<PublishedCache> {
+    try {
+      const parsed = JSON.parse(await fs.readFile(this.options.publishedPath, "utf8")) as Record<
+        string,
+        unknown
+      >;
+      if (
+        parsed.format !== PUBLISHED_FORMAT ||
+        parsed.version !== PUBLISHED_VERSION ||
+        parsed.base !== target.base ||
+        parsed.hostId !== target.hostId ||
+        typeof parsed.pcHash !== "string" ||
+        typeof parsed.handoffs !== "object" ||
+        parsed.handoffs === null
+      ) {
+        return emptyCache();
+      }
+      const handoffs: Record<string, string> = {};
+      for (const [id, hash] of Object.entries(parsed.handoffs as Record<string, unknown>)) {
+        if (typeof hash === "string") handoffs[id] = hash;
+      }
+      return { pcHash: parsed.pcHash, handoffs };
+    } catch {
+      return emptyCache();
+    }
+  }
+
+  private async saveCache(target: PublishTarget, cache: PublishedCache): Promise<void> {
+    await fs.mkdir(path.dirname(this.options.publishedPath), { recursive: true });
+    await writeFileAtomic(
+      this.options.publishedPath,
+      JSON.stringify({
+        format: PUBLISHED_FORMAT,
+        version: PUBLISHED_VERSION,
+        base: target.base,
+        hostId: target.hostId,
+        pcHash: cache.pcHash,
+        handoffs: cache.handoffs,
+      }),
+    );
+  }
+
+  private async runOnce(online: boolean, invalidatePc: boolean): Promise<void> {
+    const target = this.options.target();
+    if (!target) return;
+    const before = this.state();
+    try {
+      const startedAt = this.now();
+      const writtenAt = new Date(startedAt).toISOString();
+      const store = this.options.store(target);
+      let cache = await this.readCache(target);
+
+      const key = `${target.base}\u0000${target.hostId}`;
+      if (this.reconciledKey !== key) {
+        await store.cleanupTmp();
+        const present = new Set(await store.listOwnHandoffIds());
+        cache = {
+          pcHash: cache.pcHash,
+          handoffs: Object.fromEntries(
+            Object.entries(cache.handoffs).filter(([id]) => present.has(id)),
+          ),
+        };
+      }
+
+      const { snapshot, handoffs } = await this.options.build(online, writtenAt);
+      const nextHandoffs: Record<string, string> = {};
+      for (const file of handoffs) {
+        const id = file.session.sessionId;
+        const hash = stableHash(withoutWrittenAt(file));
+        if (cache.handoffs[id] !== hash) {
+          await store.write(`handoffs/${id}.json`, JSON.stringify(file));
+        }
+        nextHandoffs[id] = hash;
+      }
+      for (const id of Object.keys(cache.handoffs)) {
+        if (!(id in nextHandoffs)) await store.remove(`handoffs/${id}.json`);
+      }
+
+      const pcHash = stableHash(withoutWrittenAt(snapshot));
+      const heartbeatDue =
+        this.lastPcWriteAt === null || startedAt - this.lastPcWriteAt >= HEARTBEAT_MS;
+      let wrotePc = false;
+      if (pcHash !== cache.pcHash || !this.pcWrittenThisProcess || heartbeatDue) {
+        await store.write("pc.json", JSON.stringify(snapshot));
+        wrotePc = true;
+      }
+
+      await this.saveCache(target, {
+        pcHash: invalidatePc ? "" : pcHash,
+        handoffs: nextHandoffs,
+      });
+      this.reconciledKey = key;
+      if (wrotePc) {
+        this.pcWrittenThisProcess = true;
+        this.lastPcWriteAt = startedAt;
+      }
+      this.lastPublishedAt = writtenAt;
+      this.lastError = null;
+    } catch (error) {
+      this.lastError = errorMessage(error);
+      this.options.log?.("publish failed", error);
+    }
+    this.emitIfChanged(before, this.state());
+  }
+}
