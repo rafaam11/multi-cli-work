@@ -401,6 +401,8 @@ export async function createDesktopRuntime(
     },
     controlCli.binDir,
   );
+  // An inherited value (app launched inside another instance's terminal) must not survive when recording is off.
+  if (!settingsService.current().handoff.turnRecord) delete sessionEnvironment.MULTI_CLI_WORK_TURN_DIR;
   const indicators = new SessionIndicatorTracker();
   const coordinator: TerminalCoordinator = new TerminalCoordinator({
     onCodexStatus: (sessionId, event) => {
