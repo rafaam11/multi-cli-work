@@ -317,6 +317,8 @@ export class DrivePublisher {
         pcHash: cache.pcHash,
         handoffs: cache.handoffs,
       }),
+      // A local file, but a transient lock (antivirus, indexer) must not fail a run that reached Drive (R42).
+      { retry: true },
     );
   }
 

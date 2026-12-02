@@ -327,6 +327,31 @@ describe("DrivePublisher", () => {
     expect(build).toHaveBeenCalledTimes(3);
   });
 
+  it("retries a locked published.json rename (R42)", async () => {
+    const realRename = fs.rename.bind(fs);
+    let failed = false;
+    const rename = vi.spyOn(fs, "rename").mockImplementation(async (from, to) => {
+      if (!failed && String(to) === publishedPath) {
+        failed = true;
+        throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+      }
+      return realRename(from, to);
+    });
+    try {
+      const pub = make();
+      pub.start(true);
+      await vi.advanceTimersByTimeAsync(5_000);
+      await until(() => failed);
+      await advance(50);
+      expect(pub.state().lastError).toBeNull();
+      expect(pub.state().lastPublishedAt).not.toBeNull();
+      const saved = JSON.parse(await fs.readFile(publishedPath, "utf8")) as { pcHash: string };
+      expect(saved.pcHash).not.toBe("");
+    } finally {
+      rename.mockRestore();
+    }
+  });
+
 
   it.each([
     ["base", { base: "X:\\old", hostId: "me" }],
