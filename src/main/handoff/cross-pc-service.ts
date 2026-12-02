@@ -35,7 +35,7 @@ function envValue(env: NodeJS.ProcessEnv, key: string): string {
 function reachesDriveStep(env: NodeJS.ProcessEnv, isPackaged: boolean): boolean {
   return (
     envValue(env, "MULTI_CLI_WORK_HANDOFF_DIR").length === 0 &&
-    envValue(env, "MULTI_CLI_WORK_USER_DATA").length === 0 &&
+    !env.MULTI_CLI_WORK_USER_DATA &&
     isPackaged
   );
 }

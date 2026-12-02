@@ -188,6 +188,36 @@ describe("CrossPcReader", () => {
     expect(onChange).toHaveBeenCalledTimes(2);
   });
 
+  it("announces a list cleared by reset when the store is gone", async () => {
+    const { reader, onChange, current } = setup([[read("a", 5)]]);
+    await reader.refresh();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    current.store = null;
+    reader.reset();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reader.list()).toEqual([]);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    await reader.refresh();
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("announces a list cleared by reset when the read fails", async () => {
+    let calls = 0;
+    const { reader, onChange, log } = setup(async () => {
+      calls += 1;
+      if (calls === 1) return [read("a", 5)];
+      throw new Error("drive gone");
+    });
+    await reader.refresh();
+    reader.reset();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reader.list()).toEqual([]);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalled();
+    await reader.refresh();
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
   it("runs exactly one follow-up refresh for calls made during a refresh", async () => {
     let release: (() => void) | undefined;
     let calls = 0;

@@ -274,6 +274,53 @@ describe("CrossPcService", () => {
     expect(h.redetect).not.toHaveBeenCalled();
   });
 
+  it("announces an emptied PC list after the base goes away", async () => {
+    const drive = await tmp();
+    await writeOtherPc(path.join(drive, "_config", "multi-cli-work"));
+    const h = await harness({ isPackaged: true });
+    await h.service.start();
+    h.state.info = rootsInfo(null, drive);
+    await h.service.rootsChanged();
+    expect(h.service.listPcs().map((e) => e.hostId)).toEqual([OTHER]);
+    const before = h.sent("handoff:pcs-changed");
+
+    h.state.info = rootsInfo(null, null);
+    await h.service.rootsChanged();
+    expect(h.service.listPcs()).toEqual([]);
+    expect(h.sent("handoff:pcs-changed")).toBe(before + 1);
+  });
+
+  it("announces an emptied PC list when the new base has no other PCs", async () => {
+    const driveA = await tmp();
+    const driveB = await tmp();
+    await writeOtherPc(path.join(driveA, "_config", "multi-cli-work"));
+    await fs.mkdir(path.join(driveB, "_config", "multi-cli-work"), { recursive: true });
+    const h = await harness({ isPackaged: true });
+    await h.service.start();
+    h.state.info = rootsInfo(null, driveA);
+    await h.service.rootsChanged();
+    expect(h.service.listPcs()).toHaveLength(1);
+    const before = h.sent("handoff:pcs-changed");
+
+    h.state.info = rootsInfo(null, driveB);
+    await h.service.rootsChanged();
+    expect(h.service.listPcs()).toEqual([]);
+    expect(h.sent("handoff:pcs-changed")).toBe(before + 1);
+  });
+
+  it("stays off Drive when MULTI_CLI_WORK_USER_DATA is only whitespace", async () => {
+    const drive = await tmp();
+    const h = await harness({
+      isPackaged: true,
+      env: { MULTI_CLI_WORK_USER_DATA: "   " },
+      info: rootsInfo(null, drive),
+    });
+    await h.service.start();
+    expect(h.service.status().state).toBe("drive-missing");
+    expect(h.service.status().base).toBeNull();
+    expect(await exists(path.join(drive, "_config"))).toBe(false);
+  });
+
   it("re-arms the redetect timer when rootsChanged finds no drive again", async () => {
     const drive = await tmp();
     const h = await harness({ isPackaged: true, info: rootsInfo(null, drive) });

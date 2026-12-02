@@ -29,6 +29,8 @@ export class CrossPcReader {
   private generation = 0;
   private stopped = false;
   private polling = false;
+  /** reset() cleared a non-empty list; the next completed refresh must announce it. */
+  private resetPending = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private current: Promise<void> | null = null;
   private queued: Promise<void> | null = null;
@@ -64,6 +66,7 @@ export class CrossPcReader {
 
   reset(): void {
     this.generation += 1;
+    if (this.cache.size > 0) this.resetPending = true;
     this.cache = new Map();
     void this.refresh();
   }
@@ -107,7 +110,12 @@ export class CrossPcReader {
   private async runOnce(): Promise<void> {
     try {
       const generation = this.generation;
-      if (await this.readOnce(generation)) this.notify();
+      let changed = await this.readOnce(generation);
+      if (generation === this.generation && this.resetPending) {
+        this.resetPending = false;
+        changed = true;
+      }
+      if (changed) this.notify();
     } catch (error) {
       this.log("cross-pc reader: refresh failed", error);
     } finally {
