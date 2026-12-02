@@ -1,7 +1,68 @@
 // @vitest-environment node
 
 import { describe, expect, it, vi } from "vitest";
-import { createRetryableDisposer } from "./runtime-disposal";
+import { createRetryableDisposer, createShutdownStage } from "./runtime-disposal";
+
+function shutdownSteps(order: string[] = []) {
+  return {
+    beginShutdown: vi.fn(() => { order.push("begin"); }),
+    shutdownCoordinator: vi.fn(async () => { order.push("coordinator"); }),
+    stopHandoff: vi.fn(async () => { order.push("handoff"); }),
+    stopCrossPc: vi.fn(async () => { order.push("crossPc"); }),
+    log: vi.fn()
+  };
+}
+
+describe("shutdown stage", () => {
+  it("stops handoff and Drive once even when the coordinator throws", async () => {
+    const order: string[] = [];
+    const steps = shutdownSteps(order);
+    steps.shutdownCoordinator.mockRejectedValueOnce(new Error("coordinator failed"));
+
+    await expect(createShutdownStage(steps)()).rejects.toThrow("coordinator failed");
+
+    expect(order).toEqual(["begin", "handoff", "crossPc"]);
+    expect(steps.stopHandoff).toHaveBeenCalledOnce();
+    expect(steps.stopCrossPc).toHaveBeenCalledOnce();
+  });
+
+  it("does not rerun the stops on retry", async () => {
+    const steps = shutdownSteps();
+    steps.shutdownCoordinator
+      .mockRejectedValueOnce(new Error("coordinator failed"))
+      .mockResolvedValueOnce(undefined);
+    const stage = createShutdownStage(steps);
+
+    await expect(stage()).rejects.toThrow("coordinator failed");
+    await expect(stage()).resolves.toBeUndefined();
+
+    expect(steps.shutdownCoordinator).toHaveBeenCalledTimes(2);
+    expect(steps.beginShutdown).toHaveBeenCalledOnce();
+    expect(steps.stopHandoff).toHaveBeenCalledOnce();
+    expect(steps.stopCrossPc).toHaveBeenCalledOnce();
+  });
+
+  it("stops Drive when the handoff stop throws", async () => {
+    const steps = shutdownSteps();
+    const failure = new Error("handoff stop failed");
+    steps.stopHandoff.mockRejectedValueOnce(failure);
+
+    await expect(createShutdownStage(steps)()).resolves.toBeUndefined();
+
+    expect(steps.stopCrossPc).toHaveBeenCalledOnce();
+    expect(steps.log).toHaveBeenCalledWith(expect.stringContaining("handoff"), failure);
+  });
+
+  it("still runs the stops when beginShutdown throws", async () => {
+    const steps = shutdownSteps();
+    steps.beginShutdown.mockImplementationOnce(() => { throw new Error("begin failed"); });
+
+    await expect(createShutdownStage(steps)()).rejects.toThrow("begin failed");
+
+    expect(steps.stopHandoff).toHaveBeenCalledOnce();
+    expect(steps.stopCrossPc).toHaveBeenCalledOnce();
+  });
+});
 
 describe("runtime disposal", () => {
   it("retries from a failed stage without repeating completed stages", async () => {

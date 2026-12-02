@@ -25,7 +25,8 @@ import type { TerminalEvent } from "../shared/terminal-types";
 import { notificationsMuted, type AppSettings, type AppSettingsPatch, type NotifiableStatus } from "../shared/settings-types";
 import { agentsById, readAgentRegistry } from "./agents/agent-registry";
 import { openAgentRegistryForEditing } from "./agents/agent-registry-file";
-import { createRetryableDisposer } from "./runtime-disposal";
+import { createRetryableDisposer, createShutdownStage } from "./runtime-disposal";
+import { CrossPcService } from "./handoff/cross-pc-service";
 import { createSettingsService, type SettingsService } from "./settings/settings-store";
 import { createNotionService } from "./notion/notion-service";
 import { createNotionTokenStore } from "./notion/notion-token-store";
@@ -386,6 +387,7 @@ export async function createDesktopRuntime(
         serviceName: "Multi CLI Work PTY",
       }) as RestartableTerminalWorkerTransport,
   );
+  const sessionTurnDir = path.join(userData, "session-turns");
   const sessionEnvironment = prependPath(
     {
       ...providerEnvironment,
@@ -393,7 +395,7 @@ export async function createDesktopRuntime(
       MULTI_CLI_WORK_ACTIVITY_DIR: path.join(userData, "activity-events"),
       // Claude 상태 훅이 Linear 기록 리마인드의 기준 HEAD를 세션별로 적는 곳(local-data.md).
       MULTI_CLI_WORK_LINEAR_STATE_DIR: path.join(userData, "session-linear"),
-      MULTI_CLI_WORK_TURN_DIR: path.join(userData, "session-turns"),
+      ...(settingsService.current().handoff.turnRecord ? { MULTI_CLI_WORK_TURN_DIR: sessionTurnDir } : {}),
       [CONTROL_PIPE_ENV]: controlPipeName,
       [CONTROL_TOKEN_ENV]: controlToken,
     },
@@ -611,12 +613,18 @@ export async function createDesktopRuntime(
   if (controlServer) sessionEnvironment[CONTROL_ENDPOINT_ENV] = controlServer.endpoint;
   await coordinator.initialize();
 
+  // Created after remoteDevices; HandoffService changes and the shutdown stage reach it through this binding.
+  let crossPc: CrossPcService | null = null;
+  const logCrossPc = (message: string, error?: unknown) => console.error(`[cross-pc] ${message}`, error);
   const handoff = new HandoffService({
-    turnDir: path.join(userData, "session-turns"),
+    turnDir: sessionTurnDir,
     storePath: path.join(userData, "handoff", "local.json"),
     listSessions: () => coordinator.list(),
     onCoordinatorEvent: (listener) => coordinator.onEvent(listener),
-    onChange: () => sendToMainWindow(host.getMainWindow(), "handoff:local-changed"),
+    onChange: () => {
+      sendToMainWindow(host.getMainWindow(), "handoff:local-changed");
+      crossPc?.notify();
+    },
   });
   void handoff.start().catch((error) => console.error("[handoff] start failed", error));
 
@@ -740,6 +748,28 @@ export async function createDesktopRuntime(
     applyTaskbarProgress();
   });
   const remoteDevices = new RemoteDeviceStore(path.join(userData, "remote-devices.json"));
+  crossPc = new CrossPcService({
+    env: process.env,
+    isPackaged: app.isPackaged,
+    pcRoots,
+    hostId: () => remoteDevices.hostId(),
+    settings: () => settingsService.current().handoff,
+    local: () => handoff.local(),
+    lookups: async () => ({
+      projects: (await readProjectRegistry({ registryPath })).registry.projects,
+      workProjects: (
+        await readWorkProjectRegistry({
+          ...(workProjectRegistryPath ? { registryPath: workProjectRegistryPath } : {}),
+        })
+      ).workProjects,
+    }),
+    appVersion: app.getVersion(),
+    userDataDir: userData,
+    hostname: os.hostname,
+    send: (channel) => sendToMainWindow(host.getMainWindow(), channel),
+    log: logCrossPc,
+  });
+  void crossPc.start().catch((error) => logCrossPc("start failed", error));
   const remoteDeviceName = async (deviceId: string) =>
     (await remoteDevices.list()).find((device) => device.deviceId === deviceId)?.name ?? null;
   // 호스트 PC의 패인 머리줄이 "원격에서 크기 사용 중"을 보이게 한다.
@@ -922,6 +952,16 @@ export async function createDesktopRuntime(
     if (patch.general?.taskbarProgress !== undefined) applyTaskbarProgress();
     if (patch.usage?.enabled === true) void usageService.refresh(true);
     if (patch.appearance) void claudeTheme.sync();
+    if (patch.handoff?.turnRecord !== undefined) {
+      // Only sessions opened from now on see the change; open sessions keep their environment.
+      if (next.handoff.turnRecord) sessionEnvironment.MULTI_CLI_WORK_TURN_DIR = sessionTurnDir;
+      else delete sessionEnvironment.MULTI_CLI_WORK_TURN_DIR;
+    }
+    if (patch.handoff?.publish !== undefined) {
+      void crossPc?.setPublish(next.handoff.publish).catch((error) => logCrossPc("publish change failed", error));
+    }
+    if (patch.handoff?.pcName !== undefined) crossPc?.pcNameChanged();
+    if (patch.pcRoots) void crossPc?.rootsChanged().catch((error) => logCrossPc("roots change failed", error));
     sendToMainWindow(host.getMainWindow(), "settings:changed", next);
     return next;
   };
@@ -1057,13 +1097,12 @@ export async function createDesktopRuntime(
         }),
     },
     usage: { state: () => usageService.snapshot(), refresh: () => usageService.refresh() },
-    // Task 10 replaces the cross-PC stubs with CrossPcService calls.
     handoff: {
       local: () => handoff.local(),
-      driveStatus: () => emptyDriveStatus(),
-      listPcs: () => [],
-      read: async () => null,
-      clearOwn: () => Promise.reject(new Error("Cross-PC handoff is unavailable")),
+      driveStatus: () => crossPc?.status() ?? emptyDriveStatus(),
+      listPcs: () => crossPc?.listPcs() ?? [],
+      read: async (hostId, sessionId) => crossPc?.read(hostId, sessionId) ?? null,
+      clearOwn: () => crossPc?.clearOwn() ?? Promise.reject(new Error("Cross-PC handoff is unavailable")),
     },
     worktreeScripts: {
       get: (projectId) => readWorktreeScripts(projectId, worktreeScriptsOptions),
@@ -1088,7 +1127,11 @@ export async function createDesktopRuntime(
     },
     pcRoots: {
       info: () => pcRoots.info(),
-      redetect: () => pcRoots.redetect(),
+      redetect: () => {
+        const info = pcRoots.redetect();
+        void crossPc?.rootsChanged().catch((error) => logCrossPc("roots change failed", error));
+        return info;
+      },
     },
     profile: createProfileGateway({
       deps: {
@@ -1411,8 +1454,13 @@ export async function createDesktopRuntime(
     () => void nativeTheme.off("updated", syncClaudeTheme),
     () => activity.stop(),
     () => usageService.stop(),
-    () => coordinator.shutdown(),
-    () => handoff.stop(),
+    createShutdownStage({
+      beginShutdown: () => handoff.beginShutdown(),
+      shutdownCoordinator: () => coordinator.shutdown(),
+      stopHandoff: () => handoff.stop(),
+      stopCrossPc: () => crossPc?.stop({ timeoutMs: 3000 }) ?? Promise.resolve(),
+      log: logCrossPc,
+    }),
     () => worker.dispose(),
   ]);
 
