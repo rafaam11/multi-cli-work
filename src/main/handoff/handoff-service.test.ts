@@ -11,7 +11,7 @@ import {
   type LocalSessionRecord,
 } from "../../shared/handoff-types";
 import type { TerminalEvent } from "../../shared/terminal-types";
-import { HandoffService, createTurnWatcher, type HandoffServiceOptions } from "./handoff-service";
+import { HandoffService, WATCH_RETRY_MS, createTurnWatcher, type HandoffServiceOptions } from "./handoff-service";
 
 const SID = "abcd1234-aaaa-bbbb-cccc-000000000001";
 const START = Date.parse("2026-12-01T10:00:00.000Z");
@@ -34,6 +34,8 @@ let clock: number;
 let sessions: TerminalSessionView[];
 let listeners: Set<(event: TerminalEvent) => void>;
 let watchListener: ((filename: string) => void) | null;
+let watchOnError: ((error: unknown) => void) | null;
+let watchCount: number;
 let services: HandoffService[];
 
 function makeSession(overrides: Partial<TerminalSessionView> = {}): TerminalSessionView {
@@ -135,8 +137,10 @@ function create(overrides: Partial<HandoffServiceOptions> = {}) {
     onChange,
     now: () => clock,
     readGit,
-    watch: (_dir, listener) => {
+    watch: (_dir, listener, onError) => {
       watchListener = listener;
+      watchOnError = onError;
+      watchCount += 1;
       return { close: () => undefined };
     },
     writeFile,
@@ -156,6 +160,8 @@ beforeEach(async () => {
   sessions = [];
   listeners = new Set();
   watchListener = null;
+  watchOnError = null;
+  watchCount = 0;
   services = [];
   await fs.mkdir(turnDir, { recursive: true });
   await fs.mkdir(path.dirname(storePath), { recursive: true });
@@ -372,10 +378,11 @@ describe("HandoffService", () => {
   it("stops cleanly with pending work and survives watcher errors", async () => {
     sessions = [makeSession()];
     await writeTurn(SID, "prompt", { prompt: "hello" });
-    const { service, onChange, writeFile } = create();
+    const { service, onChange, writeFile, readGit } = create();
     await service.start();
     writeFile.mockClear();
     onChange.mockClear();
+    readGit.mockClear();
 
     await writeTurn(SID, "prompt", { prompt: "second" });
     watchListener?.(`${SID}.prompt.json`);
@@ -383,8 +390,10 @@ describe("HandoffService", () => {
     await service.stop();
     await vi.advanceTimersByTimeAsync(3000);
     await flush();
-    expect(writeFile).not.toHaveBeenCalled();
-    expect(onChange).not.toHaveBeenCalled();
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(readGit).not.toHaveBeenCalled();
+    expect((await readStore()).sessions[0].lastPrompt?.text).toBe("second");
+    expect(service.local().sessions[0].git).toEqual(GIT);
 
     const log = vi.fn();
     const watcher = createTurnWatcher(turnDir, () => undefined, log);
@@ -484,7 +493,102 @@ describe("HandoffService", () => {
     expect(stopped).toBe(false);
     release();
     await stopping;
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls.length).toBeLessThanOrEqual(1);
+    writeFile.mockClear();
+    await vi.advanceTimersByTimeAsync(5000);
+    await flush();
     expect(writeFile).not.toHaveBeenCalled();
-    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("refreshes at once on exit", async () => {
+    sessions = [makeSession()];
+    await writeTurn(SID, "prompt", { prompt: "hello" });
+    const { service, writeFile } = create();
+    await service.start();
+    writeFile.mockClear();
+
+    sessions = [makeSession({ status: "exited" })];
+    emitCoordinator({ type: "status", sessionId: SID, status: "exited" });
+    await until(() => writeFile.mock.calls.length === 1);
+    expect(service.local().sessions[0].status).toBe("exited");
+  });
+
+  it("runs pending refreshes on stop", async () => {
+    sessions = [makeSession()];
+    await writeTurn(SID, "prompt", { prompt: "first" });
+    const { service } = create();
+    await service.start();
+
+    await writeTurn(SID, "prompt", { prompt: "last words" });
+    emitCoordinator({ type: "status", sessionId: SID, status: "working" });
+    await vi.advanceTimersByTimeAsync(500);
+    await service.stop();
+    expect((await readStore()).sessions[0].lastPrompt?.text).toBe("last words");
+  });
+
+  it("reuses the last git after beginShutdown and still rereads turn files", async () => {
+    sessions = [makeSession()];
+    await writeTurn(SID, "prompt", { prompt: "first" });
+    const { service, onChange, readGit } = create();
+    await service.start();
+    readGit.mockClear();
+    onChange.mockClear();
+
+    service.beginShutdown();
+    await writeTurn(SID, "prompt", { prompt: "after shutdown began" });
+    emitCoordinator({ type: "status", sessionId: SID, status: "working" });
+    await vi.advanceTimersByTimeAsync(2000);
+    await until(() => onChange.mock.calls.length === 1);
+    expect(readGit).not.toHaveBeenCalled();
+    expect(service.local().sessions[0].lastPrompt?.text).toBe("after shutdown began");
+    expect(service.local().sessions[0].git).toEqual(GIT);
+  });
+
+  it("recreates the watcher thirty seconds after an error and refreshes all", async () => {
+    const OTHER = "abcd1234-aaaa-bbbb-cccc-000000000002";
+    sessions = [makeSession(), makeSession({ id: OTHER })];
+    await writeTurn(SID, "prompt", { prompt: "one" });
+    await writeTurn(OTHER, "prompt", { sessionId: OTHER, prompt: "two" });
+    const { service, readGit } = create();
+    await service.start();
+    expect(watchCount).toBe(1);
+    readGit.mockClear();
+
+    watchOnError?.(new Error("watch failed"));
+    watchOnError?.(new Error("again while pending"));
+    await vi.advanceTimersByTimeAsync(WATCH_RETRY_MS - 1);
+    expect(watchCount).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(watchCount).toBe(2);
+    await until(() => readGit.mock.calls.length === 2);
+    await service.stop();
+  });
+
+  it("reschedules when recreating the watcher fails", async () => {
+    sessions = [makeSession()];
+    await writeTurn(SID, "prompt", { prompt: "one" });
+    let attempts = 0;
+    let onError: ((error: unknown) => void) | null = null;
+    const { service, log } = create({
+      watch: (_dir, _listener, handler) => {
+        attempts += 1;
+        if (attempts === 2) throw new Error("cannot watch");
+        onError = handler;
+        return { close: () => undefined };
+      },
+    });
+    await service.start();
+    expect(attempts).toBe(1);
+
+    (onError as ((error: unknown) => void) | null)?.(new Error("watch failed"));
+    await vi.advanceTimersByTimeAsync(WATCH_RETRY_MS);
+    expect(attempts).toBe(2);
+    expect(log).toHaveBeenCalledWith("handoff: cannot recreate the turn directory watcher", expect.any(Error));
+    await vi.advanceTimersByTimeAsync(WATCH_RETRY_MS - 1);
+    expect(attempts).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(3);
+    await service.stop();
   });
 });
