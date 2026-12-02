@@ -1,0 +1,424 @@
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { PcHandoffFile, PcSnapshot } from "../../shared/cross-pc-types";
+import { emptyLocalHandoffSnapshot } from "../../shared/handoff-types";
+import { fromLogicalPath, type LogicalRoots } from "../../shared/logical-path";
+import type { PcRootsInfo } from "../../shared/pc-roots-types";
+import type { HandoffSettings } from "../../shared/settings-types";
+import { CrossPcService, type CrossPcServiceOptions } from "./cross-pc-service";
+import { DriveStore } from "./drive-store";
+
+const HOST = "host-a";
+const OTHER = "host-b";
+
+let tmpDirs: string[] = [];
+let services: CrossPcService[] = [];
+
+async function tmp(prefix = "cps-"): Promise<string> {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tmpDirs.push(dir);
+  return dir;
+}
+
+function rootsInfo(configuredDrive: string | null, effectiveDrive: string | null): PcRootsInfo {
+  const set = (drive: string | null) => ({ dev: null, data: null, work: null, drive });
+  return {
+    configured: set(configuredDrive),
+    detected: set(effectiveDrive),
+    effective: set(effectiveDrive),
+    driveKind: { configured: null, effective: "folder" },
+    home: os.tmpdir(),
+  };
+}
+
+interface Harness {
+  service: CrossPcService;
+  send: ReturnType<typeof vi.fn>;
+  redetect: ReturnType<typeof vi.fn>;
+  state: { info: PcRootsInfo; settings: HandoffSettings; logicalRoots: LogicalRoots };
+  userData: string;
+  sent(channel: string): number;
+}
+
+async function harness(
+  options: {
+    env?: NodeJS.ProcessEnv;
+    isPackaged?: boolean;
+    info?: PcRootsInfo;
+    settings?: Partial<HandoffSettings>;
+    hostId?: () => Promise<string>;
+    isDirectory?: (p: string) => Promise<boolean>;
+    logicalRoots?: Partial<LogicalRoots>;
+  } = {},
+): Promise<Harness> {
+  const userData = await tmp("cps-ud-");
+  const state = {
+    info: options.info ?? rootsInfo(null, null),
+    settings: { turnRecord: true, publish: true, pcName: null, ...options.settings } as HandoffSettings,
+    logicalRoots: { dev: null, data: null, work: null, drive: null, home: null, ...options.logicalRoots },
+  };
+  const send = vi.fn();
+  const redetect = vi.fn(() => state.info);
+  const serviceOptions: CrossPcServiceOptions = {
+    env: options.env ?? {},
+    isPackaged: options.isPackaged ?? false,
+    pcRoots: { info: () => state.info, redetect, logicalRoots: () => state.logicalRoots },
+    hostId: options.hostId ?? (async () => HOST),
+    settings: () => state.settings,
+    local: () => emptyLocalHandoffSnapshot(),
+    lookups: async () => ({ projects: {}, workProjects: {} }),
+    appVersion: "1.2.3",
+    userDataDir: userData,
+    hostname: () => "host-name",
+    send,
+    ...(options.isDirectory ? { isDirectory: options.isDirectory } : {}),
+  };
+  const service = new CrossPcService(serviceOptions);
+  services.push(service);
+  return {
+    service,
+    send,
+    redetect,
+    state,
+    userData,
+    sent: (channel) => send.mock.calls.filter((call) => call[0] === channel).length,
+  };
+}
+
+function snapshotOf(hostId: string, pcName = "other-pc"): PcSnapshot {
+  return {
+    format: "multi-cli-work-pc",
+    version: 1,
+    hostId,
+    pcName,
+    appVersion: "1.0.0",
+    online: true,
+    writtenAt: "2026-12-01T10:00:00.000Z",
+    sessions: [],
+  };
+}
+
+async function writeOtherPc(base: string, hostId = OTHER): Promise<void> {
+  const store = new DriveStore({ base, hostId });
+  await store.write("pc.json", JSON.stringify(snapshotOf(hostId)));
+}
+
+function handoffOf(hostId: string, sessionId: string, project: PcHandoffFile["session"]["project"]): PcHandoffFile {
+  return {
+    format: "multi-cli-work-handoff",
+    version: 1,
+    hostId,
+    pcName: "other-pc",
+    writtenAt: "2026-12-01T10:00:00.000Z",
+    session: {
+      sessionId,
+      kind: "claude",
+      provider: null,
+      label: "s",
+      status: "idle",
+      lastActivityAt: "2026-12-01T10:00:00.000Z",
+      closedAt: null,
+      project,
+      workProject: null,
+      git: null,
+      lastPrompt: null,
+      lastReplyAt: null,
+    } as PcHandoffFile["session"],
+    lastPrompt: null,
+    lastReply: null,
+    replyMatchesPrompt: false,
+    git: null,
+    authored: null,
+  };
+}
+
+async function exists(p: string): Promise<boolean> {
+  try {
+    await fs.stat(p);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function publishNow(h: Harness): Promise<void> {
+  await vi.advanceTimersByTimeAsync(5_000);
+  await h.service.idle();
+}
+
+describe("CrossPcService", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  });
+  afterEach(async () => {
+    await Promise.all(services.map((s) => s.stop({ timeoutMs: 1_000 })));
+    services = [];
+    vi.useRealTimers();
+    await Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
+    tmpDirs = [];
+  });
+
+  it("prefers MULTI_CLI_WORK_HANDOFF_DIR", async () => {
+    const base = await tmp();
+    const h = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: `  ${base}  ` }, isPackaged: false });
+    await h.service.start();
+    expect(h.service.status().base).toBe(base);
+    expect(h.service.status().hostId).toBe(HOST);
+  });
+
+  it("stays off Drive in dev and e2e", async () => {
+    const drive = await tmp();
+    const dev = await harness({ isPackaged: false, info: rootsInfo(null, drive) });
+    const e2e = await harness({
+      isPackaged: true,
+      env: { MULTI_CLI_WORK_USER_DATA: "x" },
+      info: rootsInfo(null, drive),
+    });
+    await dev.service.start();
+    await e2e.service.start();
+    for (const h of [dev, e2e]) {
+      expect(h.service.status().state).toBe("drive-missing");
+      expect(h.service.status().base).toBeNull();
+    }
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(await exists(path.join(drive, "_config"))).toBe(false);
+    expect(dev.redetect).not.toHaveBeenCalled();
+    expect(e2e.redetect).not.toHaveBeenCalled();
+  });
+
+  it("joins _config\\multi-cli-work under the effective drive", async () => {
+    const drive = await tmp();
+    const h = await harness({ isPackaged: true, info: rootsInfo(null, drive) });
+    await h.service.start();
+    expect(h.service.status().base).toBe(path.join(drive, "_config", "multi-cli-work"));
+
+    const missing = await harness({ isPackaged: true, info: rootsInfo(null, path.join(drive, "none")) });
+    await missing.service.start();
+    expect(missing.service.status().base).toBeNull();
+
+    const notDir = await harness({
+      isPackaged: true,
+      info: rootsInfo(null, drive),
+      isDirectory: async () => false,
+    });
+    await notDir.service.start();
+    expect(notDir.service.status().base).toBeNull();
+    expect(notDir.service.status().state).toBe("drive-missing");
+  });
+
+  it("redetects at 1, 2, 5 and 10 minutes and then every 10 minutes", async () => {
+    const h = await harness({ isPackaged: true });
+    await h.service.start();
+    const expected: Array<[number, number]> = [
+      [59_999, 0],
+      [60_000, 1],
+      [119_999, 1],
+      [120_000, 2],
+      [299_999, 2],
+      [300_000, 3],
+      [599_999, 3],
+      [600_000, 4],
+      [1_199_999, 4],
+      [1_200_000, 5],
+      [1_800_000, 6],
+    ];
+    let elapsed = 0;
+    for (const [at, calls] of expected) {
+      await vi.advanceTimersByTimeAsync(at - elapsed);
+      elapsed = at;
+      expect(h.redetect, `at ${at}`).toHaveBeenCalledTimes(calls);
+    }
+  });
+
+  it("keeps the schedule when redetect throws", async () => {
+    const h = await harness({ isPackaged: true });
+    h.redetect.mockImplementation(() => {
+      throw new Error("stat failed");
+    });
+    await h.service.start();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(h.redetect).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not redetect when the user set a drive root", async () => {
+    const drive = path.join(await tmp(), "gone");
+    const h = await harness({ isPackaged: true, info: rootsInfo(drive, drive) });
+    await h.service.start();
+    await vi.advanceTimersByTimeAsync(2_000_000);
+    expect(h.redetect).not.toHaveBeenCalled();
+    expect(h.service.status().state).toBe("drive-missing");
+  });
+
+  it("applies rootsChanged at once", async () => {
+    const drive = await tmp();
+    const base = path.join(drive, "_config", "multi-cli-work");
+    await writeOtherPc(base);
+    const h = await harness({ isPackaged: true });
+    await h.service.start();
+    expect(h.service.listPcs()).toEqual([]);
+
+    h.state.info = rootsInfo(null, drive);
+    await h.service.rootsChanged();
+    expect(h.service.status().base).toBe(base);
+    expect(h.service.status().state).toBe("ok");
+    expect(h.service.listPcs().map((e) => e.hostId)).toEqual([OTHER]);
+    expect(h.sent("handoff:pcs-changed")).toBeGreaterThan(0);
+
+    await publishNow(h);
+    const pc = JSON.parse(await fs.readFile(path.join(base, "pcs", HOST, "pc.json"), "utf8")) as PcSnapshot;
+    expect(pc.hostId).toBe(HOST);
+
+    await vi.advanceTimersByTimeAsync(1_800_000);
+    expect(h.redetect).not.toHaveBeenCalled();
+  });
+
+  it("re-arms the redetect timer when rootsChanged finds no drive again", async () => {
+    const drive = await tmp();
+    const h = await harness({ isPackaged: true, info: rootsInfo(null, drive) });
+    await h.service.start();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(h.redetect).not.toHaveBeenCalled();
+
+    h.state.info = rootsInfo(null, null);
+    await h.service.rootsChanged();
+    expect(h.service.status().state).toBe("drive-missing");
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(h.redetect).toHaveBeenCalledTimes(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(h.redetect).toHaveBeenCalledTimes(1);
+  });
+
+  it("orders status as drive-missing, off, write-failed, ok", async () => {
+    const none = await harness({ isPackaged: false, settings: { publish: false } });
+    await none.service.start();
+    expect(none.service.status().state).toBe("drive-missing");
+
+    const base = await tmp();
+    const env = { MULTI_CLI_WORK_HANDOFF_DIR: base };
+    const off = await harness({ env, settings: { publish: false } });
+    await off.service.start();
+    expect(off.service.status().state).toBe("off");
+
+    // pcs is a plain file, so the first publish fails.
+    await fs.writeFile(path.join(base, "pcs"), "not a folder");
+    const failing = await harness({ env });
+    await failing.service.start();
+    await publishNow(failing);
+    expect(failing.service.status().state).toBe("write-failed");
+    expect(failing.service.status().lastError).toBeTruthy();
+
+    const okBase = await tmp();
+    const ok = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: okBase } });
+    await ok.service.start();
+    expect(ok.service.status().state).toBe("ok");
+    await publishNow(ok);
+    expect(ok.service.status().state).toBe("ok");
+    expect(ok.service.status().lastPublishedAt).not.toBeNull();
+    expect(ok.service.status().lastError).toBeNull();
+  });
+
+  it("goes write-failed when the host id cannot be read", async () => {
+    const base = await tmp();
+    const h = await harness({
+      env: { MULTI_CLI_WORK_HANDOFF_DIR: base },
+      hostId: async () => {
+        throw new Error("no host id");
+      },
+    });
+    await h.service.start();
+    const status = h.service.status();
+    expect(status.state).toBe("write-failed");
+    expect(status.lastError).toBe("no host id");
+    expect(status.hostId).toBeNull();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await h.service.idle();
+    expect(await fs.readdir(base)).toEqual([]);
+    expect(h.service.listPcs()).toEqual([]);
+    expect(await h.service.read(OTHER, "s1")).toBeNull();
+  });
+
+  it("sends drive-status-changed once per change", async () => {
+    const base = await tmp();
+    const h = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: base }, settings: { publish: false } });
+    await h.service.start();
+    expect(h.sent("handoff:drive-status-changed")).toBe(1);
+    await h.service.setPublish(false);
+    h.service.pcNameChanged();
+    await h.service.rootsChanged();
+    expect(h.sent("handoff:drive-status-changed")).toBe(1);
+    await h.service.setPublish(true);
+    expect(h.sent("handoff:drive-status-changed")).toBe(2);
+    await h.service.setPublish(true);
+    expect(h.sent("handoff:drive-status-changed")).toBe(2);
+    h.state.settings = { ...h.state.settings, pcName: "renamed" };
+    h.service.pcNameChanged();
+    expect(h.sent("handoff:drive-status-changed")).toBe(3);
+    expect(h.service.status().pcName).toBe("renamed");
+  });
+
+  it("rejects clearOwn while publishing", async () => {
+    const base = await tmp();
+    const h = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: base } });
+    await h.service.start();
+    await publishNow(h);
+    const own = path.join(base, "pcs", HOST);
+    expect(await exists(own)).toBe(true);
+
+    await expect(h.service.clearOwn()).rejects.toThrow("Drive 발행을 먼저 끄세요");
+    expect(await exists(own)).toBe(true);
+
+    await h.service.setPublish(false);
+    const status = await h.service.clearOwn();
+    expect(status.state).toBe("off");
+    expect(await exists(own)).toBe(false);
+  });
+
+  it("resolves the local path of a handoff", async () => {
+    const base = await tmp();
+    const dev = await tmp("cps-dev-");
+    const abs = await tmp("cps-abs-");
+    await fs.mkdir(path.join(dev, "x"));
+    const h = await harness({
+      env: { MULTI_CLI_WORK_HANDOFF_DIR: base },
+      logicalRoots: { dev },
+    });
+    await h.service.start();
+    const other = new DriveStore({ base, hostId: OTHER });
+    const put = (id: string, project: PcHandoffFile["session"]["project"]) =>
+      other.write(`handoffs/${id}.json`, JSON.stringify(handoffOf(OTHER, id, project)));
+    await put("s-logical", { name: "x", path: "dev/x", pathKind: "logical" });
+    await put("s-abs", { name: "a", path: abs, pathKind: "absolute" });
+    await put("s-missing", { name: "m", path: "dev/none", pathKind: "logical" });
+    await put("s-noroot", { name: "n", path: "work/x", pathKind: "logical" });
+
+    const logical = await h.service.read(OTHER, "s-logical");
+    expect(logical?.file.session.sessionId).toBe("s-logical");
+    expect(logical?.localPath).toBe(fromLogicalPath("dev/x", h.state.logicalRoots));
+    expect((await h.service.read(OTHER, "s-abs"))?.localPath).toBe(abs);
+    expect((await h.service.read(OTHER, "s-missing"))?.localPath).toBeNull();
+    expect((await h.service.read(OTHER, "s-noroot"))?.localPath).toBeNull();
+    expect(await h.service.read(OTHER, "nope")).toBeNull();
+  });
+
+  it("returns null from read when there is no base", async () => {
+    const h = await harness({ isPackaged: false });
+    await h.service.start();
+    expect(await h.service.read(OTHER, "s1")).toBeNull();
+  });
+
+  it("uses the setting PC name or the host name", async () => {
+    const base = await tmp();
+    const named = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: base }, settings: { pcName: "Office" } });
+    await named.service.start();
+    expect(named.service.status().pcName).toBe("Office");
+    await publishNow(named);
+    const pc = JSON.parse(await fs.readFile(path.join(base, "pcs", HOST, "pc.json"), "utf8")) as PcSnapshot;
+    expect(pc.pcName).toBe("Office");
+
+    const unnamed = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: await tmp() } });
+    await unnamed.service.start();
+    expect(unnamed.service.status().pcName).toBe("host-name");
+  });
+});
