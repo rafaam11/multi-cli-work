@@ -110,8 +110,8 @@ test("shows another PC's work and copies its handoff", async () => {
         const names = (await fs.readdir(pcsDir)).filter((name) => name !== FAKE_HOST);
         for (const name of names) {
           try {
-            await fs.access(path.join(pcsDir, name, "pc.json"));
-            return name;
+            const own = JSON.parse(await fs.readFile(path.join(pcsDir, name, "pc.json"), "utf8")) as Record<string, unknown>;
+            if (own.format === "multi-cli-work-pc" && own.hostId === name) return name;
           } catch {
             // not written yet
           }
