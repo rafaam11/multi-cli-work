@@ -7,8 +7,16 @@ import type { LocalHandoffSnapshot, LocalSessionRecord } from "../../shared/hand
 import { DrivePublisher, type DrivePublisherOptions, type PublishTarget } from "./drive-publisher";
 import { buildPcSnapshot } from "./pc-snapshot";
 
+
 const realSetTimeout = globalThis.setTimeout;
-const realSleep = (ms: number): Promise<void> => new Promise((r) => realSetTimeout(r, ms));
+
+/** Polls a condition on the real clock (the fake clock must not move); bounded at ~5 s. */
+async function until(condition: () => boolean): Promise<void> {
+  for (let i = 0; i < 1_000 && !condition(); i += 1) {
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 5));
+  }
+  expect(condition()).toBe(true);
+}
 
 const TARGET: PublishTarget = { base: "D:\\drive\\mcw", hostId: "me" };
 
@@ -45,11 +53,18 @@ class MemoryStore {
   files = new Map<string, string>();
   calls: { op: "write" | "remove"; rel: string }[] = [];
   failWith: Error | null = null;
-  hang = false;
+  gate: Promise<void> | null = null;
+  openGate: () => void = () => undefined;
+
+  hangWrites(): void {
+    this.gate = new Promise<void>((resolve) => {
+      this.openGate = resolve;
+    });
+  }
 
   async write(rel: string, text: string): Promise<void> {
     if (this.failWith) throw this.failWith;
-    if (this.hang) await new Promise<void>(() => undefined);
+    if (this.gate) await this.gate;
     this.calls.push({ op: "write", rel });
     this.files.set(rel, text);
   }
@@ -98,10 +113,8 @@ describe("DrivePublisher", () => {
     });
   });
   afterEach(async () => {
-    const stops = publishers.map((p) => p.stop({ timeoutMs: 1 }));
-    await vi.advanceTimersByTimeAsync(5);
-    await settle();
-    await Promise.all(stops);
+    store.openGate();
+    await Promise.all(publishers.map((p) => p.stop({ timeoutMs: 60_000 })));
     vi.useRealTimers();
     await fs.rm(dir, { recursive: true, force: true });
   });
@@ -119,14 +132,10 @@ describe("DrivePublisher", () => {
     return publisher;
   }
 
-  /** Real I/O (published.json) runs outside the fake clock; give it time to finish. */
-  async function settle(): Promise<void> {
-    await realSleep(40);
-    await vi.advanceTimersByTimeAsync(0);
-  }
+  /** Moves the fake clock, then waits for any run it started (real published.json I/O). */
   async function advance(ms: number): Promise<void> {
     await vi.advanceTimersByTimeAsync(ms);
-    await settle();
+    for (const p of publishers) await p.idle();
   }
 
   it("batches triggers for five seconds", async () => {
@@ -172,12 +181,12 @@ describe("DrivePublisher", () => {
     });
     const pub = make();
     pub.start(true);
-    await advance(5_000);
-    expect(build).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await until(() => build.mock.calls.length === 1);
     pub.notify();
     pub.notify();
     release();
-    await settle();
+    await pub.idle();
     expect(build).toHaveBeenCalledTimes(1);
     await advance(15_000);
     expect(build).toHaveBeenCalledTimes(2);
@@ -358,18 +367,17 @@ describe("DrivePublisher", () => {
     await advance(700_000);
     expect(build).toHaveBeenCalledTimes(2);
 
-    store.hang = true;
+    store.hangWrites();
     const hung = make();
     hung.start(true);
-    hung.notify();
     let done = false;
-    await advance(20_000);
+    await vi.advanceTimersByTimeAsync(20_000);
     const stopping = hung.stop({ timeoutMs: 3_000 }).then(() => {
       done = true;
     });
-    await advance(2_999);
+    await vi.advanceTimersByTimeAsync(2_999);
     expect(done).toBe(false);
-    await advance(1);
+    await vi.advanceTimersByTimeAsync(1);
     await stopping;
     expect(done).toBe(true);
   });
@@ -389,6 +397,33 @@ describe("DrivePublisher", () => {
     await advance(15_000);
     expect(pub.state().lastError).toBeNull();
     expect(pub.state().lastPublishedAt).not.toBeNull();
+  });
+
+  it("removes Drive handoffs of sessions that are not local when the cache is empty", async () => {
+    store.files.set("handoffs/s-old.json", "{}");
+    ids = ["s-1"];
+    const pub = make();
+    pub.start(true);
+    await advance(5_000);
+    expect(store.calls.filter((c) => c.op === "remove")).toEqual([
+      { op: "remove", rel: "handoffs/s-old.json" },
+    ]);
+    expect(store.writes("handoffs/s-1.json")).toHaveLength(1);
+    expect(store.files.has("handoffs/s-old.json")).toBe(false);
+  });
+
+  it("still writes online:false when the cache save failed after pc.json was written", async () => {
+    const blocker = path.join(dir, "blocker");
+    await fs.writeFile(blocker, "file");
+    const pub = make({ publishedPath: path.join(blocker, "sub", "published.json") });
+    pub.start(true);
+    await advance(5_000);
+    expect(store.writes("pc.json")).toHaveLength(1);
+    expect(pub.state().lastError).not.toBeNull();
+    expect(pub.state().publishedThisRun).toBe(true);
+    await pub.setEnabled(false);
+    expect(store.writes("pc.json")).toHaveLength(2);
+    expect(store.pc().online).toBe(false);
   });
 
   it("writes no handoffs after a restart with the same cache", async () => {

@@ -135,6 +135,15 @@ export class DrivePublisher {
     }
   }
 
+  /**
+   * Resolves once no run is in flight. Tests use it to wait for a run (including its
+   * published.json I/O) to finish instead of sleeping; a timer-scheduled follow-up run
+   * is not awaited.
+   */
+  async idle(): Promise<void> {
+    while (this.running) await this.running;
+  }
+
   state(): DrivePublisherState {
     return {
       lastPublishedAt: this.lastPublishedAt,
@@ -251,11 +260,14 @@ export class DrivePublisher {
       const writtenAt = new Date(startedAt).toISOString();
       const store = this.options.store(target);
       let cache = await this.readCache(target);
+      let orphanIds: string[] = [];
 
       const key = `${target.base}\u0000${target.hostId}`;
       if (this.reconciledKey !== key) {
         await store.cleanupTmp();
-        const present = new Set(await store.listOwnHandoffIds());
+        const presentIds = await store.listOwnHandoffIds();
+        const present = new Set(presentIds);
+        orphanIds = presentIds;
         cache = {
           pcHash: cache.pcHash,
           handoffs: Object.fromEntries(
@@ -274,17 +286,18 @@ export class DrivePublisher {
         }
         nextHandoffs[id] = hash;
       }
-      for (const id of Object.keys(cache.handoffs)) {
+      const removable = new Set([...Object.keys(cache.handoffs), ...orphanIds]);
+      for (const id of removable) {
         if (!(id in nextHandoffs)) await store.remove(`handoffs/${id}.json`);
       }
 
       const pcHash = stableHash(withoutWrittenAt(snapshot));
       const heartbeatDue =
         this.lastPcWriteAt === null || startedAt - this.lastPcWriteAt >= HEARTBEAT_MS;
-      let wrotePc = false;
       if (pcHash !== cache.pcHash || !this.pcWrittenThisProcess || heartbeatDue) {
         await store.write("pc.json", JSON.stringify(snapshot));
-        wrotePc = true;
+        this.pcWrittenThisProcess = true;
+        this.lastPcWriteAt = startedAt;
       }
 
       await this.saveCache(target, {
@@ -292,10 +305,6 @@ export class DrivePublisher {
         handoffs: nextHandoffs,
       });
       this.reconciledKey = key;
-      if (wrotePc) {
-        this.pcWrittenThisProcess = true;
-        this.lastPcWriteAt = startedAt;
-      }
       this.lastPublishedAt = writtenAt;
       this.lastError = null;
     } catch (error) {
