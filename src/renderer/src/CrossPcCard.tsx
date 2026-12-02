@@ -1,0 +1,99 @@
+import { cutUtf16 } from "@shared/text-cut";
+import { useState } from "react";
+import { buildCrossPcView, type CrossPcProjectRow } from "./cross-pc-model";
+import { relativeTime } from "./session-labels";
+import { useCrossPcHandoff } from "./use-cross-pc-handoff";
+
+const PROMPT_LINE_LIMIT = 80;
+const PROMPT_TITLE_LIMIT = 300;
+
+function promptLine(text: string): { line: string; title: string } | null {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  if (!collapsed) return null;
+  const line = cutUtf16(collapsed, PROMPT_LINE_LIMIT);
+  return {
+    line: line.truncated ? `${line.text}…` : line.text,
+    title: cutUtf16(collapsed, PROMPT_TITLE_LIMIT).text,
+  };
+}
+
+function ProjectRow({
+  row,
+  now,
+  selected,
+  onSelect,
+}: {
+  row: CrossPcProjectRow;
+  now: number;
+  selected: boolean;
+  onSelect(): void;
+}) {
+  const { summary } = row;
+  const prompt = summary.lastPrompt ? promptLine(summary.lastPrompt.text) : null;
+  return (
+    <li>
+      <button type="button" className={`cross-pc-row${selected ? " selected" : ""}`} onClick={onSelect}>
+        <span className="cross-pc-project">{summary.project.name}</span>
+        <span className="cross-pc-branch">{summary.git?.branch ?? "—"}</span>
+        {prompt ? (
+          <span className="cross-pc-prompt" title={prompt.title}>
+            {prompt.line}
+          </span>
+        ) : (
+          <span className="cross-pc-prompt cross-pc-prompt-none">요청 기록 없음</span>
+        )}
+        <span className="cross-pc-time">{relativeTime(summary.lastActivityAt, now)}</span>
+      </button>
+    </li>
+  );
+}
+
+/** "다른 PC에서 하던 일" — other PCs' recent projects. Renders nothing when there are none. */
+export function CrossPcCard() {
+  const { pcs, hosts } = useCrossPcHandoff();
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
+  // Task 13 opens its detail panel from this selection.
+  const [selected, setSelected] = useState<{ hostId: string; key: string } | null>(null);
+  const now = Date.now();
+  const view = buildCrossPcView(pcs, hosts, now);
+  if (view.length === 0) return null;
+
+  return (
+    <section className="home-card home-card-cross-pc" aria-label="다른 PC에서 하던 일">
+      <h2>다른 PC에서 하던 일</h2>
+      {view.map((pc) => {
+        const open = expanded.has(pc.hostId);
+        const rows = open ? [...pc.projects, ...pc.hiddenProjects] : pc.projects;
+        return (
+          <div key={pc.hostId} className="cross-pc-pc">
+            <p className={`cross-pc-pc-head status-${pc.status}`}>
+              <span className="cross-pc-pc-name">{pc.pcName}</span>
+              <span> · {pc.statusLabel}</span>
+              {pc.remoteConnected ? <span className="cross-pc-badge">원격 연결됨</span> : null}
+            </p>
+            <ul className="cross-pc-list">
+              {rows.map((row) => (
+                <ProjectRow
+                  key={row.key}
+                  row={row}
+                  now={now}
+                  selected={selected?.hostId === row.hostId && selected.key === row.key}
+                  onSelect={() => setSelected({ hostId: row.hostId, key: row.key })}
+                />
+              ))}
+            </ul>
+            {pc.hiddenCount > 0 && !open ? (
+              <button
+                type="button"
+                className="cross-pc-more"
+                onClick={() => setExpanded((current) => new Set(current).add(pc.hostId))}
+              >
+                {pc.hiddenCount}개 더 보기
+              </button>
+            ) : null}
+          </div>
+        );
+      })}
+    </section>
+  );
+}

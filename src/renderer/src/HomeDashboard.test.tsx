@@ -1,5 +1,6 @@
 import type { AgentView } from "@shared/agent-types";
 import type { MultiCliWorkApi, TerminalSessionView, UpdaterStatus } from "@shared/api-types";
+import type { CrossPcEntry, PcSessionSummary } from "@shared/cross-pc-types";
 import type { SharedProject } from "@shared/project-types";
 import { DEFAULT_PROJECT_CATEGORIES } from "@shared/settings-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
@@ -367,5 +368,72 @@ describe("HomeDashboard", () => {
 
     emit({ state: "available", version: "1.1.0" });
     expect(await screen.findByText("1.1.0 업데이트 가능")).toBeInTheDocument();
+  });
+
+  describe("cross-PC card", () => {
+    function pcEntry(sessions: PcSessionSummary[]): CrossPcEntry {
+      return {
+        hostId: "host-a",
+        pcName: "회사-데스크톱",
+        appVersion: "1.66.0",
+        online: false,
+        writtenAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+        sessions,
+      };
+    }
+
+    function pcSession(lastActivityAt: string): PcSessionSummary {
+      return {
+        sessionId: "s1",
+        kind: "claude",
+        provider: null,
+        label: "Claude",
+        status: "idle",
+        lastActivityAt,
+        closedAt: null,
+        project: { name: "multi-cli-work", path: "D:\\dev\\multi-cli-work", pathKind: "absolute" },
+        workProject: null,
+        git: { branch: "feat/cross-pc-handoff", head: "abc", remote: null, changedCount: null, ahead: null, behind: null },
+        lastPrompt: { text: "P2 spec을 써 줘", at: lastActivityAt },
+        lastReplyAt: null,
+      };
+    }
+
+    function installPcApis(entries: CrossPcEntry[]): void {
+      installUpdatesApi();
+      const api = window.multiCliWork as unknown as Record<string, unknown>;
+      api.handoff = {
+        listPcs: vi.fn().mockResolvedValue(entries),
+        onPcsChanged: vi.fn(() => () => undefined),
+      };
+      api.remoteHosts = {
+        list: vi.fn().mockResolvedValue([]),
+        onChanged: vi.fn(() => () => undefined),
+      };
+    }
+
+    it("hides the cross-PC card when no PC has recent work", async () => {
+      installPcApis([pcEntry([pcSession(new Date(Date.now() - 30 * 86_400_000).toISOString())])]);
+      render(<HomeDashboard {...baseProps()} />);
+      await screen.findByText("v1.0.1");
+      expect(screen.queryByText("다른 PC에서 하던 일")).not.toBeInTheDocument();
+    });
+
+    it("shows other PCs' projects on the home dashboard", async () => {
+      installPcApis([pcEntry([pcSession(new Date(Date.now() - 3 * 3_600_000).toISOString())])]);
+      render(<HomeDashboard {...baseProps()} />);
+      expect(await screen.findByText("다른 PC에서 하던 일")).toBeInTheDocument();
+      expect(screen.getByText(/회사-데스크톱/)).toBeInTheDocument();
+      expect(screen.getByText("multi-cli-work")).toBeInTheDocument();
+      expect(screen.getByText("feat/cross-pc-handoff")).toBeInTheDocument();
+      expect(screen.getByText("P2 spec을 써 줘")).toBeInTheDocument();
+    });
+
+    it("renders without the cross-PC preload API", async () => {
+      installUpdatesApi();
+      render(<HomeDashboard {...baseProps()} />);
+      await screen.findByText("v1.0.1");
+      expect(screen.queryByText("다른 PC에서 하던 일")).not.toBeInTheDocument();
+    });
   });
 });

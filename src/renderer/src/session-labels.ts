@@ -51,8 +51,8 @@ export function projectName(project: SharedProject): string {
   return project.displayName?.trim() || fallback || project.rootPath;
 }
 
-export function relativeTime(iso: string): string {
-  const minutes = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+export function relativeTime(iso: string, now = Date.now()): string {
+  const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
   if (minutes < 1) return "방금 전";
   if (minutes < 60) return `${minutes}분 전`;
   const hours = Math.round(minutes / 60);

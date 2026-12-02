@@ -6340,6 +6340,108 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   white-space: nowrap;
 }
 
+.home-card-cross-pc {
+  grid-column: 1 / -1;
+}
+
+.cross-pc-pc + .cross-pc-pc {
+  margin-top: 10px;
+}
+
+.cross-pc-pc-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 4px;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+.cross-pc-pc-name {
+  color: var(--text);
+  font: var(--type-ui-semibold);
+}
+
+.cross-pc-badge {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  color: var(--text);
+  background: var(--surface-hover);
+  font-size: var(--type-caption-size);
+}
+
+.cross-pc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cross-pc-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 1fr) minmax(60px, 1fr) minmax(0, 3fr) auto;
+  width: 100%;
+  min-height: 30px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  font-size: var(--type-ui-size);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cross-pc-row:hover,
+.cross-pc-row.selected {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.cross-pc-project,
+.cross-pc-branch,
+.cross-pc-prompt {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cross-pc-project {
+  color: var(--text);
+}
+
+.cross-pc-branch,
+.cross-pc-prompt-none,
+.cross-pc-time {
+  color: var(--quiet);
+  font-size: var(--type-caption-size);
+}
+
+.cross-pc-time {
+  white-space: nowrap;
+}
+
+.cross-pc-more {
+  margin-top: 2px;
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  font-size: var(--type-caption-size);
+  cursor: pointer;
+}
+
+.cross-pc-more:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
 .cli-status-list {
   display: flex;
   flex-direction: column;

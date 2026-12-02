@@ -11,6 +11,7 @@ import { AgentIcon, GitHubIcon, agentAccentClass } from "./brand-icons";
 import { motionDuration, motionEase } from "./motion-tokens";
 import { SessionChips } from "./SessionChips";
 import { ControlOverview } from "./ControlOverview";
+import { CrossPcCard } from "./CrossPcCard";
 import { UsageHistoryPanel } from "./UsageHistoryPanel";
 import { recentProjects } from "./recent-folders";
 import { TagChips } from "./TagChips";
@@ -241,6 +242,8 @@ export function HomeDashboard({
             </ul>
           )}
         </section>
+
+        <CrossPcCard />
 
         <section className="home-card" aria-label="CLI 및 업데이트 상태">
           <h2>CLI &amp; 업데이트</h2>
