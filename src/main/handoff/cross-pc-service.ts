@@ -179,6 +179,9 @@ export class CrossPcService {
 
   async clearOwn(): Promise<DriveStatus> {
     if (this.publish) throw new Error("Drive 발행을 먼저 끄세요");
+    // A disable may still be writing online:false; removing the folder first would let that write recreate it.
+    await this.publisher.idle();
+    if (this.publish) throw new Error("Drive 발행을 먼저 끄세요");
     const target = this.target();
     if (!target) return this.status();
     await this.storeFor(target).clearOwn();

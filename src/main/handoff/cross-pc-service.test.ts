@@ -12,6 +12,12 @@ import { DriveStore } from "./drive-store";
 
 const HOST = "host-a";
 const OTHER = "host-b";
+const realSetTimeout = globalThis.setTimeout;
+
+/** Waits on the real clock (the fake one must not move). */
+function realDelay(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => realSetTimeout(resolve, ms));
+}
 
 let tmpDirs: string[] = [];
 let services: CrossPcService[] = [];
@@ -441,6 +447,46 @@ describe("CrossPcService", () => {
     expect(await exists(own)).toBe(false);
   });
 
+  it("clears the own folder only after the online:false write of a disable", async () => {
+    const base = await tmp();
+    const h = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: base } });
+    await h.service.start();
+    await publishNow(h);
+    const own = path.join(base, "pcs", HOST);
+    expect(await exists(own)).toBe(true);
+
+    const realWrite = DriveStore.prototype.write;
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let held = false;
+    const write = vi
+      .spyOn(DriveStore.prototype, "write")
+      .mockImplementation(async function (this: DriveStore, rel: string, text: string) {
+        held = true;
+        await gate;
+        return realWrite.call(this, rel, text);
+      });
+    try {
+      const turningOff = h.service.setPublish(false);
+      for (let i = 0; i < 1_000 && !held; i += 1) await realDelay(5);
+      expect(held).toBe(true);
+      let cleared = false;
+      const clearing = h.service.clearOwn().then(() => {
+        cleared = true;
+      });
+      await realDelay(50);
+      expect(cleared).toBe(false);
+      release();
+      await Promise.all([turningOff, clearing]);
+      expect(await exists(own)).toBe(false);
+    } finally {
+      release();
+      write.mockRestore();
+    }
+  });
+
   it("resolves the local path of a handoff", async () => {
     const base = await tmp();
     const dev = await tmp("cps-dev-");
@@ -467,6 +513,7 @@ describe("CrossPcService", () => {
     expect((await h.service.read(OTHER, "s-noroot"))?.localPath).toBeNull();
     expect(await h.service.read(OTHER, "nope")).toBeNull();
   });
+
 
   it("returns null from read when there is no base", async () => {
     const h = await harness({ isPackaged: false });
