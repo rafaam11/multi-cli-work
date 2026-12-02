@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { watch as fsWatch, type FSWatcher } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
@@ -12,6 +11,7 @@ import {
   type LocalSessionRecord,
 } from "../../shared/handoff-types";
 import type { TerminalEvent } from "../../shared/terminal-types";
+import { writeFileAtomic } from "./atomic-write";
 import { readGitContext } from "./git-context";
 import { buildSessionRecord, hasTurns } from "./session-snapshot";
 import { TURN_FILE_PATTERN, cleanupTurns, readTurns } from "./turn-store";
@@ -47,17 +47,6 @@ export function createTurnWatcher(dir: string, listener: (filename: string) => v
   return watcher;
 }
 
-async function writeFileAtomic(target: string, text: string): Promise<void> {
-  const tmp = `${target}.${process.pid}.${randomUUID()}.tmp`;
-  try {
-    await fs.writeFile(tmp, text, "utf8");
-    await fs.rename(tmp, target);
-  } catch (error) {
-    await fs.unlink(tmp).catch(() => undefined);
-    throw error;
-  }
-}
-
 function instant(iso: string): number {
   const ms = Date.parse(iso);
   return Number.isNaN(ms) ? 0 : ms;
@@ -88,7 +77,7 @@ export class HandoffService {
   constructor(private readonly options: HandoffServiceOptions) {
     this.now = options.now ?? Date.now;
     this.readGit = options.readGit ?? readGitContext;
-    this.writeFile = options.writeFile ?? writeFileAtomic;
+    this.writeFile = options.writeFile ?? ((target, text) => writeFileAtomic(target, text));
     this.log = options.log ?? ((message, error) => console.error(message, error));
   }
 

@@ -1,0 +1,92 @@
+import type { GitContext, LocalSessionRecord, TurnProvider } from "./handoff-types";
+import type { TerminalStatus } from "./terminal-types";
+
+export const PC_SNAPSHOT_FORMAT = "multi-cli-work-pc";
+export const PC_HANDOFF_FORMAT = "multi-cli-work-handoff";
+export const CROSS_PC_VERSION = 1;
+export const CROSS_PC_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
+
+export interface PcSessionSummary {
+  sessionId: string;
+  kind: string; // LocalSessionRecord.kind
+  provider: TurnProvider | null;
+  label: string;
+  status: TerminalStatus;
+  lastActivityAt: string; // later of the last prompt and reply time
+  closedAt: string | null;
+  project: { name: string; path: string; pathKind: "logical" | "absolute" };
+  workProject: string | null; // work project name
+  git: {
+    branch: string;
+    head: string;
+    remote: string | null;
+    changedCount: number | null;
+    ahead: number | null;
+    behind: number | null;
+  } | null;
+  lastPrompt: { text: string; at: string } | null; // cut to 300 chars
+  lastReplyAt: string | null;
+}
+
+export interface PcSnapshot {
+  // pc.json
+  format: typeof PC_SNAPSHOT_FORMAT;
+  version: 1;
+  hostId: string;
+  pcName: string;
+  appVersion: string; // app.getVersion()
+  online: boolean;
+  writtenAt: string;
+  sessions: PcSessionSummary[]; // newest lastActivityAt first
+}
+
+export interface PcHandoffFile {
+  // handoffs/<sessionId>.json
+  format: typeof PC_HANDOFF_FORMAT;
+  version: 1;
+  hostId: string;
+  pcName: string;
+  writtenAt: string;
+  session: PcSessionSummary;
+  lastPrompt: LocalSessionRecord["lastPrompt"]; // P1 as is (4,000 chars)
+  lastReply: LocalSessionRecord["lastReply"]; // P1 as is (12,000 chars)
+  replyMatchesPrompt: boolean;
+  git: GitContext | null; // includes changedFiles
+  authored: null; // always null until P4
+}
+
+export interface CrossPcEntry {
+  hostId: string;
+  pcName: string;
+  appVersion: string;
+  online: boolean;
+  writtenAt: string;
+  sessions: PcSessionSummary[];
+}
+
+export type DriveState = "ok" | "off" | "drive-missing" | "write-failed";
+
+export interface DriveStatus {
+  state: DriveState;
+  base: string | null;
+  hostId: string | null;
+  pcName: string;
+  lastPublishedAt: string | null;
+  lastError: string | null;
+}
+
+export interface CrossPcReadResult {
+  file: PcHandoffFile;
+  localPath: string | null;
+}
+
+export function emptyDriveStatus(): DriveStatus {
+  return {
+    state: "off",
+    base: null,
+    hostId: null,
+    pcName: "",
+    lastPublishedAt: null,
+    lastError: null,
+  };
+}
