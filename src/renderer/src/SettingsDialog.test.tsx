@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MultiCliWorkApi } from "@shared/api-types";
-import { DEFAULT_SETTINGS } from "@shared/settings-types";
+import type { DriveStatus } from "@shared/cross-pc-types";
+import { DEFAULT_SETTINGS, type AppSettings } from "@shared/settings-types";
 import { SettingsDialog } from "./SettingsDialog";
 
 const DEFAULT_CATEGORIES = DEFAULT_SETTINGS.projects.categories;
@@ -679,7 +680,7 @@ describe("PC · 프로필 탭", () => {
     home: "C:\\Users\\u",
   };
 
-  function install() {
+  function install(opts: { drive?: DriveStatus; settings?: AppSettings; withHandoff?: boolean } = {}) {
     const pcRoots = {
       get: vi.fn().mockResolvedValue(info),
       redetect: vi.fn().mockResolvedValue(info),
@@ -706,10 +707,182 @@ describe("PC · 프로필 탭", () => {
       }),
       apply: vi.fn().mockResolvedValue({ addedWorkProjects: 1, updatedWorkProjects: 1, addedFolders: 0, missingFolders: ["dev/dotori_rcs"], backupDir: "C:\\bak" }),
     };
+    let changed: () => void = () => undefined;
+    const handoff = {
+      driveStatus: vi.fn().mockResolvedValue(opts.drive ?? driveStatus()),
+      onDriveStatusChanged: vi.fn((listener: () => void) => {
+        changed = listener;
+        return () => undefined;
+      }),
+      clearOwn: vi.fn().mockResolvedValue(driveStatus({ state: "off" })),
+    };
     Object.assign(window.multiCliWork, { pcRoots, profile });
-    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab="pc" />);
-    return { pcRoots, profile };
+    if (opts.withHandoff) Object.assign(window.multiCliWork, { handoff });
+    render(<SettingsDialog settings={opts.settings ?? DEFAULT_SETTINGS} onClose={() => undefined} initialTab="pc" />);
+    return { pcRoots, profile, handoff, fireChanged: () => changed() };
   }
+
+  function driveStatus(patch: Partial<DriveStatus> = {}): DriveStatus {
+    return {
+      state: "ok",
+      base: "G:\\내 드라이브\\_handoff",
+      hostId: "host-1",
+      pcName: "OFFICE-DESKTOP",
+      lastPublishedAt: null,
+      lastError: null,
+      ...patch,
+    };
+  }
+
+  const hhmm = (date: Date) =>
+    `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+  const withHandoff = (patch: Partial<AppSettings["handoff"]>): AppSettings => ({
+    ...DEFAULT_SETTINGS,
+    handoff: { ...DEFAULT_SETTINGS.handoff, ...patch },
+  });
+
+  it("saves the PC name on blur and on Enter", async () => {
+    install({ withHandoff: true });
+    const input = await screen.findByRole("textbox", { name: "PC 이름" });
+    expect(input).toHaveAttribute("maxLength", "40");
+    await waitFor(() => expect(input).toHaveAttribute("placeholder", "OFFICE-DESKTOP"));
+
+    fireEvent.change(input, { target: { value: " 사무실 " } });
+    fireEvent.blur(input);
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ handoff: { pcName: "사무실" } }));
+
+    update.mockClear();
+    fireEvent.change(input, { target: { value: "집" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ handoff: { pcName: "집" } }));
+
+    update.mockClear();
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.blur(input);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it("patches the two handoff toggles", async () => {
+    install({ withHandoff: true });
+    fireEvent.click(await screen.findByLabelText("턴 기록"));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ handoff: { turnRecord: false } }));
+    fireEvent.click(screen.getByLabelText("Drive 발행"));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ handoff: { publish: false } }));
+    expect(
+      screen.getByText("끄면 새로 여는 세션부터 기록하지 않습니다. 이미 열린 세션은 닫을 때까지 기록합니다."),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "마지막 요청·답변 발췌와 브랜치·변경 파일 경로가 Drive에 올라갑니다. 답변에 회사 코드가 섞일 수 있습니다.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("words the four Drive states", async () => {
+    const at = new Date(2026, 11, 1, 18, 40);
+    const { handoff } = install({ withHandoff: true, drive: driveStatus({ lastPublishedAt: at.toISOString() }) });
+    expect(await screen.findByText(`G:\\내 드라이브\\_handoff · 마지막 발행 ${hhmm(at)}`)).toBeInTheDocument();
+    cleanup();
+
+    handoff.driveStatus.mockResolvedValue(driveStatus());
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab="pc" />);
+    expect(await screen.findByText("G:\\내 드라이브\\_handoff · 발행 대기 중")).toBeInTheDocument();
+    cleanup();
+
+    handoff.driveStatus.mockResolvedValue(driveStatus({ state: "off" }));
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab="pc" />);
+    expect(await screen.findByText("발행 꺼짐")).toBeInTheDocument();
+    cleanup();
+
+    handoff.driveStatus.mockResolvedValue(driveStatus({ state: "drive-missing", base: null }));
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab="pc" />);
+    expect(
+      await screen.findByText("Drive를 찾지 못했습니다. 위에서 Drive 루트를 지정하거나 '다시 찾기'를 누르세요."),
+    ).toBeInTheDocument();
+    cleanup();
+
+    handoff.driveStatus.mockResolvedValue(
+      driveStatus({ state: "write-failed", lastError: "EACCES", lastPublishedAt: at.toISOString() }),
+    );
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab="pc" />);
+    expect(await screen.findByText(`쓰기 실패: EACCES · 마지막 발행 ${hhmm(at)}`)).toBeInTheDocument();
+    cleanup();
+
+    handoff.driveStatus.mockResolvedValue(driveStatus({ state: "write-failed", lastError: "EACCES" }));
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab="pc" />);
+    expect(await screen.findByText("쓰기 실패: EACCES")).toBeInTheDocument();
+  });
+
+  it("updates the status line on drive-status-changed", async () => {
+    const { handoff, fireChanged } = install({ withHandoff: true, drive: driveStatus({ state: "off" }) });
+    expect(await screen.findByText("발행 꺼짐")).toBeInTheDocument();
+    handoff.driveStatus.mockResolvedValue(driveStatus({ state: "drive-missing", base: null }));
+    fireChanged();
+    expect(
+      await screen.findByText("Drive를 찾지 못했습니다. 위에서 Drive 루트를 지정하거나 '다시 찾기'를 누르세요."),
+    ).toBeInTheDocument();
+  });
+
+  it("disables clearing while publishing", async () => {
+    install({ withHandoff: true, settings: withHandoff({ publish: true }) });
+    expect(await screen.findByRole("button", { name: "이 PC 기록 지우기" })).toBeDisabled();
+  });
+
+  it("disables clearing without a host id", async () => {
+    install({
+      withHandoff: true,
+      settings: withHandoff({ publish: false }),
+      drive: driveStatus({ state: "off", hostId: null }),
+    });
+    await screen.findByText("발행 꺼짐");
+    expect(screen.getByRole("button", { name: "이 PC 기록 지우기" })).toBeDisabled();
+  });
+
+  it("clears the own folder after confirmation and not on cancel", async () => {
+    const { handoff } = install({
+      withHandoff: true,
+      settings: withHandoff({ publish: false }),
+      drive: driveStatus({ state: "off" }),
+    });
+    const button = await screen.findByRole("button", { name: "이 PC 기록 지우기" });
+    await waitFor(() => expect(button).toBeEnabled());
+
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "이 PC 기록 지우기" });
+    expect(dialog).toHaveTextContent(
+      "Drive에서 이 PC 폴더(pcs\\host-1)를 지웁니다. 다른 PC 기록은 그대로입니다.",
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "이 PC 기록 지우기" })).toBeNull());
+    expect(handoff.clearOwn).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "이 PC 기록 지우기" }));
+    const again = await screen.findByRole("dialog", { name: "이 PC 기록 지우기" });
+    fireEvent.click(within(again).getByRole("button", { name: "지우기" }));
+    await waitFor(() => expect(handoff.clearOwn).toHaveBeenCalledTimes(1));
+  });
+
+  it("shows why clearing failed", async () => {
+    const { handoff } = install({
+      withHandoff: true,
+      settings: withHandoff({ publish: false }),
+      drive: driveStatus({ state: "off" }),
+    });
+    handoff.clearOwn.mockRejectedValue(new Error("Drive 발행을 먼저 끄세요"));
+    const button = await screen.findByRole("button", { name: "이 PC 기록 지우기" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    const dialog = await screen.findByRole("dialog", { name: "이 PC 기록 지우기" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "지우기" }));
+    expect(await screen.findByText("지우지 못했습니다: Drive 발행을 먼저 끄세요")).toBeInTheDocument();
+  });
+
+  it("renders the PC section without the handoff preload API", async () => {
+    install();
+    expect(await screen.findByText("다른 PC와 이어 가기")).toBeInTheDocument();
+    expect(screen.queryByText("발행 꺼짐")).toBeNull();
+    expect(screen.queryByText(/마지막 발행|발행 대기 중|쓰기 실패/)).toBeNull();
+  });
 
   it("루트의 실제 값과 출처(지정·자동)를 보이고, 지정을 지우면 자동으로 돌아간다", async () => {
     const { pcRoots } = install();

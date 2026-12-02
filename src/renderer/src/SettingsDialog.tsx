@@ -16,6 +16,7 @@ import type {
 } from "@shared/settings-types";
 import {
   MAX_CATEGORY_NAME_LENGTH,
+  MAX_PC_NAME_LENGTH,
   TERMINAL_FONT_SIZE_RANGE,
   TERMINAL_LINE_HEIGHT_RANGE,
   TERMINAL_SCROLLBACK_RANGE,
@@ -45,6 +46,8 @@ import { PresetSettings } from "./PresetSettings";
 import { LaunchProfileSettings } from "./LaunchProfileSettings";
 import { SettingsSearch } from "./SettingsSearch";
 import { errorMessage } from "./ipc-error";
+import { useConfirmDialog } from "./confirm-dialog";
+import type { DriveStatus } from "@shared/cross-pc-types";
 
 export type SettingsTab =
   | "general"
@@ -1044,7 +1047,15 @@ const PC_ROOT_LABELS: Array<{ key: PcRootKey; label: string; hint: string }> = [
  * 이 PC의 루트. 3대 PC가 `C:`·`D:`처럼 서로 달라 프로필로 옮기지 않는다 — 지정하지 않으면 관례
  * 위치를 찾아 쓴다. 아래의 설정 프로필은 이 루트를 기준으로 경로를 바꿔 옮긴다.
  */
-function PcSettings({ profileSection }: { profileSection?: ReactNode }) {
+function PcSettings({
+  settings,
+  onUpdate,
+  profileSection,
+}: {
+  settings: AppSettings;
+  onUpdate: (patch: AppSettingsPatch) => void;
+  profileSection?: ReactNode;
+}) {
   const [info, setInfo] = useState<PcRootsInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1166,7 +1177,158 @@ function PcSettings({ profileSection }: { profileSection?: ReactNode }) {
           {error}
         </p>
       ) : null}
+      <HandoffSettingsSection settings={settings} onUpdate={onUpdate} />
       {profileSection}
+    </>
+  );
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+function formatLocalTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? "" : `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+function driveStatusLine(status: DriveStatus | null): string {
+  if (!status) return "";
+  const time = status.lastPublishedAt ? formatLocalTime(status.lastPublishedAt) : "";
+  const published = time ? ` · 마지막 발행 ${time}` : "";
+  switch (status.state) {
+    case "ok":
+      return `${status.base ?? ""} · ${time ? `마지막 발행 ${time}` : "발행 대기 중"}`;
+    case "off":
+      return "발행 꺼짐";
+    case "drive-missing":
+      return "Drive를 찾지 못했습니다. 위에서 Drive 루트를 지정하거나 '다시 찾기'를 누르세요.";
+    case "write-failed":
+      return `쓰기 실패: ${status.lastError ?? ""}${published}`;
+  }
+}
+
+/** "다른 PC와 이어 가기" — 턴 기록·Drive 발행 토글, PC 이름, 발행 상태, 이 PC 기록 지우기. */
+function HandoffSettingsSection({
+  settings,
+  onUpdate,
+}: {
+  settings: AppSettings;
+  onUpdate: (patch: AppSettingsPatch) => void;
+}) {
+  const { handoff } = settings;
+  const [status, setStatus] = useState<DriveStatus | null>(null);
+  const [nameDraft, setNameDraft] = useState(handoff.pcName ?? "");
+  const [clearError, setClearError] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
+
+  useEffect(() => {
+    setNameDraft(handoff.pcName ?? "");
+  }, [handoff.pcName]);
+
+  useEffect(() => {
+    const api = window.multiCliWork.handoff;
+    if (!api) return;
+    let alive = true;
+    const load = () => {
+      api
+        .driveStatus()
+        .then((next) => {
+          if (alive) setStatus(next);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    const off = api.onDriveStatusChanged(load);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, []);
+
+  const commitName = () => {
+    const trimmed = nameDraft.trim();
+    if (trimmed === (handoff.pcName ?? "")) return;
+    onUpdate({ handoff: { pcName: trimmed === "" ? null : trimmed } });
+  };
+
+  const clearOwn = async () => {
+    const api = window.multiCliWork.handoff;
+    if (!api || !status?.hostId) return;
+    setClearError(null);
+    const ok = await confirm({
+      title: "이 PC 기록 지우기",
+      message: `Drive에서 이 PC 폴더(pcs\\${status.hostId})를 지웁니다. 다른 PC 기록은 그대로입니다.`,
+      confirmLabel: "지우기",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      setStatus(await api.clearOwn());
+    } catch (cause) {
+      setClearError(`지우지 못했습니다: ${errorMessage(cause)}`);
+    }
+  };
+
+  return (
+    <>
+      <h2>다른 PC와 이어 가기</h2>
+      <div className="settings-row">
+        <label htmlFor="settings-handoff-pc-name">PC 이름</label>
+        <input
+          id="settings-handoff-pc-name"
+          type="text"
+          maxLength={MAX_PC_NAME_LENGTH}
+          value={nameDraft}
+          placeholder={status?.pcName ?? ""}
+          onChange={(event) => setNameDraft(event.target.value)}
+          onBlur={commitName}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) commitName();
+          }}
+        />
+      </div>
+      <div className="settings-row">
+        <label htmlFor="settings-handoff-turn-record">턴 기록</label>
+        <input
+          id="settings-handoff-turn-record"
+          type="checkbox"
+          checked={handoff.turnRecord}
+          onChange={(event) => onUpdate({ handoff: { turnRecord: event.target.checked } })}
+        />
+      </div>
+      <p className="settings-hint">
+        끄면 새로 여는 세션부터 기록하지 않습니다. 이미 열린 세션은 닫을 때까지 기록합니다.
+      </p>
+      <div className="settings-row">
+        <label htmlFor="settings-handoff-publish">Drive 발행</label>
+        <input
+          id="settings-handoff-publish"
+          type="checkbox"
+          checked={handoff.publish}
+          onChange={(event) => onUpdate({ handoff: { publish: event.target.checked } })}
+        />
+      </div>
+      <p className="settings-hint">
+        마지막 요청·답변 발췌와 브랜치·변경 파일 경로가 Drive에 올라갑니다. 답변에 회사 코드가 섞일 수 있습니다.
+      </p>
+      {status ? <p className="settings-hint handoff-status" title={driveStatusLine(status)}>
+          {driveStatusLine(status)}
+</p> : null}
+      <div className="settings-row">
+        <span />
+        <span className="settings-key-controls">
+          <button type="button" disabled={handoff.publish || !status?.hostId} onClick={() => void clearOwn()}>
+            이 PC 기록 지우기
+          </button>
+        </span>
+      </div>
+      {clearError ? (
+        <p className="settings-error" role="alert">
+          {clearError}
+        </p>
+      ) : null}
+      {dialog}
     </>
   );
 }
@@ -1660,7 +1822,7 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
           ) : null}
           {tab === "notion" ? <NotionSettings /> : null}
           {tab === "linear" ? <LinearSettings settings={settings} onUpdate={update} /> : null}
-          {tab === "pc" ? <PcSettings profileSection={<ProfileSection />} /> : null}
+          {tab === "pc" ? <PcSettings settings={settings} onUpdate={update} profileSection={<ProfileSection />} /> : null}
           {tab === "mobile" ? <RemoteSettings settings={settings} /> : null}
           {tab === "keybindings" ? (
             <>

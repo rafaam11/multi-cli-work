@@ -5580,6 +5580,12 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   font: var(--type-secondary);
 }
 
+.settings-hint.handoff-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .settings-remote-pairing { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; margin: 8px 0; }
 .settings-remote-pairing figure { margin: 0; display: grid; gap: 4px; justify-items: center; max-width: 200px; }
 .settings-remote-pairing img { background: #fff; border-radius: 6px; padding: 6px; }
