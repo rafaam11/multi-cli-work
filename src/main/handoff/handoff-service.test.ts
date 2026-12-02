@@ -591,4 +591,62 @@ describe("HandoffService", () => {
     expect(attempts).toBe(3);
     await service.stop();
   });
+
+  it("flushes a session whose only pending work is a file timer", async () => {
+    sessions = [makeSession()];
+    await writeTurn(SID, "prompt", { prompt: "first" });
+    const { service, writeFile } = create();
+    await service.start();
+    writeFile.mockClear();
+
+    await writeTurn(SID, "prompt", { prompt: "typed just before quit" });
+    watchListener?.(`${SID}.prompt.json`);
+    await service.stop();
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect((await readStore()).sessions[0].lastPrompt?.text).toBe("typed just before quit");
+  });
+
+  it("refreshes a session once on stop when a session timer and a file timer are both pending", async () => {
+    sessions = [makeSession()];
+    await writeTurn(SID, "prompt", { prompt: "first" });
+    const { service, writeFile } = create();
+    await service.start();
+    writeFile.mockClear();
+
+    await writeTurn(SID, "prompt", { prompt: "both pending" });
+    emitCoordinator({ type: "status", sessionId: SID, status: "working" });
+    watchListener?.(`${SID}.prompt.json`);
+    watchListener?.(`${SID}.reply.json`);
+    await service.stop();
+    expect(writeFile).toHaveBeenCalledTimes(1);
+    expect((await readStore()).sessions[0].lastPrompt?.text).toBe("both pending");
+  });
+
+  it("does not recreate the watcher after stop even with a retry pending", async () => {
+    sessions = [makeSession()];
+    const { service } = create();
+    await service.start();
+    expect(watchCount).toBe(1);
+
+    watchOnError?.(new Error("watch failed"));
+    await service.stop();
+    await vi.advanceTimersByTimeAsync(WATCH_RETRY_MS * 2);
+    expect(watchCount).toBe(1);
+  });
+
+  it("creates no watcher or subscription when stop begins while start is pending", async () => {
+    sessions = [makeSession()];
+    let stopping: Promise<void> | null = null;
+    // doStart reads listSessions once after the store load; stop begins right there.
+    const { service } = create({
+      listSessions: () => {
+        stopping ??= service.stop();
+        return sessions;
+      },
+    });
+    await service.start();
+    await stopping;
+    expect(watchCount).toBe(0);
+    expect(listeners.size).toBe(0);
+  });
 });
