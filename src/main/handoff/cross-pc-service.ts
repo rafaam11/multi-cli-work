@@ -61,6 +61,10 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isUncPath(p: string): boolean {
+  return p.startsWith("\\\\") || p.startsWith("//");
+}
+
 export interface CrossPcServiceOptions {
   env: NodeJS.ProcessEnv;
   isPackaged: boolean;
@@ -173,7 +177,9 @@ export class CrossPcService {
       project.pathKind === "logical"
         ? fromLogicalPath(project.path, this.options.pcRoots.logicalRoots())
         : project.path;
-    const localPath = candidate !== null && (await this.isDirectorySafely(candidate)) ? candidate : null;
+    // Looking up a UNC path from another PC would start an SMB lookup; treat it as absent here.
+    const localPath =
+      candidate !== null && !isUncPath(candidate) && (await this.isDirectorySafely(candidate)) ? candidate : null;
     return { file, localPath };
   }
 

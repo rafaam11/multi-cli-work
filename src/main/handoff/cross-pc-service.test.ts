@@ -514,6 +514,24 @@ describe("CrossPcService", () => {
     expect(await h.service.read(OTHER, "nope")).toBeNull();
   });
 
+  it("treats a UNC project path as absent without looking it up", async () => {
+    const base = await tmp();
+    const isDirectory = vi.fn(async () => true);
+    const h = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: base }, isDirectory });
+    await h.service.start();
+    const other = new DriveStore({ base, hostId: OTHER });
+    const put = (id: string, p: string) =>
+      other.write(`handoffs/${id}.json`, JSON.stringify(handoffOf(OTHER, id, { name: "x", path: p, pathKind: "absolute" })));
+    await put("s-unc", "\\\\server\\share\\x");
+    await put("s-slash", "//server/share/x");
+
+    const unc = await h.service.read(OTHER, "s-unc");
+    expect(unc?.file.session.sessionId).toBe("s-unc");
+    expect(unc?.localPath).toBeNull();
+    expect((await h.service.read(OTHER, "s-slash"))?.localPath).toBeNull();
+    expect(isDirectory).not.toHaveBeenCalled();
+  });
+
 
   it("returns null from read when there is no base", async () => {
     const h = await harness({ isPackaged: false });
