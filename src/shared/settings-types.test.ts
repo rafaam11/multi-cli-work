@@ -422,9 +422,10 @@ describe("PC 루트", () => {
 
 describe("handoff 설정", () => {
   it("defaults handoff to record, publish and no PC name", () => {
-    expect(DEFAULT_SETTINGS.handoff).toEqual({ turnRecord: true, publish: true, pcName: null });
-    expect(parseSettings({}).handoff).toEqual({ turnRecord: true, publish: true, pcName: null });
-    expect(parseSettings({ handoff: "x" }).handoff).toEqual({ turnRecord: true, publish: true, pcName: null });
+    const defaults = { turnRecord: true, publish: true, pcName: null, excludedWorkProjects: [] };
+    expect(DEFAULT_SETTINGS.handoff).toEqual(defaults);
+    expect(parseSettings({}).handoff).toEqual(defaults);
+    expect(parseSettings({ handoff: "x" }).handoff).toEqual(defaults);
   });
 
   it("reads an invalid pcName as null", () => {
@@ -444,8 +445,21 @@ describe("handoff 설정", () => {
   it("merges a handoff patch key by key", () => {
     const current = parseSettings({ handoff: { pcName: "집" } });
     const merged = mergeSettingsPatch(current, { handoff: { publish: false } });
-    expect(merged.handoff).toEqual({ turnRecord: true, publish: false, pcName: "집" });
+    expect(merged.handoff).toEqual({ turnRecord: true, publish: false, pcName: "집", excludedWorkProjects: [] });
     expect(mergeSettingsPatch(merged, { handoff: { pcName: "" } }).handoff.pcName).toBeNull();
     expect(mergeSettingsPatch(merged, { handoff: { pcName: "  회사  " } }).handoff.pcName).toBe("회사");
+  });
+
+  it("reads excluded work projects as a deduplicated list of ids", () => {
+    const parsed = parseSettings({ handoff: { excludedWorkProjects: ["w1", "", 3, "w2", "w1", "x".repeat(200)] } });
+    expect(parsed.handoff.excludedWorkProjects).toEqual(["w1", "w2"]);
+    expect(parseSettings({ handoff: { excludedWorkProjects: "w1" } }).handoff.excludedWorkProjects).toEqual([]);
+  });
+
+  it("replaces the excluded list as a whole on patch and keeps it otherwise", () => {
+    const current = parseSettings({ handoff: { excludedWorkProjects: ["w1"] } });
+    expect(mergeSettingsPatch(current, { handoff: { publish: false } }).handoff.excludedWorkProjects).toEqual(["w1"]);
+    expect(mergeSettingsPatch(current, { handoff: { excludedWorkProjects: ["w2"] } }).handoff.excludedWorkProjects).toEqual(["w2"]);
+    expect(mergeSettingsPatch(current, { handoff: { excludedWorkProjects: [] } }).handoff.excludedWorkProjects).toEqual([]);
   });
 });

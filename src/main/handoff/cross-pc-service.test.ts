@@ -3,10 +3,11 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PcHandoffFile, PcSnapshot } from "../../shared/cross-pc-types";
-import { emptyLocalHandoffSnapshot } from "../../shared/handoff-types";
+import { emptyLocalHandoffSnapshot, type LocalHandoffSnapshot, type LocalSessionRecord } from "../../shared/handoff-types";
 import { fromLogicalPath, type LogicalRoots } from "../../shared/logical-path";
 import type { PcRootsInfo } from "../../shared/pc-roots-types";
 import type { HandoffSettings } from "../../shared/settings-types";
+import type { WorkProject } from "../../shared/work-project-types";
 import { CrossPcService, type CrossPcServiceOptions } from "./cross-pc-service";
 import { DriveStore } from "./drive-store";
 
@@ -57,12 +58,14 @@ async function harness(
     hostId?: () => Promise<string>;
     isDirectory?: (p: string) => Promise<boolean>;
     logicalRoots?: Partial<LogicalRoots>;
+    local?: () => LocalHandoffSnapshot;
+    lookups?: CrossPcServiceOptions["lookups"];
   } = {},
 ): Promise<Harness> {
   const userData = await tmp("cps-ud-");
   const state = {
     info: options.info ?? rootsInfo(null, null),
-    settings: { turnRecord: true, publish: true, pcName: null, ...options.settings } as HandoffSettings,
+    settings: { turnRecord: true, publish: true, pcName: null, excludedWorkProjects: [], ...options.settings } as HandoffSettings,
     logicalRoots: { dev: null, data: null, work: null, drive: null, home: null, ...options.logicalRoots },
   };
   const send = vi.fn();
@@ -73,8 +76,8 @@ async function harness(
     pcRoots: { info: () => state.info, redetect, logicalRoots: () => state.logicalRoots },
     hostId: options.hostId ?? (async () => HOST),
     settings: () => state.settings,
-    local: () => emptyLocalHandoffSnapshot(),
-    lookups: async () => ({ projects: {}, workProjects: {} }),
+    local: options.local ?? (() => emptyLocalHandoffSnapshot()),
+    lookups: options.lookups ?? (async () => ({ projects: {}, workProjects: {} })),
     appVersion: "1.2.3",
     userDataDir: userData,
     hostname: () => "host-name",
@@ -537,6 +540,49 @@ describe("CrossPcService", () => {
     const h = await harness({ isPackaged: false });
     await h.service.start();
     expect(await h.service.read(OTHER, "s1")).toBeNull();
+  });
+
+  it("drops an excluded work project's sessions from Drive on the next publish", async () => {
+    const base = await tmp();
+    const record = {
+      sessionId: "s-med",
+      kind: "claude",
+      provider: "claude",
+      label: "med",
+      status: "idle",
+      cwd: "C:\NeuroPilot\app",
+      projectId: "p-med",
+      lastPrompt: null,
+      lastReply: null,
+      replyMatchesPrompt: false,
+      git: null,
+      updatedAt: "2026-12-01T00:00:00.000Z",
+      closedAt: null,
+    } as unknown as LocalSessionRecord;
+    const workProject = {
+      id: "w-med",
+      name: "G_보건의료과제",
+      members: [{ projectId: "p-med", role: "repo" }],
+    } as unknown as WorkProject;
+    const h = await harness({
+      env: { MULTI_CLI_WORK_HANDOFF_DIR: base },
+      local: () => ({ ...emptyLocalHandoffSnapshot(), sessions: [record] }),
+      lookups: async () => ({ projects: {}, workProjects: { "w-med": workProject } }),
+    });
+    await h.service.start();
+    await publishNow(h);
+    const handoff = path.join(base, "pcs", HOST, "handoffs", "s-med.json");
+    const pcJson = path.join(base, "pcs", HOST, "pc.json");
+    expect(await exists(handoff)).toBe(true);
+
+    h.state.settings = { ...h.state.settings, excludedWorkProjects: ["w-med"] };
+    h.service.notify();
+    // A second run waits out the 15-second minimum gap after the first.
+    await vi.advanceTimersByTimeAsync(15_000);
+    await h.service.idle();
+    expect(await exists(handoff)).toBe(false);
+    const pc = JSON.parse(await fs.readFile(pcJson, "utf8")) as PcSnapshot;
+    expect(pc.sessions).toEqual([]);
   });
 
   it("uses the setting PC name or the host name", async () => {

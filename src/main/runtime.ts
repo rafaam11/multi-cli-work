@@ -963,6 +963,8 @@ export async function createDesktopRuntime(
       void crossPc?.setPublish(next.handoff.publish).catch((error) => logCrossPc("publish change failed", error));
     }
     if (patch.handoff?.pcName !== undefined) crossPc?.pcNameChanged();
+    // 제외를 켜면 다음 발행이 그 프로젝트 세션을 pc.json에서 빼고 Drive의 handoff 파일을 지운다.
+    if (patch.handoff?.excludedWorkProjects !== undefined) crossPc?.notify();
     if (patch.pcRoots) void crossPc?.rootsChanged().catch((error) => logCrossPc("roots change failed", error));
     sendToMainWindow(host.getMainWindow(), "settings:changed", next);
     return next;

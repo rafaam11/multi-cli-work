@@ -267,6 +267,34 @@ describe("설정 프로필", () => {
     expect(vibe.members).toHaveLength(1);
   });
 
+  it("Drive 발행 제외 표시를 업무 프로젝트와 함께 옮기되, 불러오기는 제외를 켜기만 한다", async () => {
+    seedHome();
+    home.setSettings(
+      parseSettings(mergeSettingsPatch(home.getSettings(), { handoff: { excludedWorkProjects: ["wp-dotori"] } })),
+    );
+    const profile = parseProfile(JSON.parse(JSON.stringify(await buildProfile(home.deps))));
+    expect(profile.workProjects.find((entry) => entry.name === "R_DOTORI")?.handoffExcluded).toBe(true);
+    expect(profile.workProjects.find((entry) => entry.name === "R_바이브코딩")?.handoffExcluded).toBe(false);
+
+    // 실험실 PC는 R_바이브코딩을 이미 제외해 두었다 — 프로필이 false여도 풀리지 않는다.
+    lab.workProjects.workProjects["lab-vibe"] = workProject("lab-vibe", "R_바이브코딩");
+    lab.setSettings(
+      parseSettings(mergeSettingsPatch(lab.getSettings(), { handoff: { excludedWorkProjects: ["lab-vibe"] } })),
+    );
+    await applyProfileImport(profile, lab.deps);
+    const labDotori = Object.values(lab.workProjects.workProjects).find((entry) => entry.name === "R_DOTORI")!;
+    expect([...lab.getSettings().handoff.excludedWorkProjects].sort()).toEqual(["lab-vibe", labDotori.id].sort());
+  });
+
+  it("옛 프로필의 제외 표시가 없으면 아무것도 제외하지 않는다", () => {
+    const parsed = parseProfile({
+      format: "mcw-profile",
+      version: 1,
+      workProjects: [{ name: "R_X", handoffExcluded: "yes" }, { name: "R_Y" }],
+    });
+    expect(parsed.workProjects.map((entry) => entry.handoffExcluded)).toEqual([false, false]);
+  });
+
   it("백업은 있는 파일을 복사한다", async () => {
     await writeFile(path.join(base, "lab-settings.json"), "{}", "utf8");
     const result = await applyProfileImport(parseProfile({ format: "mcw-profile", version: 1 }), lab.deps);

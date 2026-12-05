@@ -2657,6 +2657,15 @@ export function App() {
               onSelectProject={selectProject}
               onRegistryChanged={setWorkProjectRegistry}
               onTagsChanged={setProjectTags}
+              handoffExcluded={appSettings.handoff.excludedWorkProjects.includes(selectedWorkProject.id)}
+              onHandoffExcludedChange={(excluded) => {
+                const id = selectedWorkProject.id;
+                const others = appSettings.handoff.excludedWorkProjects.filter((candidate) => candidate !== id);
+                void window.multiCliWork.settings
+                  .update({ handoff: { excludedWorkProjects: excluded ? [...others, id] : others } })
+                  .then(setAppSettings)
+                  .catch((error) => setActionError(errorMessage(error)));
+              }}
               onMemberFolderAdded={handleMemberFolderAdded}
               onProjectRelinked={applyRelinkedProject}
               onOpenPcSettings={() => {

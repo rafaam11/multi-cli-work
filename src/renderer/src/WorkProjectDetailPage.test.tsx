@@ -81,10 +81,16 @@ function installApi(
 
 function renderPage(
   workProject: WorkProject = WORK_PROJECT,
-  tagProps: { tags?: string[]; tagSuggestions?: string[]; categories?: ProjectCategorySetting[] } = {},
+  tagProps: {
+    tags?: string[];
+    tagSuggestions?: string[];
+    categories?: ProjectCategorySetting[];
+    handoffExcluded?: boolean;
+  } = {},
 ) {
   const onRevealLocalFolder = vi.fn();
   const onTagsChanged = vi.fn();
+  const onHandoffExcludedChange = vi.fn();
   render(
     <WorkProjectDetailPage
       workProject={workProject}
@@ -107,10 +113,29 @@ function renderPage(
       onRevealProject={vi.fn()}
       onRevealLocalFolder={onRevealLocalFolder}
       onTagsChanged={onTagsChanged}
+      handoffExcluded={tagProps.handoffExcluded ?? false}
+      onHandoffExcludedChange={onHandoffExcludedChange}
     />,
   );
-  return { onRevealLocalFolder, onTagsChanged };
+  return { onRevealLocalFolder, onTagsChanged, onHandoffExcludedChange };
 }
+
+describe("WorkProjectDetailPage Drive 발행 제외", () => {
+  it("shows the current exclusion and reports a change", () => {
+    installApi();
+    const { onHandoffExcludedChange } = renderPage(WORK_PROJECT, { handoffExcluded: false });
+    const toggle = screen.getByRole("checkbox", { name: "이 프로젝트 세션은 Drive에 발행하지 않음" });
+    expect(toggle).not.toBeChecked();
+    fireEvent.click(toggle);
+    expect(onHandoffExcludedChange).toHaveBeenCalledWith(true);
+  });
+
+  it("shows a checked toggle for an excluded project", () => {
+    installApi();
+    renderPage(WORK_PROJECT, { handoffExcluded: true });
+    expect(screen.getByRole("checkbox", { name: "이 프로젝트 세션은 Drive에 발행하지 않음" })).toBeChecked();
+  });
+});
 
 describe("WorkProjectDetailPage 구분", () => {
   it("keeps a 구분 the settings list no longer has as the current value, in grey", () => {

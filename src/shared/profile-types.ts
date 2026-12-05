@@ -32,6 +32,8 @@ export interface ProfileWorkProject {
   localFolders: { label: string; path: string }[];
   members: { path: string; role: WorkProjectRole }[];
   tags: string[];
+  /** 이 업무 프로젝트 세션을 Drive에 발행하지 않는다(설정 › handoff). 불러오기는 켜기만 하고 끄지 않는다. */
+  handoffExcluded: boolean;
 }
 
 export interface MultiCliWorkProfileV1 {

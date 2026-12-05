@@ -118,6 +118,7 @@ export class CrossPcService {
           local: options.local(),
           roots: options.pcRoots.logicalRoots(),
           ...(await options.lookups()),
+          excludedWorkProjectIds: options.settings().excludedWorkProjects,
           hostId,
           pcName: this.pcName(),
           appVersion: options.appVersion,

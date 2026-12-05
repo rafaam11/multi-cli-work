@@ -78,6 +78,7 @@ function exportedSettings(settings: AppSettings): Record<string, unknown> {
 export async function buildProfile(deps: ProfileDependencies): Promise<MultiCliWorkProfileV1> {
   const roots = deps.roots();
   const [projects, workProjects, tags] = await Promise.all([deps.readProjects(), deps.readWorkProjects(), deps.readTags()]);
+  const excluded = new Set(deps.settings.get().handoff.excludedWorkProjects);
   const folderProjects: ProfileFolderProject[] = Object.values(projects.projects)
     .sort((a, b) => (a.order ?? Number.MAX_SAFE_INTEGER) - (b.order ?? Number.MAX_SAFE_INTEGER))
     .map((project) => ({
@@ -104,6 +105,7 @@ export async function buildProfile(deps: ProfileDependencies): Promise<MultiCliW
         })
         .filter((member): member is { path: string; role: WorkProjectRole } => member !== null),
       tags: tags.tags[workProject.id] ?? [],
+      handoffExcluded: excluded.has(workProject.id),
     }));
   return {
     format: PROFILE_FORMAT,
@@ -164,6 +166,7 @@ export function parseProfile(raw: unknown): MultiCliWorkProfileV1 {
         .filter((member) => typeof member.path === "string" && (member.role === "repo" || member.role === "docs"))
         .map((member) => ({ path: member.path as string, role: member.role as WorkProjectRole })),
       tags: (Array.isArray(item.tags) ? item.tags : []).filter((tag): tag is string => typeof tag === "string"),
+      handoffExcluded: item.handoffExcluded === true,
     }));
   return {
     format: PROFILE_FORMAT,
@@ -306,6 +309,7 @@ export async function applyProfileImport(
   // 2) 업무 프로젝트 — 만들거나 갱신하고, 풀리는 멤버를 붙인다.
   let addedWorkProjects = 0;
   let updatedWorkProjects = 0;
+  const excludedTargets: string[] = [];
   for (const entry of profile.workProjects) {
     let registry = await deps.readWorkProjects();
     let target = matchWorkProject(registry, entry);
@@ -346,6 +350,14 @@ export async function applyProfileImport(
       const currentTags = (await deps.readTags()).tags[target.id] ?? [];
       await deps.setTags(target.id, [...new Set([...currentTags, ...entry.tags])]);
     }
+    if (entry.handoffExcluded) excludedTargets.push(target.id);
+  }
+
+  // 3) Drive 발행 제외 — 켜기만 한다. 이 PC에서 따로 제외해 둔 것을 프로필이 풀어 버리면 발췌가 새어 나간다.
+  if (excludedTargets.length > 0) {
+    const current = deps.settings.get().handoff.excludedWorkProjects;
+    const next = [...new Set([...current, ...excludedTargets])];
+    if (next.length !== current.length) await deps.settings.update({ handoff: { excludedWorkProjects: next } });
   }
 
   return {

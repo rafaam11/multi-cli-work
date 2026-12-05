@@ -25,6 +25,11 @@ export interface PcSnapshotInput {
   roots: LogicalRoots;
   projects: Record<string, SharedProject>;
   workProjects: Record<string, WorkProject>;
+  /**
+   * Work projects whose sessions never leave this PC (settings › handoff). Their sessions are left
+   * out of pc.json and get no handoff file, so the publisher removes any file already on Drive.
+   */
+  excludedWorkProjectIds?: readonly string[];
 }
 
 function folderName(path: string): string {
@@ -63,13 +68,13 @@ function resolveProject(
 function resolveWorkProject(
   record: LocalSessionRecord,
   workProjects: Record<string, WorkProject>,
-): string | null {
+): WorkProject | null {
   if (!record.projectId) return null;
   const projectId = record.projectId;
   const match = Object.values(workProjects)
     .filter((wp) => wp.members.some((m) => m.projectId === projectId))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
-  return match ? match.name : null;
+  return match ?? null;
 }
 
 function summarize(record: LocalSessionRecord, input: PcSnapshotInput): PcSessionSummary {
@@ -83,7 +88,7 @@ function summarize(record: LocalSessionRecord, input: PcSnapshotInput): PcSessio
     lastActivityAt: lastActivityAt(record),
     closedAt: record.closedAt,
     project: resolveProject(record, input),
-    workProject: resolveWorkProject(record, input.workProjects),
+    workProject: resolveWorkProject(record, input.workProjects)?.name ?? null,
     git: g
       ? {
           branch: g.branch,
@@ -108,8 +113,13 @@ export function buildPcSnapshot(input: PcSnapshotInput): {
   snapshot: PcSnapshot;
   handoffs: PcHandoffFile[];
 } {
+  const excluded = new Set(input.excludedWorkProjectIds ?? []);
   const entries = input.local.sessions
     .filter((r) => CROSS_PC_ID_PATTERN.test(r.sessionId))
+    .filter((r) => {
+      const workProject = excluded.size > 0 ? resolveWorkProject(r, input.workProjects) : null;
+      return workProject === null || !excluded.has(workProject.id);
+    })
     .map((record) => ({ record, session: summarize(record, input) }))
     .sort((a, b) => timeRank(b.session.lastActivityAt) - timeRank(a.session.lastActivityAt));
 

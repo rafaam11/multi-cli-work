@@ -130,6 +130,38 @@ describe("buildPcSnapshot", () => {
     expect(snapshot.sessions[0].workProject).toBe("First");
   });
 
+  it("leaves out sessions of an excluded work project, from pc.json and handoffs alike", () => {
+    const wp = (id: string, name: string, projectId: string): WorkProject =>
+      ({ id, name, members: [{ projectId, role: "repo" }] }) as unknown as WorkProject;
+    const { snapshot, handoffs } = buildPcSnapshot(
+      withSessions(
+        [
+          rec({ sessionId: "med-1", projectId: "p-med" }),
+          rec({ sessionId: "own-1", projectId: "p-own" }),
+          rec({ sessionId: "loose-1", projectId: null }),
+        ],
+        {
+          projects: {
+            "p-med": project({ id: "p-med", rootPath: "C:\\NeuroPilot\\app" }),
+            "p-own": project({ id: "p-own", rootPath: "D:\\dev\\mcw" }),
+          },
+          workProjects: { wMed: wp("wMed", "G_보건의료과제", "p-med"), wOwn: wp("wOwn", "R_바이브코딩", "p-own") },
+          excludedWorkProjectIds: ["wMed"],
+        },
+      ),
+    );
+    expect(snapshot.sessions.map((s) => s.sessionId).sort()).toEqual(["loose-1", "own-1"]);
+    expect(handoffs.map((h) => h.session.sessionId).sort()).toEqual(["loose-1", "own-1"]);
+  });
+
+  it("publishes everything when no work project is excluded", () => {
+    const wp = { id: "w1", name: "One", members: [{ projectId: "p1", role: "repo" }] } as unknown as WorkProject;
+    const { snapshot } = buildPcSnapshot(
+      withSessions([rec({ projectId: "p1" })], { projects: { p1: project() }, workProjects: { w1: wp } }),
+    );
+    expect(snapshot.sessions).toHaveLength(1);
+  });
+
   it("cuts the prompt summary at 300 without splitting a pair", () => {
     const text = "a".repeat(299) + "\u{1F600}";
     const { snapshot, handoffs } = buildPcSnapshot(

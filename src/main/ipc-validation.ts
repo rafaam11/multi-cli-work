@@ -16,6 +16,8 @@ import {
   MAX_FAN_OUT_TEMPLATE_NAME_LENGTH,
   MAX_FAN_OUT_TEMPLATE_TEXT_LENGTH,
   REMOTE_PORT_RANGE,
+  MAX_EXCLUDED_WORK_PROJECT_ID_LENGTH,
+  MAX_EXCLUDED_WORK_PROJECTS,
   MAX_PC_NAME_LENGTH,
   TERMINAL_FONT_SIZE_RANGE,
   TERMINAL_LINE_HEIGHT_RANGE,
@@ -678,7 +680,7 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
     }
   }
   if (raw.handoff !== undefined) {
-    const handoff = exactObject(raw.handoff, ["turnRecord", "publish", "pcName"], "Settings handoff");
+    const handoff = exactObject(raw.handoff, ["turnRecord", "publish", "pcName", "excludedWorkProjects"], "Settings handoff");
     patch.handoff = {};
     for (const key of ["turnRecord", "publish"] as const) {
       if (handoff[key] === undefined) continue;
@@ -695,6 +697,21 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
         throw new Error(`Settings handoff.pcName must be null or a string of at most ${MAX_PC_NAME_LENGTH} characters without control characters`);
       }
       patch.handoff.pcName = pcName;
+    }
+    const excluded = handoff.excludedWorkProjects;
+    if (excluded !== undefined) {
+      if (
+        !Array.isArray(excluded) ||
+        excluded.length > MAX_EXCLUDED_WORK_PROJECTS ||
+        excluded.some(
+          (id) => typeof id !== "string" || id.length === 0 || id.length > MAX_EXCLUDED_WORK_PROJECT_ID_LENGTH,
+        )
+      ) {
+        throw new Error(
+          `Settings handoff.excludedWorkProjects must be at most ${MAX_EXCLUDED_WORK_PROJECTS} work project ids`,
+        );
+      }
+      patch.handoff.excludedWorkProjects = [...excluded];
     }
   }
   return patch;

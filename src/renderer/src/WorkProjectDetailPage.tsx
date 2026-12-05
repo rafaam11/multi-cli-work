@@ -108,6 +108,9 @@ interface WorkProjectDetailPageProps {
   onRevealLocalFolder(folderPath: string): void;
   /** 태그 저장이 돌려준 레지스트리를 위로 올린다. App이 배선한다. */
   onTagsChanged(registry: ProjectTagsV1): void;
+  /** 이 업무 프로젝트를 Drive 발행에서 뺐는지(설정 › handoff.excludedWorkProjects). */
+  handoffExcluded: boolean;
+  onHandoffExcludedChange(excluded: boolean): void;
 }
 
 export function WorkProjectDetailPage({
@@ -131,6 +134,8 @@ export function WorkProjectDetailPage({
   onRevealProject,
   onRevealLocalFolder,
   onTagsChanged,
+  handoffExcluded,
+  onHandoffExcludedChange,
 }: WorkProjectDetailPageProps) {
   const [name, setName] = useState(workProject.name);
   const [category, setCategory] = useState(workProject.category);
@@ -557,6 +562,22 @@ export function WorkProjectDetailPage({
         </section>
 
         <WorkProjectRepoSyncCard workProjectId={workProject.id} />
+
+        <section className="detail-card" aria-label="다른 PC와 이어 가기">
+          <h2>다른 PC와 이어 가기</h2>
+          <label className="work-project-handoff-toggle">
+            <input
+              type="checkbox"
+              checked={handoffExcluded}
+              onChange={(event) => onHandoffExcludedChange(event.target.checked)}
+            />
+            <span>이 프로젝트 세션은 Drive에 발행하지 않음</span>
+          </label>
+          <p className="detail-empty">
+            켜면 이 프로젝트 세션의 요청·답변 발췌와 git 상태를 Drive(<code>_config\multi-cli-work\pcs</code>)에 올리지 않고,
+            이미 올린 기록도 다음 발행 때 지웁니다. 환자 데이터처럼 이 PC 밖으로 나가면 안 되는 자료를 다루는 프로젝트에 켭니다.
+          </p>
+        </section>
 
         <section className="detail-card" aria-label="노션">
           <h2 id={`wp-notion-${workProject.id}`}>노션 페이지</h2>

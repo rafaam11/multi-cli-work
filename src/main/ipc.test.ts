@@ -962,6 +962,16 @@ describe("main IPC boundary", () => {
     expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: null } });
     expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: "집", turnRecord: false, publish: true } });
     expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: "  " } });
+
+    expect(send({ excludedWorkProjects: "w1" })).toThrow(/handoff.excludedWorkProjects/);
+    expect(send({ excludedWorkProjects: [3] })).toThrow(/handoff.excludedWorkProjects/);
+    expect(send({ excludedWorkProjects: [""] })).toThrow(/handoff.excludedWorkProjects/);
+    expect(send({ excludedWorkProjects: ["x".repeat(65)] })).toThrow(/handoff.excludedWorkProjects/);
+    expect(send({ excludedWorkProjects: Array.from({ length: 501 }, (_, i) => `w${i}`) })).toThrow(
+      /handoff.excludedWorkProjects/,
+    );
+    await handlers.get("settings:update")!({}, { handoff: { excludedWorkProjects: ["w1", "w2"] } });
+    expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { excludedWorkProjects: ["w1", "w2"] } });
   });
 
   it("폴더 템플릿 패치는 id·이름·경로가 맞을 때만 통과한다", async () => {

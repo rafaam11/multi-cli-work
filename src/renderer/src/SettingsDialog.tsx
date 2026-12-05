@@ -1311,6 +1311,7 @@ function HandoffSettingsSection({
       </div>
       <p className="settings-hint">
         마지막 요청·답변 발췌와 브랜치·변경 파일 경로가 Drive에 올라갑니다. 답변에 회사 코드가 섞일 수 있습니다.
+        업무 프로젝트 상세에서 프로젝트마다 발행에서 뺄 수 있습니다(지금 {handoff.excludedWorkProjects.length}개).
       </p>
       {status ? <p className="settings-hint handoff-status" title={driveStatusLine(status)}>
           {driveStatusLine(status)}

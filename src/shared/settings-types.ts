@@ -211,6 +211,26 @@ export interface HandoffSettings {
   publish: boolean;
   /** null이면 os.hostname()을 쓴다. */
   pcName: string | null;
+  /**
+   * Drive에 발행하지 않는 업무 프로젝트 id. 그 프로젝트 세션의 요청·답변 발췌는 이 PC 밖으로 나가지
+   * 않는다. `work-projects.json`의 필드가 아니라 여기 두는 이유: 그 파일은 exact-keys라 필드를 더하면
+   * 구버전이 목록 전체를 거부한다(registry-contract §8).
+   */
+  excludedWorkProjects: string[];
+}
+
+/** 업무 프로젝트 id(UUID)보다 넉넉하되, 손으로 고친 파일의 엉뚱한 값은 버리는 길이. */
+export const MAX_EXCLUDED_WORK_PROJECT_ID_LENGTH = 64;
+export const MAX_EXCLUDED_WORK_PROJECTS = 500;
+
+/** 문자열만, 빈 값·너무 긴 값은 버리고, 처음 나온 순서로 중복을 지운다. */
+export function normalizeExcludedWorkProjects(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const ids = value.filter(
+    (item): item is string =>
+      typeof item === "string" && item.length > 0 && item.length <= MAX_EXCLUDED_WORK_PROJECT_ID_LENGTH,
+  );
+  return [...new Set(ids)].slice(0, MAX_EXCLUDED_WORK_PROJECTS);
 }
 
 /** 앞뒤 공백을 지운 1~40자·제어 문자 없음. 안 맞으면 null(= 호스트명 사용). */
@@ -298,7 +318,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   usage: { enabled: true, notifyAt90: true },
   pcRoots: { dev: null, data: null, work: null, drive: null },
   driveKind: null,
-  handoff: { turnRecord: true, publish: true, pcName: null },
+  handoff: { turnRecord: true, publish: true, pcName: null, excludedWorkProjects: [] },
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -602,6 +622,7 @@ export function parseSettings(value: unknown): AppSettings {
       turnRecord: readBoolean(handoff.turnRecord, defaults.handoff.turnRecord),
       publish: readBoolean(handoff.publish, defaults.handoff.publish),
       pcName: normalizePcName(handoff.pcName),
+      excludedWorkProjects: normalizeExcludedWorkProjects(handoff.excludedWorkProjects),
     },
   };
 }
@@ -644,6 +665,10 @@ export function mergeSettingsPatch(current: AppSettings, patch: AppSettingsPatch
       turnRecord: patch.handoff?.turnRecord ?? current.handoff.turnRecord,
       publish: patch.handoff?.publish ?? current.handoff.publish,
       pcName: patch.handoff?.pcName !== undefined ? normalizePcName(patch.handoff.pcName) : current.handoff.pcName,
+      excludedWorkProjects:
+        patch.handoff?.excludedWorkProjects !== undefined
+          ? normalizeExcludedWorkProjects(patch.handoff.excludedWorkProjects)
+          : current.handoff.excludedWorkProjects,
     },
   };
 }

@@ -7593,6 +7593,13 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   flex: 0 0 auto;
 }
 
+.work-project-handoff-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
 .drive-legacy-from > span {
   overflow: hidden;
   text-overflow: ellipsis;
