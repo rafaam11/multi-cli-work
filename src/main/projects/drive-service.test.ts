@@ -28,7 +28,6 @@ function workProject(overrides: Partial<WorkProject>): WorkProject {
     category: "연구개발",
     status: null,
     memo: "",
-    notionLinks: [],
     localFolders: [],
     members: [],
     order: null,

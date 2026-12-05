@@ -113,7 +113,6 @@ function workProjectFixture(id: string, name: string, category: string): WorkPro
     category,
     status: "진행중",
     memo: "",
-    notionLinks: [],
     localFolders: [],
     members: [],
     order: 0,

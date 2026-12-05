@@ -1,5 +1,5 @@
 import type { ProjectStatus } from "./project-types";
-import type { WorkProjectNotionLink, WorkProjectRole } from "./work-project-types";
+import type { WorkProjectRole } from "./work-project-types";
 
 /**
  * 설정 프로필 — 3대 PC 사이에 손으로 옮기는 스냅샷(기본 위치 `<drive>\_config\multi-cli-work\profile.json`).
@@ -28,7 +28,6 @@ export interface ProfileWorkProject {
   category: string;
   status: ProjectStatus | null;
   memo: string;
-  notionLinks: WorkProjectNotionLink[];
   localFolders: { label: string; path: string }[];
   members: { path: string; role: WorkProjectRole }[];
   tags: string[];

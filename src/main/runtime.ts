@@ -28,8 +28,6 @@ import { openAgentRegistryForEditing } from "./agents/agent-registry-file";
 import { createRetryableDisposer, createShutdownStage } from "./runtime-disposal";
 import { CrossPcService } from "./handoff/cross-pc-service";
 import { createSettingsService, type SettingsService } from "./settings/settings-store";
-import { createNotionService } from "./notion/notion-service";
-import { createNotionTokenStore } from "./notion/notion-token-store";
 import { createLinearKeyStore } from "./linear/linear-key-store";
 import { createLinearService } from "./linear/linear-service";
 import { linearLookupRegistry, prjKeyForFolder } from "./linear/prj-key-for-folder";
@@ -227,10 +225,8 @@ export async function createDesktopRuntime(
     {},
     () => settingsService.current().driveKind,
   );
-  // 노션 통합 토큰은 시크릿이라 settings.json(평문)이 아니라 safeStorage로 암호화한 별도 파일에 둔다.
-  const notionService = createNotionService(
-    createNotionTokenStore(path.join(userData, "notion-credentials.json"), safeStorage),
-  );
+  // 노션 연동은 v1.67에서 뺐다. 예전 버전이 남긴 암호화 토큰 파일은 쓸 곳이 없으니 지운다.
+  void fs.rm(path.join(userData, "notion-credentials.json"), { force: true }).catch(() => undefined);
   const linearService = createLinearService(
     createLinearKeyStore(path.join(userData, "linear-credentials.json"), safeStorage),
   );
@@ -1042,7 +1038,6 @@ export async function createDesktopRuntime(
       },
     },
     coordinator,
-    notion: notionService,
     linear: linearService,
     remote: {
       status: () => remoteAccess.status(),

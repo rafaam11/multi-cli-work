@@ -39,7 +39,6 @@ function sampleRegistry(): WorkProjectRegistryV1 {
         category: "정부지원과제",
         status: "진행중",
         memo: "",
-        notionLinks: [{ label: "채널", url: "https://notion.so/example" }],
         localFolders: [{ label: "자료", path: "D:\\Work\\자료" }],
         members: [
           { projectId: PROJECT_IDS.repo, role: "repo" },
@@ -92,7 +91,7 @@ describe("parseWorkProjectRegistry", () => {
     expect(() => parseWorkProjectRegistry(registry)).toThrow(/both claim project/);
   });
 
-  it("rejects invalid role, status, notionLinks and order values", () => {
+  it("rejects invalid role, status and order values", () => {
     const withMember = (role: string) => {
       const registry = sampleRegistry();
       registry.workProjects[WORK_PROJECT_IDS.first].members = [{ projectId: PROJECT_IDS.repo, role: role as never }];
@@ -102,46 +101,30 @@ describe("parseWorkProjectRegistry", () => {
     const badStatus = sampleRegistry();
     badStatus.workProjects[WORK_PROJECT_IDS.first].status = "완성" as never;
     expect(() => parseWorkProjectRegistry(badStatus)).toThrow(/status is invalid/);
-    const withLinks = (links: unknown) => {
-      const registry = sampleRegistry();
-      registry.workProjects[WORK_PROJECT_IDS.first].notionLinks = links as never;
-      return registry;
-    };
-    expect(() => parseWorkProjectRegistry(withLinks([{ label: "", url: "https://x" }]))).toThrow(/label/);
-    expect(() => parseWorkProjectRegistry(withLinks([{ label: "채널" }]))).toThrow(/url/);
-    expect(() => parseWorkProjectRegistry(withLinks([{ label: "채널", url: "https://x", kind: "channel" }]))).toThrow(
-      /unknown fields: kind/,
-    );
     const badOrder = sampleRegistry();
     badOrder.workProjects[WORK_PROJECT_IDS.first].order = -1;
     expect(() => parseWorkProjectRegistry(badOrder)).toThrow(/order/);
   });
 
-  it("promotes a legacy notionUrl to a single labeled link and drops the old key on write", async () => {
+  it("reads a file with the removed Notion keys, drops them and never writes them back", async () => {
     const registry = sampleRegistry() as unknown as Record<string, Record<string, Record<string, unknown>>>;
     const legacy = registry.workProjects[WORK_PROJECT_IDS.first];
-    delete legacy.notionLinks;
+    // Files from before v1.67 carry links (any shape, even a malformed one) or the older single url.
+    legacy.notionLinks = [{ label: "채널", url: "https://notion.so/channel" }, { broken: true }];
     legacy.notionUrl = "https://notion.so/legacy";
 
     const parsed = parseWorkProjectRegistry(registry);
-    expect(parsed.workProjects[WORK_PROJECT_IDS.first].notionLinks).toEqual([
-      { label: "노션", url: "https://notion.so/legacy" },
-    ]);
+    expect(parsed.workProjects[WORK_PROJECT_IDS.first]).not.toHaveProperty("notionLinks");
     expect(parsed.workProjects[WORK_PROJECT_IDS.first]).not.toHaveProperty("notionUrl");
+    expect(parsed.workProjects[WORK_PROJECT_IDS.first].name).toBe("스마트팩토리 과제");
 
-    // A legacy file heals itself on the first write: only notionLinks reaches disk.
+    // The file heals itself on the first write.
     const workspace = await tempWorkspace("wp-legacy");
     const registryPath = path.join(workspace, "work-projects.json");
     await updateWorkProjectRegistry(() => parsed, { registryPath });
     const raw = await fs.readFile(registryPath, "utf8");
-    expect(raw).toContain("notionLinks");
+    expect(raw).not.toContain("notionLinks");
     expect(raw).not.toContain("notionUrl");
-
-    // notionLinks wins when a hand-edited file carries both keys.
-    legacy.notionLinks = [{ label: "채널", url: "https://notion.so/channel" }];
-    expect(parseWorkProjectRegistry(registry).workProjects[WORK_PROJECT_IDS.first].notionLinks).toEqual([
-      { label: "채널", url: "https://notion.so/channel" },
-    ]);
   });
 
   it("reads local folders, defaulting to an empty list, and rejects malformed rows", () => {

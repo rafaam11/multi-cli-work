@@ -7813,51 +7813,28 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   white-space: nowrap;
 }
 
-/* 노션 링크 목록과 참고 로컬 폴더 목록은 같은 행 레이아웃을 공유한다 — 라벨 칸 + 값 칸 + 아이콘들. */
-.work-project-notion-list,
+/* 참고 로컬 폴더 목록 — 라벨 칸 + 값 칸 + 아이콘들. */
 .work-project-local-list {
   display: flex;
   flex-direction: column;
   gap: 5px;
 }
 
-.work-project-notion-row,
 .work-project-local-row {
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.work-project-notion-row input,
 .work-project-local-row input {
   flex: 1 1 auto;
   min-width: 0;
 }
 
-.work-project-notion-row .notion-label-input,
 .work-project-local-row .link-label-input {
   flex: 0 0 96px;
 }
 
-/* 아직 조회하지 않은 행도 자리를 차지해야 아래 행들과 열이 어긋나지 않는다. */
-.notion-link-status {
-  display: inline-flex;
-  flex: 0 0 18px;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  color: var(--quiet);
-}
-
-.notion-link-status.ok {
-  color: var(--green);
-}
-
-.notion-link-status.warn {
-  color: var(--amber);
-}
-
-.work-project-notion-add,
 .work-project-local-add {
   display: inline-flex;
   width: max-content;
@@ -7872,7 +7849,6 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   cursor: pointer;
 }
 
-.work-project-notion-add:hover,
 .work-project-local-add:hover {
   color: var(--text);
   background: var(--surface-hover);

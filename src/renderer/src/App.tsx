@@ -2683,7 +2683,6 @@ export function App() {
                   if (confirmed) void removeWorkProject(target.id);
                 });
               }}
-              onOpenNotion={(url) => void window.multiCliWork.shell.openExternal(url).catch((error) => setActionError(errorMessage(error)))}
               onRevealProject={(projectId) => void runProjectAction(() => window.multiCliWork.projects.reveal(projectId))}
               onRevealLocalFolder={(folderPath) =>
                 void runProjectAction(() =>

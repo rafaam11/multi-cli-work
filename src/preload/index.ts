@@ -357,12 +357,6 @@ const api: MultiCliWorkApi = {
     get: (projectId) => ipcRenderer.invoke("worktree-scripts:get", projectId),
     set: (projectId, scripts) => ipcRenderer.invoke("worktree-scripts:set", projectId, scripts),
   },
-  notion: {
-    status: () => ipcRenderer.invoke("notion:status"),
-    setToken: (token) => ipcRenderer.invoke("notion:set-token", token),
-    clearToken: () => ipcRenderer.invoke("notion:clear-token"),
-    inspectLink: (url) => ipcRenderer.invoke("notion:inspect-link", url),
-  },
   linear: {
     status: () => ipcRenderer.invoke("linear:status"),
     setKey: (key) => ipcRenderer.invoke("linear:set-key", key),

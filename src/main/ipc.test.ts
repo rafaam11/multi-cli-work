@@ -4,7 +4,6 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { SlotViewsInput } from "../shared/api-types";
 import { DEFAULT_SETTINGS } from "../shared/settings-types";
-import { notionLinkCheck } from "../shared/notion-types";
 import type { PcRootsInfo } from "../shared/pc-roots-types";
 import { registerMainIpc, type IpcRegistrar } from "./ipc";
 import type { DeliveryRecord } from "../shared/delivery-types";
@@ -245,13 +244,6 @@ function setup(
     get: vi.fn(() => DEFAULT_SETTINGS),
     update: vi.fn(async (patch: unknown) => ({ ...DEFAULT_SETTINGS, patched: patch })),
   };
-  const notionStatus = { configured: true, encryptionAvailable: true };
-  const notionGateway = {
-    status: vi.fn(async () => notionStatus),
-    setToken: vi.fn(async (_token: string) => notionStatus),
-    clearToken: vi.fn(async () => ({ configured: false, encryptionAvailable: true })),
-    inspectLink: vi.fn(async (_url: string) => notionLinkCheck("ok", "삼성서울병원 채널")),
-  };
   const linearStatus = { configured: true, encryptionAvailable: true, lastError: null };
   const linearGateway = {
     status: vi.fn(async () => linearStatus),
@@ -343,7 +335,6 @@ function setup(
     settings: settingsGateway,
     pcRoots: pcRootsGateway,
     profile: profileGateway,
-    notion: notionGateway,
     linear: linearGateway,
     remote: remoteGateway,
     remoteHosts: remoteHostsGateway as never,
@@ -371,7 +362,6 @@ function setup(
     pcRootsInfo,
     pcRootsGateway,
     profileGateway,
-    notionGateway,
     linearGateway,
     workProjectService,
     workProjectRegistry,
@@ -641,9 +631,6 @@ describe("main IPC boundary", () => {
     expect(workProjectService.createWorkProject).toHaveBeenCalledWith({ name: "과제", category: "정부지원과제" });
     await handlers.get("work-projects:update")!({}, "wp-1", { memo: "메모" });
     expect(workProjectService.updateWorkProjectMetadata).toHaveBeenCalledWith("wp-1", { memo: "메모" });
-    const notionLinks = [{ label: "채널", url: "https://notion.so/x" }];
-    await handlers.get("work-projects:update")!({}, "wp-1", { notionLinks });
-    expect(workProjectService.updateWorkProjectMetadata).toHaveBeenCalledWith("wp-1", { notionLinks });
     await handlers.get("work-projects:remove")!({}, "wp-1");
     expect(workProjectService.removeWorkProject).toHaveBeenCalledWith("wp-1");
     await handlers.get("work-projects:add-member")!({}, "wp-1", "project-1", "repo");
@@ -655,7 +642,8 @@ describe("main IPC boundary", () => {
 
     await expect(handlers.get("work-projects:create")!({}, { name: "" })).rejects.toThrow(/name/i);
     await expect(handlers.get("work-projects:update")!({}, "wp-1", { teamsPath: "C:\\x" })).rejects.toThrow(/unknown fields/);
-    // The single-url shape retired in favor of notionLinks must not silently pass through.
+    // The Notion links were removed in v1.67; neither their shape nor the older single url passes through.
+    await expect(handlers.get("work-projects:update")!({}, "wp-1", { notionLinks: [] })).rejects.toThrow(/unknown fields/);
     await expect(handlers.get("work-projects:update")!({}, "wp-1", { notionUrl: "https://x" })).rejects.toThrow(/unknown fields/);
     await expect(handlers.get("work-projects:add-member")!({}, "wp-1", "project-1", "teams")).rejects.toThrow(/role/i);
   });
@@ -1222,24 +1210,9 @@ describe("main IPC boundary", () => {
     expect(settingsGateway.update).not.toHaveBeenCalled();
   });
 
-  it("delegates notion token channels and never echoes the token back", async () => {
-    const { handlers, notionGateway } = setup();
-
-    await expect(handlers.get("notion:status")!({})).resolves.toEqual({
-      configured: true,
-      encryptionAvailable: true,
-    });
-
-    const saved = await handlers.get("notion:set-token")!({}, "ntn_supersecret");
-    expect(notionGateway.setToken).toHaveBeenCalledWith("ntn_supersecret");
-    expect(JSON.stringify(saved)).not.toContain("ntn_supersecret");
-
-    await expect(handlers.get("notion:clear-token")!({})).resolves.toEqual({
-      configured: false,
-      encryptionAvailable: true,
-    });
-
-    await expect(handlers.get("notion:set-token")!({}, "  ")).rejects.toThrow(/Notion token/);
+  it("has no notion channels any more", () => {
+    const { handlers } = setup();
+    expect([...handlers.keys()].filter((channel) => channel.startsWith("notion:"))).toEqual([]);
   });
 
   it("delegates linear key channels, trims the key and never echoes it back", async () => {
@@ -1253,17 +1226,6 @@ describe("main IPC boundary", () => {
 
     await expect(handlers.get("linear:clear-key")!({})).resolves.toMatchObject({ configured: false });
     await expect(handlers.get("linear:set-key")!({}, "  ")).rejects.toThrow(/Linear key/);
-  });
-
-  it("validates the link before asking notion about it", async () => {
-    const { handlers, notionGateway } = setup();
-
-    await expect(
-      handlers.get("notion:inspect-link")!({}, "https://app.notion.com/p/44c1183735e08258ac3b017e876998a1"),
-    ).resolves.toMatchObject({ state: "ok", title: "삼성서울병원 채널" });
-
-    await expect(handlers.get("notion:inspect-link")!({}, "file:///C:/secret.txt")).rejects.toThrow(/http/);
-    expect(notionGateway.inspectLink).toHaveBeenCalledTimes(1);
   });
 
   it("serves the current updater state so a late renderer does not miss the first check", async () => {

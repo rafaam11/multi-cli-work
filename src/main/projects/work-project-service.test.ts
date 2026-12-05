@@ -46,7 +46,6 @@ describe("WorkProjectService", () => {
       category: "기타",
       status: null,
       memo: "",
-      notionLinks: [],
       localFolders: [],
       members: [],
       order: null,
@@ -69,7 +68,7 @@ describe("WorkProjectService", () => {
     expect(registry.workProjects[IDS.second]?.category).toBe("연구");
   });
 
-  it("updates metadata, normalizing notion link rows and rejecting unknown fields", async () => {
+  it("updates metadata and rejects unknown fields, the removed Notion links included", async () => {
     const registryPath = await tempRegistryPath("wps-update");
     const workProjectService = service(registryPath);
     await workProjectService.createWorkProject({ name: "과제", category: "정부지원과제" });
@@ -77,26 +76,15 @@ describe("WorkProjectService", () => {
     const updated = await workProjectService.updateWorkProjectMetadata(IDS.first, {
       status: "진행중",
       memo: "메모",
-      notionLinks: [
-        { label: "  채널  ", url: "  https://notion.so/channel  " },
-        { label: "", url: "https://notion.so/unlabeled" },
-        { label: "빈 URL 초안", url: "   " },
-      ],
     });
-    expect(updated.workProjects[IDS.first]).toMatchObject({
-      status: "진행중",
-      memo: "메모",
-      notionLinks: [
-        { label: "채널", url: "https://notion.so/channel" },
-        { label: "노션", url: "https://notion.so/unlabeled" },
-      ],
-    });
-
-    const cleared = await workProjectService.updateWorkProjectMetadata(IDS.first, { notionLinks: [] });
-    expect(cleared.workProjects[IDS.first].notionLinks).toEqual([]);
+    expect(updated.workProjects[IDS.first]).toMatchObject({ status: "진행중", memo: "메모" });
+    expect(updated.workProjects[IDS.first]).not.toHaveProperty("notionLinks");
 
     await expect(
       workProjectService.updateWorkProjectMetadata(IDS.first, { teamsPath: "C:\\x" } as never),
+    ).rejects.toThrow(/unknown fields/);
+    await expect(
+      workProjectService.updateWorkProjectMetadata(IDS.first, { notionLinks: [] } as never),
     ).rejects.toThrow(/unknown fields/);
     await expect(
       workProjectService.updateWorkProjectMetadata(IDS.first, { notionUrl: "https://x" } as never),

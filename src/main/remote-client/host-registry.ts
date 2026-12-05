@@ -1,5 +1,5 @@
 import type { RemoteHostInfo } from "../../shared/remote-types";
-import type { SafeStorageLike } from "../notion/notion-token-store";
+import type { SafeStorageLike } from "../storage/encrypted-token-store";
 import { readJsonStore, updateJsonStore, type JsonStoreSpec } from "../storage/json-store";
 
 interface StoredHost {

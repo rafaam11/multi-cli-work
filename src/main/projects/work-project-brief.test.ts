@@ -42,10 +42,6 @@ const WORK_PROJECT: WorkProject = {
   category: "정부지원과제",
   status: "진행중",
   memo: "1차년도 결과보고서 준비 중",
-  notionLinks: [
-    { label: "채널", url: "https://notion.so/smart-factory" },
-    { label: "2차년도", url: "https://notion.so/smart-factory-y2" },
-  ],
   localFolders: [],
   members: [],
   order: null,
@@ -54,7 +50,7 @@ const WORK_PROJECT: WorkProject = {
 };
 
 describe("renderWorkProjectBrief", () => {
-  it("lists notion url, teams docs folder and repos with local paths", () => {
+  it("lists the docs folder and repos with local paths", () => {
     // Built with the platform's own separators: the display-name fallback goes through
     // path.basename, and a hard-coded Windows path never splits on the Linux CI runner.
     const agvControlPath = path.join("D:", "Project", "agv-control");
@@ -67,8 +63,7 @@ describe("renderWorkProjectBrief", () => {
     expect(brief).toContain("# 업무 프로젝트: 스마트팩토리 과제");
     expect(brief).toContain("- 구분: 정부지원과제");
     expect(brief).toContain("- 상태: 진행중");
-    expect(brief).toContain("- 노션(채널): https://notion.so/smart-factory");
-    expect(brief).toContain("- 노션(2차년도): https://notion.so/smart-factory-y2");
+    expect(brief).not.toContain("노션");
     expect(brief).toContain("- 스마트팩토리 문서: C:\\Users\\PC\\노바테크\\수행프로젝트\\스마트팩토리");
     expect(brief).toContain(`- agv-control: ${agvControlPath}`);
     expect(brief).toContain("- fleet-server: D:\\Project\\fleet-server");
@@ -92,11 +87,10 @@ describe("renderWorkProjectBrief", () => {
 
   it("omits empty sections instead of rendering placeholders", () => {
     const brief = renderWorkProjectBrief(
-      { ...WORK_PROJECT, status: null, notionLinks: [], memo: "" },
+      { ...WORK_PROJECT, status: null, memo: "" },
       [{ project: project("1", "D:\\Project\\agv-control"), role: "repo" }],
     );
     expect(brief).not.toContain("- 상태:");
-    expect(brief).not.toContain("- 노션(");
     expect(brief).not.toContain("팀즈 문서 폴더");
     expect(brief).not.toContain("참고 로컬 폴더");
     expect(brief).not.toContain("## 메모");
@@ -123,8 +117,7 @@ describe("renderWorkProjectBrief", () => {
       { teamsSyncRoot: path.join("C:", "Teams") },
     );
     expect(brief).toContain("## 팀즈 문서 폴더 (공식 문서: 계획서·보고서·발표자료)");
-    // 마지막 앵커 "노션"은 받침이 있으니 "을" — 예전엔 항상 "레포 경로를"로 끝나 드러나지 않던 조사 버그.
-    expect(brief).toContain("문서 작업은 팀즈 폴더, 진행 관리는 노션을 기준으로 한다.");
+    expect(brief).toContain("문서 작업은 팀즈 폴더를 기준으로 한다.");
   });
 
   it("문서 폴더가 드라이브 아래면 팀즈 루트가 남아 있어도 드라이브 어휘와 git 금지 줄을 쓴다", () => {
@@ -137,7 +130,7 @@ describe("renderWorkProjectBrief", () => {
     );
     expect(brief).toContain("## 문서 폴더 · Google Drive (공식 문서: 계획서·보고서·발표자료)");
     expect(brief).toContain("`git init`·커밋을 하지 않고");
-    expect(brief).toContain("문서 작업은 드라이브 폴더, 진행 관리는 노션을 기준으로 한다.");
+    expect(brief).toContain("문서 작업은 드라이브 폴더를 기준으로 한다.");
     expect(brief).not.toContain("팀즈");
   });
 
@@ -156,7 +149,7 @@ describe("renderWorkProjectBrief", () => {
 
   it("팀즈 루트가 없으면 어디에도 팀즈라는 말이 없다", () => {
     const brief = renderWorkProjectBrief(
-      { ...WORK_PROJECT, notionLinks: [] },
+      WORK_PROJECT,
       [{ project: project("2", path.join("C:", "work", "projects", "PRJ-0017-secondbrain")), role: "docs" }],
     );
     expect(brief).not.toContain("팀즈");
@@ -164,17 +157,17 @@ describe("renderWorkProjectBrief", () => {
     expect(brief).toContain("문서 작업은 위 문서 폴더를 기준으로 한다.");
   });
 
-  it("노션 링크가 없으면 맺음에 노션이 없다", () => {
-    const brief = renderWorkProjectBrief({ ...WORK_PROJECT, notionLinks: [] }, [
+  it("레포만 있으면 맺음이 레포 경로로 끝난다", () => {
+    const brief = renderWorkProjectBrief(WORK_PROJECT, [
       { project: project("1", path.join("C:", "dev", "bolt")), role: "repo" },
     ]);
-    // 마지막 앵커 "레포 경로"는 받침이 없으니 "를" — 위 "노션을" 케이스와 짝을 이뤄 두 조사를 모두 고정한다.
+    // 마지막 앵커 "레포 경로"는 받침이 없으니 "를".
     expect(brief).toContain("코드는 위 레포 경로를 기준으로 한다.");
     expect(brief).not.toContain("노션");
   });
 
-  it("문서·노션·레포가 모두 없으면 맺음이 첫 문장 하나다", () => {
-    const brief = renderWorkProjectBrief({ ...WORK_PROJECT, notionLinks: [] }, []);
+  it("문서·레포가 모두 없으면 맺음이 첫 문장 하나다", () => {
+    const brief = renderWorkProjectBrief(WORK_PROJECT, []);
     expect(brief).toContain("이 세션은 위 업무 프로젝트에 소속된 작업 공간에서 실행 중이다.");
     expect(brief).not.toContain("를 기준으로 한다");
   });

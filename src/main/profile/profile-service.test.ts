@@ -45,7 +45,6 @@ function workProject(id: string, name: string, patch: Partial<WorkProject> = {})
     category: "기타",
     status: null,
     memo: "",
-    notionLinks: [],
     localFolders: [],
     members: [],
     order: null,
@@ -175,7 +174,6 @@ function seedHome() {
   home.workProjects.workProjects["wp-dotori"] = workProject("wp-dotori", "R_DOTORI", {
     category: "연구개발",
     status: "진행중",
-    notionLinks: [{ label: "채널", url: "https://notion.so/a" }],
     localFolders: [{ label: "원본 데이터", path: path.join(homeRoots.data!, "R_DOTORI") }],
     members: [
       { projectId: "h-dotori", role: "repo" },

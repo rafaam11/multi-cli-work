@@ -2,8 +2,8 @@ import type { ProjectStatus } from "./project-types";
 
 /**
  * A work project ("업무 프로젝트") groups the folders that belong to one real-world engagement —
- * a government grant, an outsourcing contract, a product — together with the links that live
- * outside git: the Teams document folder and the Notion page.
+ * a government grant, an outsourcing contract, a product — together with what lives outside git:
+ * the document folder and the local reference folders.
  *
  * Lives in its own file (`~/.multi-cli-work/work-projects.json`) rather than as fields on
  * `projects.json`: the project registry's exact-keys parser makes any new field there break
@@ -16,15 +16,6 @@ export interface WorkProjectMember {
   /** References `SharedProject.id` in projects.json. Dangling references are ignored on read. */
   projectId: string;
   role: WorkProjectRole;
-}
-
-/**
- * One Notion page of the work project, labeled the way the team talks about it — "채널" for the
- * channel page, "1차년도"/"2차년도" for the yearly project pages related to it.
- */
-export interface WorkProjectNotionLink {
-  label: string;
-  url: string;
 }
 
 /**
@@ -44,7 +35,6 @@ export interface WorkProject {
   category: string;
   status: ProjectStatus | null;
   memo: string;
-  notionLinks: WorkProjectNotionLink[];
   localFolders: WorkProjectLocalFolder[];
   /** Single source of truth for membership. A folder belongs to at most one work project. */
   members: WorkProjectMember[];

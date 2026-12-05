@@ -436,12 +436,6 @@ function createApi(options?: {
         return () => workspaceListeners.delete(listener);
       }),
     },
-    notion: {
-      status: vi.fn().mockResolvedValue({ configured: false, encryptionAvailable: true }),
-      setToken: vi.fn().mockResolvedValue({ configured: true, encryptionAvailable: true }),
-      clearToken: vi.fn().mockResolvedValue({ configured: false, encryptionAvailable: true }),
-      inspectLink: vi.fn().mockResolvedValue({ state: "no-token", title: null, message: null }),
-    },
     linear: {
       status: vi.fn().mockResolvedValue({ configured: false, encryptionAvailable: true, lastError: null }),
       setKey: vi.fn().mockResolvedValue({ configured: true, encryptionAvailable: true, lastError: null }),
@@ -1990,7 +1984,6 @@ describe("work project categories", () => {
     category,
     status: "진행중",
     memo: "",
-    notionLinks: [],
     localFolders: [],
     members: [],
     order: 0,
@@ -2793,7 +2786,6 @@ describe("quick open palette", () => {
       category: "기타",
       status: "진행중",
       memo: "",
-      notionLinks: [],
       localFolders: [],
       members: [],
       order: 0,
@@ -4630,7 +4622,6 @@ describe("folder colour", () => {
     category: "정부지원과제",
     status: "진행중",
     memo: "",
-    notionLinks: [],
     localFolders: [],
     members: [{ projectId: memberId, role: "repo" }],
     order,

@@ -936,16 +936,6 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("remote-hosts:set-notify", (_event, hostId: unknown, notify: unknown) =>
     dependencies.remoteHosts.setNotify(nonEmptyString(hostId, "Host id"), booleanValue(notify, "Host notify")),
   );
-  ipc.handle("notion:status", () => dependencies.notion.status());
-  // async라 잘못된 입력의 throw가 다른 핸들러들처럼 rejected invoke로 렌더러에 도달한다.
-  ipc.handle("notion:set-token", async (_event, token: unknown) =>
-    // 붙여넣은 토큰의 앞뒤 공백은 흔한 실수라 다듬은 뒤 다시 비었는지 본다.
-    dependencies.notion.setToken(nonEmptyString(nonEmptyString(token, "Notion token").trim(), "Notion token")),
-  );
-  ipc.handle("notion:clear-token", () => dependencies.notion.clearToken());
-  ipc.handle("notion:inspect-link", async (_event, url: unknown) =>
-    dependencies.notion.inspectLink(externalUrl(url)),
-  );
   ipc.handle("linear:status", () => dependencies.linear.status());
   ipc.handle("linear:set-key", async (_event, key: unknown) =>
     // 노션 토큰과 같이, 붙여넣은 키의 앞뒤 공백을 다듬은 뒤 다시 비었는지 본다.

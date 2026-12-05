@@ -96,7 +96,6 @@ export async function buildProfile(deps: ProfileDependencies): Promise<MultiCliW
       category: workProject.category,
       status: workProject.status,
       memo: workProject.memo,
-      notionLinks: workProject.notionLinks,
       localFolders: workProject.localFolders.map((folder) => ({ label: folder.label, path: exportPath(folder.path, roots) })),
       members: workProject.members
         .map((member) => {
@@ -153,10 +152,6 @@ export function parseProfile(raw: unknown): MultiCliWorkProfileV1 {
       category: readString(item.category),
       status: readStatus(item.status),
       memo: readString(item.memo),
-      notionLinks: (Array.isArray(item.notionLinks) ? item.notionLinks : [])
-        .filter(isRecord)
-        .filter((link) => typeof link.url === "string" && link.url.length > 0)
-        .map((link) => ({ label: readString(link.label, "노션"), url: link.url as string })),
       localFolders: (Array.isArray(item.localFolders) ? item.localFolders : [])
         .filter(isRecord)
         .filter((folder) => typeof folder.path === "string" && folder.path.length > 0)
@@ -337,7 +332,6 @@ export async function applyProfileImport(
       ...(entry.category ? { category: entry.category } : {}),
       status: entry.status,
       memo: entry.memo,
-      notionLinks: entry.notionLinks,
       localFolders: localFolders.length > 0 || entry.localFolders.length === 0 ? localFolders : target.localFolders,
     });
     const memberIds = new Set(target.members.map((member) => member.projectId));

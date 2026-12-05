@@ -5,7 +5,6 @@ import type {
   WorkProject,
   WorkProjectLocalFolder,
   WorkProjectMember,
-  WorkProjectNotionLink,
   WorkProjectRegistryV1,
   WorkProjectRole,
 } from "../../shared/work-project-types";
@@ -20,8 +19,8 @@ export const WORK_PROJECT_REGISTRY_PATH = path.join(os.homedir(), ".multi-cli-wo
 
 const STATUSES: readonly ProjectStatus[] = ["진행중", "보류", "완료", "보관"];
 const ROLES: readonly WorkProjectRole[] = ["repo", "docs"];
-// "notionUrl" is legacy: files written before notionLinks existed carry it, and the parser
-// promotes it to a single link. The writer only ever records "notionLinks".
+// "notionUrl" and "notionLinks" are legacy: files written before v1.67 removed the Notion links
+// carry them. The parser accepts and drops them; the writer never records them.
 const WORK_PROJECT_KEYS = [
   "id",
   "name",
@@ -37,7 +36,6 @@ const WORK_PROJECT_KEYS = [
   "updatedAt",
 ] as const;
 const MEMBER_KEYS = ["projectId", "role"] as const;
-const NOTION_LINK_KEYS = ["label", "url"] as const;
 const LOCAL_FOLDER_KEYS = ["label", "path"] as const;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -84,24 +82,6 @@ function isoString(value: unknown, label: string): string {
   return new Date(parsed).toISOString();
 }
 
-function parseNotionLinks(value: unknown, legacyUrl: unknown, key: string): WorkProjectNotionLink[] {
-  if (value === undefined) {
-    // Pre-notionLinks file: promote the single notionUrl, or start empty.
-    if (legacyUrl === undefined || legacyUrl === null) return [];
-    return [{ label: "노션", url: requiredString(legacyUrl, `work project ${key}.notionUrl`) }];
-  }
-  if (!Array.isArray(value)) throw new WorkProjectRegistryError(`work project ${key}.notionLinks must be an array`);
-  return value.map((link, index) => {
-    if (!isRecord(link)) {
-      throw new WorkProjectRegistryError(`work project ${key}.notionLinks[${index}] must be an object`);
-    }
-    assertExactKeys(link, NOTION_LINK_KEYS, `work project ${key}.notionLinks[${index}]`);
-    return {
-      label: requiredString(link.label, `work project ${key}.notionLinks[${index}].label`),
-      url: requiredString(link.url, `work project ${key}.notionLinks[${index}].url`),
-    };
-  });
-}
 
 /** Absent in files written before local folders existed, which simply had none. */
 function parseLocalFolders(value: unknown, key: string): WorkProjectLocalFolder[] {
@@ -158,7 +138,6 @@ function parseWorkProject(value: unknown, key: string): WorkProject {
     category: requiredString(value.category, `work project ${key}.category`),
     status: value.status as ProjectStatus | null,
     memo: plainString(value.memo, `work project ${key}.memo`),
-    notionLinks: parseNotionLinks(value.notionLinks, value.notionUrl, key),
     localFolders: parseLocalFolders(value.localFolders, key),
     members: parseMembers(value.members, key),
     order: value.order as number | null,

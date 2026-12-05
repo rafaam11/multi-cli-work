@@ -132,7 +132,7 @@ describe("Claude app-owned integration", () => {
     roots.push(root);
     const integration = await ensureClaudeIntegration(root, process.platform);
     const briefPath = path.join(root, "brief.md");
-    await fs.writeFile(briefPath, "# 업무 프로젝트: 테스트\n- 노션: https://notion.so/x\n", "utf8");
+    await fs.writeFile(briefPath, "# 업무 프로젝트: 테스트\n- 구분: 연구개발\n", "utf8");
     const statusDir = path.join(root, "status");
 
     const command = process.platform === "win32" ? "powershell.exe" : "python3";

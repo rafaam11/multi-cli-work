@@ -7,7 +7,6 @@ import type {
   WorkProject,
   WorkProjectLocalFolder,
   WorkProjectMember,
-  WorkProjectNotionLink,
   WorkProjectRegistryV1,
   WorkProjectRole,
 } from "../../shared/work-project-types";
@@ -22,7 +21,7 @@ import { readProjectTags, updateProjectTags, type ProjectTagsOptions } from "./p
 import { updateWorkProjectRegistry } from "./work-project-registry";
 import { setWorkspaceShellLinks, type WorkspaceRegistryOptions } from "./workspace-registry";
 
-const METADATA_KEYS = ["name", "category", "status", "memo", "notionLinks", "localFolders", "order"] as const;
+const METADATA_KEYS = ["name", "category", "status", "memo", "localFolders", "order"] as const;
 
 type RegistryUpdater = typeof updateWorkProjectRegistry;
 
@@ -31,7 +30,6 @@ export interface WorkProjectMetadataUpdate {
   category?: string;
   status?: ProjectStatus | null;
   memo?: string;
-  notionLinks?: WorkProjectNotionLink[];
   localFolders?: WorkProjectLocalFolder[];
   order?: number | null;
 }
@@ -83,21 +81,9 @@ function validateMetadataUpdate(update: unknown): asserts update is WorkProjectM
 }
 
 /**
- * The UI hands over its rows as-is, drafts included: trim each row, drop the ones without a URL,
- * and give unlabeled rows the plain "노션" label the registry requires.
- */
-function normalizeNotionLinks(links: WorkProjectNotionLink[] | undefined): WorkProjectNotionLink[] | undefined {
-  if (links === undefined) return undefined;
-  if (!Array.isArray(links)) throw new WorkProjectServiceError("Work project notionLinks must be an array");
-  return links
-    .map((link) => ({ label: String(link?.label ?? "").trim(), url: String(link?.url ?? "").trim() }))
-    .filter((link) => link.url.length > 0)
-    .map((link) => ({ label: link.label.length === 0 ? "노션" : link.label, url: link.url }));
-}
-
-/**
- * Same draft-row handling as the Notion links, with the folder's own name as the default label —
- * more useful than a fixed word, and the only thing the user would type there anyway. The path is
+ * The UI hands over its rows as-is, drafts included: trim each row, drop the ones without a path,
+ * and give unlabeled rows the folder's own name — more useful than a fixed word, and the only
+ * thing the user would type there anyway. The path is
  * stored as given: it is a path on this machine, and whether it exists is the file explorer's
  * answer to give, not the registry's.
  */
@@ -149,7 +135,6 @@ export class WorkProjectService {
       category: category.trim(),
       status: null,
       memo: "",
-      notionLinks: [],
       localFolders: [],
       members: [],
       order: null,
@@ -173,7 +158,6 @@ export class WorkProjectService {
       const workProject = this.require(registry, workProjectId);
       const next = { ...workProject, updatedAt: now };
       const value = (key: (typeof METADATA_KEYS)[number]): unknown => {
-        if (key === "notionLinks") return normalizeNotionLinks(update.notionLinks);
         if (key === "localFolders") return normalizeLocalFolders(update.localFolders);
         return update[key];
       };
@@ -395,7 +379,6 @@ export class WorkProjectService {
             category: this.defaultCategory(),
             status: null,
             memo: "",
-            notionLinks: [],
             localFolders: [],
             members: [],
             order: null,

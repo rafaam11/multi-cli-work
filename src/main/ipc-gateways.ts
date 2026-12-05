@@ -39,7 +39,6 @@ import type {
   PullRequestReviewAnnotation, PullRequestReviewAnnotationInput, PullRequestReviewAnnotationSendResult,
   PullRequestReviewAnnotationSnapshot, PullRequestReviewFinishRequest, PullRequestReviewFinishResult, PullRequestReviewStartResult,
 } from "../shared/github-types";
-import type { NotionLinkCheck, NotionTokenStatus } from "../shared/notion-types";
 import type { LinearKeyStatus } from "../shared/linear-types";
 import type {
   RemoteAccessStatus,
@@ -312,13 +311,6 @@ export interface LinearGateway {
   clearKey(): Promise<LinearKeyStatus>;
 }
 
-export interface NotionGateway {
-  status(): Promise<NotionTokenStatus>;
-  setToken(token: string): Promise<NotionTokenStatus>;
-  clearToken(): Promise<NotionTokenStatus>;
-  inspectLink(url: string): Promise<NotionLinkCheck>;
-}
-
 /**
  * The renderer draws the title bar, so everything the native caption used to do has to come back
  * through here. `close` keeps the app's own close semantics (hide to tray); `quit` is the menu's
@@ -354,7 +346,6 @@ export interface MainIpcDependencies {
   htmlPreview: HtmlPreviewGateway;
   shell: ShellGateway;
   clipboard: ClipboardGateway;
-  notion: NotionGateway;
   linear: LinearGateway;
   remote: RemoteGateway;
   remoteHosts: RemoteHostsGateway;

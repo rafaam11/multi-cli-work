@@ -18,7 +18,6 @@ function workProject(members: WorkProject["members"]): WorkProject {
     category: "",
     status: null,
     memo: "",
-    notionLinks: [],
     localFolders: [],
     members,
     order: null,

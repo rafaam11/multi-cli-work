@@ -15,7 +15,6 @@ function wp(id: string, category: string, createdAt: string, order: number | nul
     category,
     status: null,
     memo: "",
-    notionLinks: [],
     localFolders: [],
     members: [],
     order,

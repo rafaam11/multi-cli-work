@@ -30,8 +30,8 @@ function objectParticleFor(text: string): "을" | "를" {
 
 /**
  * The markdown handed to a CLI session as project context. Everything the agent needs to move
- * between the tools: where the documents live, which Notion page tracks the project, which repos
- * (with local paths) belong to it, and which folders on this machine it merely refers to.
+ * between the tools: where the documents live, which repos (with local paths) belong to it, and
+ * which folders on this machine it merely refers to.
  * Absolute paths are intentional — the brief is personal to this machine (see the v1 sharing
  * decision in the design doc).
  *
@@ -58,7 +58,6 @@ export function renderWorkProjectBrief(
     `- 구분: ${workProject.category}`,
     ...(workProject.status ? [`- 상태: ${workProject.status}`] : []),
     ...(tags.length > 0 ? [`- 태그: ${tags.join(", ")}`] : []),
-    ...workProject.notionLinks.map((link) => `- 노션(${link.label}): ${link.url}`),
   ];
   if (docs.length > 0) {
     lines.push(
@@ -93,7 +92,6 @@ export function renderWorkProjectBrief(
     ...(docs.length > 0
       ? [drive ? "문서 작업은 드라이브 폴더" : teams ? "문서 작업은 팀즈 폴더" : "문서 작업은 위 문서 폴더"]
       : []),
-    ...(workProject.notionLinks.length > 0 ? ["진행 관리는 노션"] : []),
     ...(repos.length > 0 ? ["코드는 위 레포 경로"] : []),
   ];
   lines.push(

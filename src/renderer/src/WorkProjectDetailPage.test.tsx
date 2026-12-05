@@ -1,6 +1,5 @@
 import type { MultiCliWorkApi } from "@shared/api-types";
 import type { DriveProjectStatus } from "@shared/drive-types";
-import { notionLinkCheck, type NotionLinkCheck } from "@shared/notion-types";
 import type { ProjectTagsV1 } from "@shared/project-tags-types";
 import { DEFAULT_PROJECT_CATEGORIES, type ProjectCategorySetting } from "@shared/settings-types";
 import type { WorkProject, WorkProjectRegistryV1 } from "@shared/work-project-types";
@@ -16,7 +15,6 @@ const WORK_PROJECT: WorkProject = {
   category: "정부지원과제",
   status: "진행중",
   memo: "",
-  notionLinks: [],
   localFolders: [],
   members: [],
   order: 0,
@@ -33,14 +31,8 @@ const NO_DRIVE: DriveProjectStatus = {
   legacyDocs: [],
 };
 
-const NOTION_PROJECT: WorkProject = {
-  ...WORK_PROJECT,
-  notionLinks: [{ label: "노션", url: "https://notion.so/a" }],
-};
-
 function installApi(
   picked: string | null = null,
-  notionOptions: { configured?: boolean; check?: NotionLinkCheck } = {},
   driveOptions: { status?: DriveProjectStatus; api?: Record<string, unknown> } = {},
 ) {
   const registry: WorkProjectRegistryV1 = {
@@ -51,10 +43,6 @@ function installApi(
   };
   const update = vi.fn().mockResolvedValue(registry);
   const chooseLocalFolder = vi.fn().mockResolvedValue(picked);
-  const status = vi
-    .fn()
-    .mockResolvedValue({ configured: notionOptions.configured ?? false, encryptionAvailable: true });
-  const inspectLink = vi.fn().mockResolvedValue(notionOptions.check ?? notionLinkCheck("ok", "삼성서울병원 채널"));
   const tagRegistry: ProjectTagsV1 = {
     schemaVersion: 1,
     updatedAt: WORK_PROJECT.updatedAt,
@@ -73,10 +61,9 @@ function installApi(
   window.multiCliWork = {
     workProjects: { update, chooseLocalFolder, lastRepoSync: vi.fn().mockResolvedValue(null), syncRepos: vi.fn() },
     drive: driveApi,
-    notion: { status, setToken: vi.fn(), clearToken: vi.fn(), inspectLink },
     projectTags: { list: vi.fn().mockResolvedValue(tagRegistry), set: setTags },
   } as unknown as MultiCliWorkApi;
-  return { update, chooseLocalFolder, status, inspectLink, setTags, tagRegistry, driveApi };
+  return { update, chooseLocalFolder, setTags, tagRegistry, driveApi };
 }
 
 function renderPage(
@@ -109,7 +96,6 @@ function renderPage(
       onProjectRelinked={vi.fn()}
       onOpenPcSettings={vi.fn()}
       onRemoveWorkProject={vi.fn()}
-      onOpenNotion={vi.fn()}
       onRevealProject={vi.fn()}
       onRevealLocalFolder={onRevealLocalFolder}
       onTagsChanged={onTagsChanged}
@@ -235,150 +221,40 @@ describe("WorkProjectDetailPage 참고 로컬 폴더", () => {
       expect(update).toHaveBeenCalledWith("wp-1", { localFolders: [{ label: "설계도면", path: "D:\\Work\\도면" }] }),
     );
   });
-});
-
-describe("WorkProjectDetailPage 노션 링크", () => {
-  const renamed = [{ label: "삼성서울병원_채널", url: "https://notion.so/a" }];
-
-  it("saves a renamed label when the row loses focus", async () => {
-    const { update } = installApi();
-    renderPage(NOTION_PROJECT);
-
-    const labelInput = screen.getByRole("textbox", { name: "노션 링크 1 라벨" });
-    fireEvent.change(labelInput, { target: { value: "삼성서울병원_채널" } });
-    fireEvent.blur(labelInput);
-
-    await waitFor(() => expect(update).toHaveBeenCalledWith("wp-1", { notionLinks: renamed }));
-  });
-
-  // 한글 IME는 조합 중 포커스가 빠지면 확정 입력을 blur 뒤에 흘려보낸다. blur 시점의 값으로
-  // 변경 여부를 판단하면 마지막 입력이 통째로 사라진다 — 라벨이 "노션"으로 되돌아가던 버그.
-  it("saves a label the IME commits after the row already lost focus", async () => {
-    const { update } = installApi();
-    renderPage(NOTION_PROJECT);
-
-    const labelInput = screen.getByRole("textbox", { name: "노션 링크 1 라벨" });
-    fireEvent.compositionStart(labelInput);
-    fireEvent.blur(labelInput);
-    fireEvent.change(labelInput, { target: { value: "삼성서울병원_채널" } });
-    fireEvent.compositionEnd(labelInput, { data: "삼성서울병원_채널" });
-
-    await waitFor(() => expect(update).toHaveBeenCalledWith("wp-1", { notionLinks: renamed }));
-  });
 
   // 사이드바에서 다른 항목을 누르면 이 페이지는 blur 없이 통째로 교체될 수 있다.
   it("saves a pending label edit when the page is replaced without a blur", async () => {
     const { update } = installApi();
-    renderPage(NOTION_PROJECT);
+    renderPage({ ...WORK_PROJECT, localFolders: [{ label: "도면", path: "D:\\Work\\도면" }] });
 
-    fireEvent.change(screen.getByRole("textbox", { name: "노션 링크 1 라벨" }), {
-      target: { value: "smc-channel" },
-    });
+    fireEvent.change(screen.getByRole("textbox", { name: "참고 폴더 1 라벨" }), { target: { value: "산출물" } });
     cleanup();
 
     await waitFor(() =>
-      expect(update).toHaveBeenCalledWith("wp-1", {
-        notionLinks: [{ label: "smc-channel", url: "https://notion.so/a" }],
-      }),
+      expect(update).toHaveBeenCalledWith("wp-1", { localFolders: [{ label: "산출물", path: "D:\\Work\\도면" }] }),
     );
   });
 
-  it("leaves a draft row without a URL unsaved", async () => {
+  it("leaves a draft row without a path unsaved", async () => {
     const { update } = installApi();
-    renderPage(NOTION_PROJECT);
+    renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "링크 추가" }));
-    const labelInput = screen.getByRole("textbox", { name: "노션 링크 2 라벨" });
-    fireEvent.change(labelInput, { target: { value: "2차년도" } });
+    fireEvent.click(screen.getByRole("button", { name: "폴더 추가" }));
+    const labelInput = screen.getByRole("textbox", { name: "참고 폴더 1 라벨" });
+    fireEvent.change(labelInput, { target: { value: "자료" } });
     fireEvent.blur(labelInput);
 
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(update).not.toHaveBeenCalled();
   });
-
-  it("drops a row and stores the shortened list", async () => {
-    const { update } = installApi();
-    renderPage({
-      ...WORK_PROJECT,
-      notionLinks: [
-        { label: "채널", url: "https://notion.so/a" },
-        { label: "프로젝트", url: "https://notion.so/b" },
-      ],
-    });
-
-    fireEvent.click(screen.getByRole("button", { name: "노션 링크 1 삭제" }));
-
-    await waitFor(() =>
-      expect(update).toHaveBeenCalledWith("wp-1", { notionLinks: [{ label: "프로젝트", url: "https://notion.so/b" }] }),
-    );
-  });
 });
 
-// 조회 결과는 모듈 스코프 캐시에 남으므로 테스트마다 URL을 달리 쓴다.
-describe("WorkProjectDetailPage 노션 링크 검증", () => {
-  it("진입하면 통합이 읽을 수 있는 링크에 체크 표시가 붙는다", async () => {
-    const { inspectLink } = installApi(null, { configured: true });
-    renderPage({ ...WORK_PROJECT, notionLinks: [{ label: "채널", url: "https://notion.so/check-ok" }] });
-
-    expect(await screen.findByLabelText("노션 링크 1 접근 가능", {}, { timeout: 3000 })).toBeInTheDocument();
-    expect(inspectLink).toHaveBeenCalledWith("https://notion.so/check-ok");
-  });
-
-  it("기본 라벨은 조회한 제목으로 채우고 그대로 저장한다", async () => {
-    const { update } = installApi(null, { configured: true });
-    renderPage({ ...WORK_PROJECT, notionLinks: [{ label: "노션", url: "https://notion.so/check-fill" }] });
-
-    await waitFor(
-      () =>
-        expect(update).toHaveBeenCalledWith("wp-1", {
-          notionLinks: [{ label: "삼성서울병원 채널", url: "https://notion.so/check-fill" }],
-        }),
-      { timeout: 3000 },
-    );
-  });
-
-  it("사람이 지은 라벨은 자동 조회가 건드리지 않는다", async () => {
-    const { update, inspectLink } = installApi(null, { configured: true });
-    renderPage({ ...WORK_PROJECT, notionLinks: [{ label: "채널", url: "https://notion.so/check-keep" }] });
-
-    await waitFor(() => expect(inspectLink).toHaveBeenCalled(), { timeout: 3000 });
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    expect(update).not.toHaveBeenCalled();
-    expect(screen.getByRole("textbox", { name: "노션 링크 1 라벨" })).toHaveValue("채널");
-  });
-
-  it("조회 버튼은 사람이 지은 라벨도 덮어쓴다", async () => {
-    const { update } = installApi(null, { configured: true });
-    renderPage({ ...WORK_PROJECT, notionLinks: [{ label: "채널", url: "https://notion.so/check-force" }] });
-
-    const button = screen.getByRole("button", { name: "노션 링크 1 제목 조회" });
-    await waitFor(() => expect(button).toBeEnabled());
-    fireEvent.click(button);
-
-    await waitFor(() =>
-      expect(update).toHaveBeenCalledWith("wp-1", {
-        notionLinks: [{ label: "삼성서울병원 채널", url: "https://notion.so/check-force" }],
-      }),
-    );
-  });
-
-  it("통합에 연결되지 않은 링크는 경고와 사유를 보여주고 라벨은 그대로 둔다", async () => {
-    installApi(null, { configured: true, check: notionLinkCheck("not-shared") });
-    renderPage({ ...WORK_PROJECT, notionLinks: [{ label: "노션", url: "https://notion.so/check-closed" }] });
-
-    expect(await screen.findByLabelText(/접근 불가/, {}, { timeout: 3000 })).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("통합에 연결되어 있지 않습니다");
-    expect(screen.getByRole("textbox", { name: "노션 링크 1 라벨" })).toHaveValue("노션");
-  });
-
-  it("토큰이 없으면 조회 버튼이 죽어 있고 자동 조회도 하지 않는다", async () => {
-    const { inspectLink, status } = installApi(null, { configured: false });
-    renderPage({ ...WORK_PROJECT, notionLinks: [{ label: "노션", url: "https://notion.so/check-no-token" }] });
-
-    await waitFor(() => expect(status).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    expect(inspectLink).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "노션 링크 1 제목 조회" })).toBeDisabled();
+describe("WorkProjectDetailPage 노션", () => {
+  it("has no Notion section any more", () => {
+    installApi();
+    renderPage();
+    expect(screen.queryByRole("region", { name: "노션" })).toBeNull();
+    expect(screen.queryByText("노션 페이지")).toBeNull();
   });
 });
 

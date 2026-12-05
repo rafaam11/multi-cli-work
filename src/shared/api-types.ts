@@ -21,7 +21,6 @@ import type { SessionIndicatorsUpdate, TerminalEvent, TerminalKind, TerminalStat
 import type { UsageSnapshot } from "./usage-types";
 import type {
   WorkProjectLocalFolder,
-  WorkProjectNotionLink,
   WorkProjectRegistryV1,
   WorkProjectRole,
 } from "./work-project-types";
@@ -40,7 +39,6 @@ import type { DriveKind } from "./drive-kind";
 import type { PcRootsInfo } from "./pc-roots-types";
 import type { ProfileExportResult, ProfileImportPreview, ProfileImportResult } from "./profile-types";
 import type { DriveCreateOptions, DriveOverview, DriveProjectStatus } from "./drive-types";
-import type { NotionLinkCheck, NotionTokenStatus } from "./notion-types";
 import type { LinearKeyStatus } from "./linear-types";
 import type {
   RemoteAccessStatus,
@@ -67,7 +65,6 @@ export interface WorkProjectMetadataPatch {
   category?: string;
   status?: ProjectStatus | null;
   memo?: string;
-  notionLinks?: WorkProjectNotionLink[];
   localFolders?: WorkProjectLocalFolder[];
   order?: number | null;
 }
@@ -696,14 +693,6 @@ export interface MultiCliWorkApi {
     indicators(): Promise<SessionIndicatorsUpdate[]>;
     /** 한 세션의 진행률·칩이 바뀌었다. */
     onIndicators(listener: (update: SessionIndicatorsUpdate) => void): () => void;
-  };
-  notion: {
-    status(): Promise<NotionTokenStatus>;
-    /** 저장 전에 노션이 토큰을 받아주는지 확인한다 — 거절되면 저장하지 않고 거부한다. */
-    setToken(token: string): Promise<NotionTokenStatus>;
-    clearToken(): Promise<NotionTokenStatus>;
-    /** 제목 조회 겸 "이 링크가 통합(=MCP)에서 보이는가" 검증. */
-    inspectLink(url: string): Promise<NotionLinkCheck>;
   };
   linear: {
     status(): Promise<LinearKeyStatus>;

@@ -28,9 +28,9 @@ export interface EncryptedTokenStore {
 }
 
 export interface EncryptedTokenLabels {
-  /** 오류 메시지·로그용 영문 이름 (예: "notion credentials"). */
+  /** 오류 메시지·로그용 영문 이름 (예: "linear credentials"). */
   label: string;
-  /** 사용자에게 보이는 이름 (예: "노션 자격 증명"). */
+  /** 사용자에게 보이는 이름 (예: "Linear 자격 증명"). */
   displayName: string;
 }
 

@@ -15,7 +15,6 @@ const WORK_PROJECT: WorkProject = {
   category: "연구개발",
   status: null,
   memo: "",
-  notionLinks: [],
   localFolders: [],
   members: [],
   order: 0,

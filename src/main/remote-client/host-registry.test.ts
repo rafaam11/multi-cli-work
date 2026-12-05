@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SafeStorageLike } from "../notion/notion-token-store";
+import type { SafeStorageLike } from "../storage/encrypted-token-store";
 import { RemoteHostRegistry } from "./host-registry";
 
 /** 실제 safeStorage 대신 쓰는 되돌릴 수 있는 변환 — 평문이 파일에 남지 않는지 보기 위한 것이다. */

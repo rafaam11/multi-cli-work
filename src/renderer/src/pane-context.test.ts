@@ -39,7 +39,6 @@ function workProject(id: string, name: string, category: string): WorkProject {
     category,
     status: null,
     memo: "",
-    notionLinks: [],
     localFolders: [],
     members: [],
     order: null,

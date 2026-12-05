@@ -8,7 +8,7 @@ const project = (id: string): SharedProject => ({
   status: null, memo: "", tracks: [], hidden: false, order: 0, createdAt: "2026-07-11T00:00:00.000Z", updatedAt: "2026-07-11T00:00:00.000Z",
 });
 const workProject = (id: string, name: string): WorkProject => ({
-  id, name, category: "기타", status: null, memo: "", members: [], notionLinks: [], localFolders: [], order: null,
+  id, name, category: "기타", status: null, memo: "", members: [], localFolders: [], order: null,
   createdAt: "2026-07-11T00:00:00.000Z", updatedAt: "2026-07-11T00:00:00.000Z",
 });
 

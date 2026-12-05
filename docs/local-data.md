@@ -31,7 +31,6 @@
 | 경로 | 내용 |
 |---|---|
 | `state.json` | 창 크기, 선택된 폴더, 레이아웃, 패인 배치, 작업공간·숨김 소속 |
-| `notion-credentials.json` | 노션 통합 토큰. OS 자격 증명 저장소(safeStorage)로 암호화한 암호문만 담는다 |
 | `linear-credentials.json` | Linear 개인 API 키. safeStorage로 암호화한 암호문만 담는다. 세션 환경변수로는 넘기지 않는다 |
 | `session-linear/` | Claude 상태 훅의 기록 리마인드 상태. `<sessionId>.prehead`(커밋 명령 직전의 `HEAD`)와 `<sessionId>.pending`(다음 Stop에서 한 번 리마인드)만 담는다 |
 | `remote-devices.json` | 이 PC에 접속을 허용한 기기(폰·다른 PC)와 이 PC의 호스트 ID. 기기 토큰은 해시만 담는다 |
@@ -56,7 +55,7 @@
 
 설정 › PC · 프로필의 **내보내기**는 `<Google Drive>\_config\multi-cli-work\profile.json`(다른 위치도 고를 수 있다)에
 설정·구분·업무 프로젝트·폴더 목록·태그를 쓴다. 경로는 `dev/…`·`data/…`·`drive/…`·`home/…` 논리 경로로 적고,
-어느 루트에도 속하지 않는 경로만 절대경로로 남긴다. 원격 설정·`pcRoots`·노션 토큰은 넣지 않는다.
+어느 루트에도 속하지 않는 경로만 절대경로로 남긴다. 원격 설정·`pcRoots`는 넣지 않는다.
 **불러오기**는 미리보기 뒤 병합만 한다 — 지우는 것은 없고, 이 PC에 없는 폴더는 건너뛴다.
 
 업무 프로젝트와 드라이브 폴더의 연결은 저장하지 않는다. 이름이 같은 최상위 폴더(`R_DOTORI` ↔
