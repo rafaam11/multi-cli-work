@@ -550,7 +550,7 @@ describe("CrossPcService", () => {
       provider: "claude",
       label: "med",
       status: "idle",
-      cwd: "C:\NeuroPilot\app",
+      cwd: "C:\\NeuroPilot\\app",
       projectId: "p-med",
       lastPrompt: null,
       lastReply: null,
