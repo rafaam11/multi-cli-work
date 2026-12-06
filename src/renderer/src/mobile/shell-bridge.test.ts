@@ -35,4 +35,9 @@ describe("readShellBridge", () => {
   it("ignores an object that is not the shell", () => {
     expect(readShellBridge({ McwShell: { hello: 1 } })).toBeNull();
   });
+
+  it("reads platform when the shell has it", () => {
+    expect(readShellBridge({ McwShell: raw({ platform: () => "desktop" }) })!.platform).toBe("desktop");
+    expect(readShellBridge({ McwShell: raw() })!.platform).toBeUndefined();
+  });
 });

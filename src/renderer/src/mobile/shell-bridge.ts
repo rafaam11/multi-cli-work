@@ -8,6 +8,8 @@ export interface ShellBridge {
   backToHosts(): void;
   isForeground?(): boolean;
   viewingSession?(sessionId: string, generation: number): void;
+  /** 데스크톱 셸이 "desktop"을 알린다. 없는 셸(Android·옛 preload)도 받는다. */
+  platform?: string;
 }
 
 interface RawShell {
@@ -17,6 +19,7 @@ interface RawShell {
   backToHosts(): void;
   isForeground?(): boolean;
   viewingSession?(sessionId: string, generation: number): void;
+  platform?(): string;
 }
 
 function isRawShell(value: unknown): value is RawShell {
@@ -49,6 +52,7 @@ export function readShellBridge(target: { McwShell?: unknown }): ShellBridge | n
     unpaired: () => shell.unpaired(),
     backToHosts: () => shell.backToHosts(),
     ...(typeof shell.isForeground === "function" ? { isForeground: () => shell.isForeground!() } : {}),
+    ...(typeof shell.platform === "function" ? { platform: shell.platform() } : {}),
     ...(typeof shell.viewingSession === "function" ? { viewingSession: (id: string, generation: number) => shell.viewingSession!(id, generation) } : {}),
   };
 }

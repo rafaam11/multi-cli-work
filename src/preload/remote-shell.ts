@@ -6,6 +6,8 @@ import { contextBridge, ipcRenderer } from "electron";
 // 이 파일은 electron 말고 아무것도 import하지 않는다: sandbox preload는 분리된 청크를 불러올 수 없다.
 contextBridge.exposeInMainWorld("McwShell", {
   bridgeVersion: () => 1,
+  // 웹 UI는 이 메서드가 있는지로 데스크톱 셸을 알아본다(Android 셸에는 없다).
+  platform: () => "desktop",
   pairingJson: () => {
     const value: unknown = ipcRenderer.sendSync("remote-shell:pairing");
     return typeof value === "string" ? value : "";

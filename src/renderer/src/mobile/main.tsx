@@ -1,15 +1,26 @@
-import { StrictMode } from "react";
+import { lazy, StrictMode, Suspense } from "react";
 import { createRoot } from "react-dom/client";
+import { chooseApp } from "./choose-app";
 import { startColorScheme } from "./color-scheme";
-import { MobileApp } from "./MobileApp";
+import { readShellBridge } from "./shell-bridge";
 import "../theme-colors.css";
-import "./mobile.css";
-import "./phone.css";
+import "./core/base.css";
 
 startColorScheme();
 
+// 로드할 때 한 번 고른다. 고르지 않은 앱의 코드·CSS는 내려받지 않는다.
+const kind = chooseApp({
+  search: window.location.search,
+  shell: readShellBridge(window as { McwShell?: unknown }),
+  pointerFine: window.matchMedia("(pointer: fine)").matches,
+});
+// Task 13에서 phone을 ./phone/PhoneApp으로 바꾼다.
+const App = kind === "desk" ? lazy(() => import("./desk/DeskApp")) : lazy(() => import("./MobileApp").then((m) => ({ default: m.MobileApp })));
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <MobileApp />
+    <Suspense fallback={null}>
+      <App />
+    </Suspense>
   </StrictMode>,
 );

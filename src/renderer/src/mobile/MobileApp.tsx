@@ -30,6 +30,8 @@ import { SessionGroups } from "./SessionGroups";
 import { useOverlayEntry, useSessionDrawer } from "./use-session-drawer";
 import { useSessionViewing } from "./use-session-viewing";
 import { sessionHash, sessionIdFromHash, useRailLayout, useWideLayout } from "./wide-layout";
+import "./mobile.css";
+import "./phone.css";
 
 /** 이 앱이 세션 화면으로 쌓은 history 항목 표시. 이 항목에서 ←는 history.back()이다. */
 const SESSION_ENTRY = { mcw: "session" } as const;
