@@ -215,4 +215,27 @@ describe("createSizePolicy", () => {
     expect(release).not.toHaveBeenCalled();
     expect(policy.mode()).toBe("pinned");
   });
+
+  it("releases once on attach when created pinned and this device still holds the size", () => {
+    const { policy, resize, release } = setup(true);
+    policy.attached("phone");
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(resize).not.toHaveBeenCalled();
+    expect(policy.mode()).toBe("pinned");
+  });
+
+  it("releases once on attach when pinned before the first attach and this device holds the size", () => {
+    const { policy, resize, release } = setup();
+    policy.pin(true);
+    policy.attached("phone");
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(resize).not.toHaveBeenCalled();
+  });
+
+  it("neither releases nor resizes on attach while pinned when the host holds the size", () => {
+    const { policy, resize, release } = setup(true);
+    policy.attached("desktop");
+    expect(release).not.toHaveBeenCalled();
+    expect(resize).not.toHaveBeenCalled();
+  });
 });

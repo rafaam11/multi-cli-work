@@ -86,7 +86,10 @@ export function createSizePolicy(options: SizePolicyOptions): SizePolicy {
     attached(owner) {
       const first = !attachedOnce;
       attachedOnce = true;
-      if (mode === "pinned") return;
+      if (mode === "pinned") {
+        if (owner === options.deviceId) options.release();
+        return;
+      }
       if (first || owner === options.deviceId) set("own");
       if (mode === "own") sendMeasured();
     },
