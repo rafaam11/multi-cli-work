@@ -35,6 +35,7 @@
 | `session-linear/` | Claude 상태 훅의 기록 리마인드 상태. `<sessionId>.prehead`(커밋 명령 직전의 `HEAD`)와 `<sessionId>.pending`(다음 Stop에서 한 번 리마인드)만 담는다 |
 | `remote-devices.json` | 이 PC에 접속을 허용한 기기(폰·다른 PC)와 이 PC의 호스트 ID. 기기 토큰은 해시만 담는다 |
 | `remote-hosts.json` | 이 PC가 접속하려고 등록한 다른 PC. 기기 토큰은 safeStorage로 암호화한 암호문만 담는다 |
+| `remote-windows.json` | 다른 PC의 원격 창 위치·크기·최대화를 호스트 ID별로 담는다. 지우면 다음에 기본 크기로 연다 |
 | `settings.json` | 언어·터미널·알림·단축키·업무 프로젝트 구분 목록(구분 코드 포함)과 이 PC의 루트(`pcRoots`: dev·data·work·Google Drive, 비우면 자동 탐지). 모르는 필드는 버린다 |
 | `profile-backups/` | 설정 프로필을 불러오기 직전에 복사해 둔 `settings.json`·`projects.json`·`work-projects.json`·`project-tags.json`(시각별 폴더) |
 | `shutdown-recovery.json` | 정상 종료 표시. 없으면 지난 실행이 비정상 종료된 것으로 본다 |
