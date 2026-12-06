@@ -168,6 +168,37 @@ describe("TerminalView", () => {
     expect(onMode.mock.calls.slice(-2).map(([mode]) => mode)).toEqual(["yielded", "own"]);
   });
 
+  it("does not claim on scrollback reading keys or IME toggle keys, but any other key claims", () => {
+    const { client, deliver, sentOf } = fakeClient();
+    render(view({ client, variant: "desk" }));
+    attached(deliver, "desktop");
+    sized(deliver, "desktop");
+    const terminal = terminals.at(-1)!;
+    const quiet: KeyboardEvent[] = [
+      // 스크롤백 읽기 — xterm이 화면만 넘기고 PTY에는 보내지 않는다.
+      keyEvent("PageUp", { code: "PageUp", shiftKey: true }),
+      keyEvent("PageDown", { code: "PageDown", shiftKey: true }),
+      // IME 전환(한/영·한자·가나). 입력기가 키를 먹으면 key가 "Process"이고 code가 그 자리다.
+      keyEvent("HangulMode", { code: "Lang1" }),
+      keyEvent("HanjaMode", { code: "Lang2" }),
+      keyEvent("Lang1", { code: "Lang1" }),
+      keyEvent("Lang2", { code: "Lang2" }),
+      keyEvent("KanaMode", { code: "KanaMode" }),
+      keyEvent("Process", { code: "Lang1" }),
+      keyEvent("Process", { code: "AltRight" }),
+    ];
+    for (const event of quiet) act(() => void terminal.keyHandler!(event));
+    expect(sentOf("resize")).toHaveLength(1);
+
+    // 한글을 치는 동안의 키도 key가 "Process"다 — 글자 자리(code)면 입력이라 가져온다.
+    act(() => void terminal.keyHandler!(keyEvent("Process", { code: "KeyG" })));
+    expect(sentOf("resize")).toHaveLength(2);
+    sized(deliver, "desktop");
+    // Shift 없는 PageUp은 PTY로 가는 입력이다.
+    act(() => void terminal.keyHandler!(keyEvent("PageUp", { code: "PageUp" })));
+    expect(sentOf("resize")).toHaveLength(3);
+  });
+
   it("does not claim on automatic replies", () => {
     const { client, deliver, sent, sentOf } = fakeClient();
     render(view({ client }));
@@ -347,6 +378,30 @@ describe("TerminalView", () => {
     rerender(view({ client, pinned: true, frozen: true }));
     expect(root()).toHaveClass("t-frozen");
     expect(terminals).toHaveLength(1);
+  });
+
+  it("opens a pinned view scrolled to the bottom, where the prompt is, once the replay is drawn", async () => {
+    const { client, deliver } = fakeClient();
+    const ready = vi.fn();
+    const { container } = render(view({ client, pinned: true, onReady: ready }));
+    const host = container.querySelector<HTMLElement>(".t-host")!;
+    // PTY(160×50)가 칸보다 높다 — 넘친 틀의 높이.
+    Object.defineProperty(host, "scrollHeight", { configurable: true, value: 900 });
+    expect(host.scrollTop).toBe(0);
+    attached(deliver, "desktop");
+    await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
+    expect(host.scrollTop).toBe(900);
+  });
+
+  it("leaves the scroll alone when not pinned", async () => {
+    const { client, deliver } = fakeClient();
+    const ready = vi.fn();
+    const { container } = render(view({ client, onReady: ready }));
+    const host = container.querySelector<HTMLElement>(".t-host")!;
+    Object.defineProperty(host, "scrollHeight", { configurable: true, value: 900 });
+    attached(deliver, "desktop");
+    await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
+    expect(host.scrollTop).toBe(0);
   });
 });
 

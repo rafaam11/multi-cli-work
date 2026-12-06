@@ -49,6 +49,24 @@ export interface TerminalViewProps {
 const FONT_FAMILY = 'ui-monospace, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace';
 /** 혼자 눌러서는 입력이 아닌 수식 키. */
 const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta"]);
+/** IME 전환 키(한/영·한자·가나) — 입력기 상태만 바꾸고 PTY에는 아무것도 보내지 않는다. */
+const IME_TOGGLE_KEYS = new Set(["Lang1", "Lang2", "HangulMode", "HanjaMode", "KanaMode"]);
+/**
+ * 입력기가 먹은 키는 key가 "Process"다. 한글을 치는 동안의 글자 키도 그렇다 — 그건 입력이라 가져온다.
+ * 전환 키 자리(code)일 때만 전환으로 본다(오른쪽 Alt·Ctrl이 한/영·한자인 배열 포함).
+ */
+const IME_TOGGLE_CODES = new Set(["Lang1", "Lang2", "KanaMode", "AltRight", "ControlRight"]);
+
+/**
+ * 이 keydown이 크기를 가져오는 계기인지. 키 입력은 계기지만 PTY에 아무것도 보내지 않는 키는 아니다:
+ * 수식 키만 누른 것, Shift+PageUp·PageDown(xterm이 스크롤백만 넘긴다), IME 전환 키.
+ */
+function claimsSize(event: KeyboardEvent): boolean {
+  if (MODIFIER_KEYS.has(event.key) || IME_TOGGLE_KEYS.has(event.key)) return false;
+  if (event.key === "Process" && IME_TOGGLE_CODES.has(event.code)) return false;
+  if (event.shiftKey && (event.key === "PageUp" || event.key === "PageDown")) return false;
+  return true;
+}
 /** 누르고 뗀 사이에 이보다 많이(px) 움직였으면 누르기가 아니라 끌기다(스크롤·선택). */
 const TAP_SLOP_PX = 6;
 
@@ -206,7 +224,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
       // PC 키보드에서만 복사·붙여넣기 키를 가로챈다. 폰의 키 처리는 전과 같다.
       const action = desk ? clipboardKeyAction(event, terminal.hasSelection()) : null;
       // 복사는 PTY에 아무것도 보내지 않고, 크기가 바뀌면 고른 것이 지워진다 — 가져오지 않는다.
-      if (event.type === "keydown" && !MODIFIER_KEYS.has(event.key) && action !== "copy" && action !== "swallow") {
+      if (event.type === "keydown" && claimsSize(event) && action !== "copy" && action !== "swallow") {
         claimIfYielded();
       }
       if (action === null) return true;
@@ -268,7 +286,11 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
         replaying = false;
         applySize(grid.cols, grid.rows);
         requestAnimationFrame(() => {
-          if (current()) latest.current.onReady?.(true);
+          if (!current()) return;
+          // 호스트 크기 유지는 넘친 틀을 스크롤한다(terminal-view.css). PTY가 칸보다 높으면 처음 열 때 맨
+          // 위에 서서 프롬프트(폰이면 승인 질문)가 아래로 가려진다 — 그린 뒤 맨 아래로 내린다.
+          if (policy.mode() === "pinned") host.scrollTop = host.scrollHeight;
+          latest.current.onReady?.(true);
         });
       });
     });

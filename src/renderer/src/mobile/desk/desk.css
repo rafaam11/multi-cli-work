@@ -146,6 +146,15 @@
 .d-terminal { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--bg); }
 .d-terminal > .t-view { position: absolute; inset: 0; width: auto; height: auto; }
 .d-empty { margin: auto; padding: 24px; color: var(--quiet); font-size: 12px; }
+/* 새 세션 크기를 재려고 칸 안에 잠깐 세우는 틀(DeskApp measureTerminalSlot). 칸을 다 덮고 보이지 않는다. */
+.d-probe {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  visibility: hidden;
+  pointer-events: none;
+}
 
 /* ── 찾기 줄: 터미널 위에 떠서 터미널 자리를 줄이지 않는다 ─── */
 .d-search {

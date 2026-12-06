@@ -66,6 +66,23 @@ describe("SessionList", () => {
     expect(rows()).toHaveLength(0);
   });
 
+  it("reads the collapsed folders again once the real host id arrives with welcome", () => {
+    // 목록은 welcome 전에 페이지 출처를 호스트 id로 받아 그려진다. 지난번에 접은 것은 진짜 호스트 id 키에 있다.
+    window.localStorage.setItem("mcw.drawer.h", JSON.stringify({ [JSON.stringify("p")]: true }));
+    const props = { variant: "desk" as const, sessions: [s("a")], activeId: null, waitingOnly: false, now: NOW, onSelect: vi.fn() };
+    const { rerender } = render(<SessionList {...props} hostId="http://100.64.0.9:47821" />);
+    expect(rows()).toHaveLength(1);
+    rerender(<SessionList {...props} hostId="h" />);
+    expect(rows()).toHaveLength(0);
+    expect(screen.getByRole("button", { name: /multi-cli-work/ })).toHaveAttribute("aria-expanded", "false");
+
+    // 펼치면 진짜 호스트 id 키에 적는다. 출처 키에는 아무것도 남기지 않는다.
+    fireEvent.click(screen.getByRole("button", { name: /multi-cli-work/ }));
+    expect(rows()).toHaveLength(1);
+    expect(JSON.parse(window.localStorage.getItem("mcw.drawer.h")!)).toEqual({ [JSON.stringify("p")]: false });
+    expect(window.localStorage.getItem("mcw.drawer.http://100.64.0.9:47821")).toBeNull();
+  });
+
   it("keeps hidden sessions in a closed shelf at the bottom", () => {
     renderList([s("a"), s("z", { hidden: true })]);
     const toggle = screen.getByRole("button", { name: "숨김 1" });
@@ -122,5 +139,31 @@ describe("listOrder", () => {
       s("z", { hidden: true }),
     ]);
     expect(order).toEqual(["a", "b", "x"]);
+  });
+
+  it("skips sessions inside collapsed folders, so shortcuts reach only visible rows", () => {
+    const other = { projectId: "q", projectName: "other", cwd: "C:\\dev\\other" };
+    const sessions = [
+      s("a"),
+      s("x", other),
+      s("w", { cwd: "C:\\dev\\multi-cli-work-wt" }),
+      s("y", { ...other, cwd: "C:\\dev\\other-wt" }),
+    ];
+    expect(listOrder(sessions)).toEqual(["a", "w", "x", "y"]);
+    // 폴더(프로젝트)를 접으면 그 안의 모든 경로가, 경로를 접으면 그 경로만 빠진다.
+    const project = JSON.stringify("p");
+    const otherPath = JSON.stringify([JSON.stringify("q"), "c:/dev/other-wt"]);
+    expect(listOrder(sessions, { [project]: true })).toEqual(["x", "y"]);
+    expect(listOrder(sessions, { [otherPath]: true })).toEqual(["a", "w", "x"]);
+    expect(listOrder(sessions, { [project]: false })).toEqual(["a", "w", "x", "y"]);
+  });
+
+  it("does not hide the rows of a folder's only path, which has no head to open it again", () => {
+    // 경로가 둘일 때 접어 둔 뒤 다른 경로의 세션이 모두 닫혔다.
+    const pathKey = JSON.stringify([JSON.stringify("p"), "c:/dev/multi-cli-work"]);
+    window.localStorage.setItem("mcw.drawer.h", JSON.stringify({ [pathKey]: true }));
+    renderList([s("a")]);
+    expect(rows()).toHaveLength(1);
+    expect(listOrder([s("a")], { [pathKey]: true })).toEqual(["a"]);
   });
 });

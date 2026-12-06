@@ -22,8 +22,9 @@ const ENTER = QUICK_KEYS.find((key) => key.label === "Enter")!;
 const APPROVAL_KEYS = [...phoneQuickKeys(true).filter((key) => key.hot), { ...ENTER, label: "⏎" }];
 
 /**
- * 폰의 유일한 크롬 — 아래 막대(28px). 평소에는 ☰·점·이름·폴더/브랜치·"대기 N"·⌨·⋯이고, 승인을 기다리면
- * 같은 자리가 1·2·3·Esc·⏎가 된다. 막대 요소는 하나라 높이가 바뀌지 않는다(바뀌면 터미널이 다시 잰다).
+ * 폰의 유일한 크롬 — 아래 막대(28px). 평소에는 점·이름·폴더/브랜치·"대기 N"·⌨·⋯이고, 승인을 기다리면
+ * 같은 자리가 1·2·3·Esc·⏎가 된다. ☰(서랍)는 좁은 화면에서만 맨 앞에 선다 — 레일이면 목록이 옆에 있다
+ * (`showDrawerButton`). 막대 요소는 하나라 높이가 바뀌지 않는다(바뀌면 터미널이 다시 잰다).
  */
 export function BottomBar({
   session,

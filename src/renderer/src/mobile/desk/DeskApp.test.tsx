@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemoteSessionSummary } from "@shared/remote-types";
-import { fitHarness, resetFakes, searchHarness, terminals } from "../core/test-fakes";
+import { answerReconnect, fitHarness, resetFakes, searchHarness, terminals } from "../core/test-fakes";
 import DeskApp from "./DeskApp";
 
 vi.mock("@xterm/xterm", () => import("../core/test-fakes").then((m) => m.xtermModule));
@@ -46,11 +46,24 @@ function setHash(hash: string) {
   window.history.replaceState(null, "", `${window.location.pathname}${hash}`);
 }
 
+const WELCOME = { type: "welcome", hostId: "h", hostName: "회사PC", deviceId: "d", protocolVersion: 1, shellLatest: null };
+
 function connect(sessions = SESSIONS) {
   act(() => {
     socket().onopen?.();
-    socket().receive({ type: "welcome", hostId: "h", hostName: "회사PC", deviceId: "d", protocolVersion: 1, shellLatest: null });
+    socket().receive(WELCOME);
     socket().receive({ type: "sessions", sessions });
+  });
+}
+
+/** 소켓이 끊기고 RemoteClient가 다시 붙는다(1초 뒤). 호스트는 진짜 hub처럼 답한다(answerReconnect). */
+async function reconnect(host: RemoteSessionSummary[]) {
+  const old = socket();
+  act(() => old.onclose?.({ code: 1006 }));
+  await waitFor(() => expect(FakeSocket.last).not.toBe(old), { timeout: 3000 });
+  act(() => {
+    socket().onopen?.();
+    answerReconnect(socket(), WELCOME, host);
   });
 }
 
@@ -67,6 +80,9 @@ const row = (name: string) =>
 /** 터미널이 받기 전에 창(capture)에서 잡히는지 보려고 문서 안쪽에서 누른다. 기본 동작이 막혔으면 false. */
 const press = (init: { key: string; code: string; shiftKey?: boolean }) =>
   fireEvent.keyDown(document.body, { ctrlKey: true, ...init });
+/** 목록의 폴더 머리줄(이름 + 개수). */
+const folder = (name: string) =>
+  [...list().querySelectorAll<HTMLElement>(".sl-head")].find((element) => element.querySelector(".sl-head-name")?.textContent === name)!;
 const paneMenu = () => {
   fireEvent.click(screen.getByRole("button", { name: "세션 메뉴" }));
   return screen.getByRole("menu", { name: "세션 메뉴" });
@@ -147,6 +163,8 @@ describe("DeskApp", () => {
     expect(attachedIds()).toEqual([]);
     expect(terminals).toHaveLength(0);
     expect(container.querySelector(".d-terminal")).toBeNull();
+    // 없는 세션을 가리킨 주소도 걷는다.
+    expect(openHash()).toBe("");
   });
 
   it("switches with Ctrl+Tab and Ctrl+2 in list order", () => {
@@ -288,6 +306,22 @@ describe("DeskApp", () => {
     expect(attachedIds().at(-1)).toBe("s9");
   });
 
+  it("starts a new session at the terminal slot measured in the DOM when no terminal is open", () => {
+    // 칸 전체는 1000×600이지만 터미널 상자(칸 머리줄·여백을 뺀 자리)는 780×476이다.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const [width, height] = this.classList.contains("t-host") ? [780, 476] : this.classList.contains("d-main") ? [1000, 600] : [0, 0];
+      return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: height, width, height, toJSON: () => ({}) } as DOMRect;
+    });
+    const { container } = start();
+    fireEvent.click(screen.getByRole("button", { name: "새 세션" }));
+    receive({ type: "catalog", projects: [{ id: "p", name: "A", worktrees: [] }], agents: [{ id: "claude", label: "Claude" }] });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "새 세션" })).getByRole("button", { name: "시작" }));
+    // 13px·줄 높이 1.25의 어림: 780 / 7.8 → 100열, 476 / 17 → 28줄.
+    expect(sentOf("create")).toEqual([{ type: "create", projectId: "p", kind: "claude", cols: 100, rows: 28 }]);
+    // 잰 틀은 남기지 않는다.
+    expect(container.querySelector(".d-probe")).toBeNull();
+  });
+
   it("goes to another session when the open one is removed, without a refusal", () => {
     const { container } = start("#session=s3");
     receive({ type: "removed", sessionId: "s3" });
@@ -303,6 +337,21 @@ describe("DeskApp", () => {
     expect(openHash()).toBe("");
     expect(container.querySelector(".d-terminal")).toBeNull();
     expect(list()).toHaveTextContent("열려 있는 세션이 없습니다");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the empty pane when the open session was deleted while away, without a refusal", async () => {
+    const { container } = start("#session=s3");
+    attached("s3");
+    await reconnect(SESSIONS.filter((session) => session.id !== "s3"));
+    // 다시 붙자마자 열어 둔 세션에 attach를 다시 보냈고, 호스트는 지워졌다고 답했다.
+    expect(attachedIds()).toEqual(["s3"]);
+    // 고르지 않은 세션을 대신 열지 않는다 — 빈 칸, 깨끗한 주소.
+    expect(openHash()).toBe("");
+    expect(window.location.href).not.toContain("session=");
+    expect(container.querySelector(".d-terminal")).toBeNull();
+    expect(screen.getByText("왼쪽 목록에서 세션을 고르세요")).toBeInTheDocument();
+    expect(list()).not.toHaveTextContent("문서");
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -349,6 +398,40 @@ describe("DeskApp", () => {
     fireEvent.click(screen.getByRole("button", { name: "목록 펼치기" }));
     expect(list()).toBeInTheDocument();
     expect(window.localStorage.getItem("mcw.remote.desk.listCollapsed.v1")).toBe("0");
+  });
+
+  it("remembers collapsed folders under the host id from welcome, across loads", () => {
+    const first = start("#session=s1");
+    fireEvent.click(folder("A"));
+    expect(row("리팩터")).toBeUndefined();
+    // 목록은 welcome 전에 페이지 출처로 그려졌어도 접힘은 호스트 id(welcome의 "h") 키에 적는다.
+    expect(JSON.parse(window.localStorage.getItem("mcw.drawer.h")!)).toEqual({ [JSON.stringify("p")]: true });
+    expect(window.localStorage.getItem(`mcw.drawer.${window.location.origin}`)).toBeNull();
+
+    // 다시 열면(welcome이 다시 온다) 접은 폴더가 그대로다.
+    first.unmount();
+    start("#session=s1");
+    expect(folder("A")).toHaveAttribute("aria-expanded", "false");
+    expect(row("리팩터")).toBeUndefined();
+    expect(row("테스트")).toBeTruthy();
+  });
+
+  it("switches with Ctrl+Tab and Ctrl+number only among the rows a collapsed folder leaves visible", () => {
+    const sessions = [...SESSIONS, { ...SESSIONS[1]!, id: "s4", label: "빌드", projectId: "r", projectName: "C", cwd: "C:\\dev\\c" }];
+    start("#session=s2", sessions);
+    // 목록 순서 [s1, s3, s2, s4]에서 A를 접으면 보이는 행은 [s2, s4]다.
+    fireEvent.click(folder("A"));
+    press({ key: "Tab", code: "Tab" });
+    expect(openHash()).toBe("#session=s4");
+    press({ key: "Tab", code: "Tab" });
+    expect(openHash()).toBe("#session=s2");
+    press({ key: "Tab", code: "Tab", shiftKey: true });
+    expect(openHash()).toBe("#session=s4");
+    press({ key: "1", code: "Digit1" });
+    expect(openHash()).toBe("#session=s2");
+    press({ key: "3", code: "Digit3" });
+    expect(openHash()).toBe("#session=s2");
+    expect(attachedIds()).toEqual(["s2", "s4", "s2", "s4", "s2"]);
   });
 
   it("changes the font with Ctrl+= and remembers it", () => {

@@ -16,8 +16,10 @@ describe("chooseApp", () => {
     expect(chooseApp({ search: "", shell: shell({ platform: "desktop" }), pointerFine: false })).toBe("desk");
   });
 
-  it("puts an old desktop preload on the desk app", () => {
-    expect(chooseApp({ search: "", shell: shell(), pointerFine: false })).toBe("desk");
+  it("tells an old desktop preload from an old Android shell by the pointer", () => {
+    // platform도 isForeground도 없는 셸: 옛 데스크톱 preload(마우스) 또는 0.3.0 전의 Android 셸(손가락).
+    expect(chooseApp({ search: "", shell: shell(), pointerFine: true })).toBe("desk");
+    expect(chooseApp({ search: "", shell: shell(), pointerFine: false })).toBe("phone");
   });
 
   it("keeps the Android shell on the phone even with a mouse", () => {

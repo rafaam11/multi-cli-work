@@ -41,13 +41,21 @@ export function usePhoneHistory(listBeside: boolean): PhoneHistory {
   const [openId, setOpenId] = useState<string | null>(() => sessionIdFromHash(window.location.hash));
   const besideRef = useRef(listBeside);
   besideRef.current = listBeside;
+  /**
+   * 목록으로 가는 뒤로가기가 아직 도착하지 않았다(popstate 전). 다시 붙으면 목록과 removed가 잇달아 와서
+   * showList가 두 번 불린다 — 두 번 뒤로 가면 목록을 지나 PC 목록까지 간다.
+   */
+  const backPending = useRef(false);
 
   useEffect(() => {
     if (!listBeside) placeListUnder();
   }, [listBeside]);
 
   useEffect(() => {
-    const onPopState = () => setOpenId(sessionIdFromHash(window.location.hash));
+    const onPopState = () => {
+      backPending.current = false;
+      setOpenId(sessionIdFromHash(window.location.hash));
+    };
     // 셸이 열려 있는 창에 다른 세션을 가리키는 링크를 다시 로드하면 해시만 바뀌고, 브라우저가 새 항목을 만든다.
     const onHashChange = () => {
       const sessionId = sessionIdFromHash(window.location.hash);
@@ -73,6 +81,8 @@ export function usePhoneHistory(listBeside: boolean): PhoneHistory {
 
   const showList = useCallback(() => {
     if (isSessionEntry(window.history.state)) {
+      if (backPending.current) return;
+      backPending.current = true;
       window.history.back();
       return;
     }

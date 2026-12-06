@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Eye, EyeOff, GitBranch } from "lucide-react"
 import type { RemoteSessionSummary, RemoteShelf } from "@shared/remote-types";
 import { AgentIcon } from "../../brand-icons";
 import { SHELF_TEXT } from "../../shelves";
-import { groupSessionsByPath, shortPath } from "../session-groups";
+import { groupSessionsByPath, shortPath, type PathGroup, type ProjectGroup } from "../session-groups";
 import { isAwaiting, remoteAgent } from "../session-list-model";
 import { relativeTime } from "./relative-time";
 import { SHORT_STATUS } from "./short-status";
@@ -21,6 +21,14 @@ export interface SessionListProps {
   now?: number;
   onSelect(sessionId: string): void;
   onMoveShelf?(sessionId: string, shelf: RemoteShelf): void;
+  /** 접힘 상태를 앱이 함께 볼 때(단축키가 보이는 행만 고르게) 넘긴다. 없으면 목록이 스스로 갖는다. */
+  folders?: FolderCollapse;
+}
+
+/** 폴더·경로·숨김 칸의 접힘. 키는 session-groups의 key(숨김 칸은 HIDDEN_KEY). */
+export interface FolderCollapse {
+  collapsed: Record<string, boolean>;
+  toggle(key: string): void;
 }
 
 const ICON_SIZE = { phone: 15, rail: 14, desk: 13 } as const;
@@ -36,11 +44,51 @@ function readCollapsed(storageKey: string): Record<string, boolean> {
   }
 }
 
-/** 목록에 보이는 순서(숨김 제외) — Ctrl+Tab·Ctrl+숫자가 쓴다. 호스트 순서를 폴더별로 묶은 그대로다. */
-export function listOrder(sessions: RemoteSessionSummary[]): string[] {
-  return groupSessionsByPath(sessions.filter((session) => !session.hidden)).flatMap((project) =>
-    project.paths.flatMap((path) => path.sessions.map((session) => session.id)),
-  );
+/**
+ * 경로가 접혀 있는지. 경로 머리줄은 폴더에 경로가 둘 이상일 때만 서므로, 하나만 남은 경로는 예전에 접어
+ * 두었어도 펼쳐 보인다 — 다시 펼 머리줄이 없는 채로 행이 숨지 않게.
+ */
+function pathClosed(project: ProjectGroup, path: PathGroup, collapsed: Record<string, boolean>): boolean {
+  return project.paths.length > 1 && collapsed[path.key] === true;
+}
+
+/**
+ * 목록에 보이는 순서(숨김 제외) — Ctrl+Tab·Ctrl+숫자가 쓴다. 호스트 순서를 폴더별로 묶은 그대로다.
+ * 접힘(`collapsed`)을 주면 접힌 폴더·경로 안의 세션은 뺀다 — 단축키가 보이지 않는 행으로 가지 않게.
+ */
+export function listOrder(sessions: RemoteSessionSummary[], collapsed: Record<string, boolean> = {}): string[] {
+  return groupSessionsByPath(sessions.filter((session) => !session.hidden))
+    .filter((project) => collapsed[project.key] !== true)
+    .flatMap((project) =>
+      project.paths
+        .filter((path) => !pathClosed(project, path, collapsed))
+        .flatMap((path) => path.sessions.map((session) => session.id)),
+    );
+}
+
+/**
+ * 접힘을 호스트별로 기억한다(`mcw.drawer.<hostId>`). 목록은 welcome 전에 페이지 출처를 hostId로 받아 먼저
+ * 그려지고, welcome이 오면 진짜 호스트 id로 바뀐다 — 키가 바뀌면 그 키로 다시 읽는다. 처음 읽은 출처
+ * 키만 보면 다음 로드에서 지난번 접힘을 못 찾는다.
+ */
+export function useFolderCollapse(hostId: string): FolderCollapse {
+  const storageKey = `mcw.drawer.${hostId}`;
+  const [stored, setStored] = useState(() => ({ key: storageKey, collapsed: readCollapsed(storageKey) }));
+  let current = stored;
+  if (stored.key !== storageKey) {
+    current = { key: storageKey, collapsed: readCollapsed(storageKey) };
+    setStored(current);
+  }
+  const toggle = (key: string) => {
+    const next = { ...current.collapsed, [key]: !current.collapsed[key] };
+    setStored({ key: storageKey, collapsed: next });
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      /* 사생활 보호 모드. */
+    }
+  };
+  return { collapsed: current.collapsed, toggle };
 }
 
 /**
@@ -56,18 +104,10 @@ export function SessionList({
   now,
   onSelect,
   onMoveShelf,
+  folders,
 }: SessionListProps) {
-  const storageKey = `mcw.drawer.${hostId}`;
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => readCollapsed(storageKey));
-  const toggle = (key: string) => {
-    const next = { ...collapsed, [key]: !collapsed[key] };
-    setCollapsed(next);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
-      /* 사생활 보호 모드. */
-    }
-  };
+  const own = useFolderCollapse(hostId);
+  const { collapsed, toggle } = folders ?? own;
   const clock = now ?? Date.now();
   const keep = (session: RemoteSessionSummary) => !waitingOnly || isAwaiting(session.status);
   // 지금 보고 있는 세션이면 숨김이라도 제자리에 둔다.
@@ -138,22 +178,22 @@ export function SessionList({
               {closed ? null : (
                 <ul className="sl-rows" role="list" aria-label={project.label}>
                   {project.paths.map((path) => {
-                    const pathClosed = collapsed[path.key];
+                    const closedPath = pathClosed(project, path, collapsed);
                     return (
                       <li key={path.key} className="sl-path">
                         {project.paths.length > 1 ? (
                           <button
                             type="button"
                             className="sl-head sl-head-path"
-                            aria-expanded={!pathClosed}
+                            aria-expanded={!closedPath}
                             title={path.label}
                             onClick={() => toggle(path.key)}
                           >
-                            {pathClosed ? <ChevronRight size={11} aria-hidden="true" /> : <ChevronDown size={11} aria-hidden="true" />}
+                            {closedPath ? <ChevronRight size={11} aria-hidden="true" /> : <ChevronDown size={11} aria-hidden="true" />}
                             <span className="sl-head-name">{shortPath(path.label)}</span>
                           </button>
                         ) : null}
-                        {pathClosed ? null : (
+                        {closedPath ? null : (
                           <ul className="sl-rows" role="list" aria-label={path.label}>
                             {path.sessions.map((session) => row(session, session.hidden ? "hidden" : "active"))}
                           </ul>

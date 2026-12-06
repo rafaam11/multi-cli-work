@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemoteSessionSummary } from "@shared/remote-types";
-import { fitHarness, resetFakes, terminals } from "../core/test-fakes";
+import { answerReconnect, fitHarness, resetFakes, terminals } from "../core/test-fakes";
 import PhoneApp from "./PhoneApp";
 
 vi.mock("@xterm/xterm", () => import("../core/test-fakes").then((m) => m.xtermModule));
@@ -78,11 +78,24 @@ function setHash(hash: string) {
   window.history.replaceState(null, "", `${window.location.pathname}${hash}`);
 }
 
+const WELCOME = { type: "welcome", hostId: "h", hostName: "회사PC", deviceId: "d", protocolVersion: 1, shellLatest: null };
+
 function connect(sessions = SESSIONS) {
   act(() => {
     socket().onopen?.();
-    socket().receive({ type: "welcome", hostId: "h", hostName: "회사PC", deviceId: "d", protocolVersion: 1, shellLatest: null });
+    socket().receive(WELCOME);
     socket().receive({ type: "sessions", sessions });
+  });
+}
+
+/** 소켓이 끊기고 RemoteClient가 다시 붙는다(1초 뒤). 호스트는 진짜 hub처럼 답한다(answerReconnect). */
+async function reconnect(host: RemoteSessionSummary[]) {
+  const old = socket();
+  act(() => old.onclose?.({ code: 1006 }));
+  await waitFor(() => expect(FakeSocket.last).not.toBe(old), { timeout: 3000 });
+  act(() => {
+    socket().onopen?.();
+    answerReconnect(socket(), WELCOME, host);
   });
 }
 
@@ -140,6 +153,9 @@ function markBefore() {
 const list = () => screen.getByRole("list", { name: "세션 목록" });
 const row = (name: string) =>
   [...list().querySelectorAll<HTMLElement>(".sl-row")].find((element) => element.querySelector(".sl-name")?.textContent === name)!;
+/** 목록의 폴더 머리줄(이름 + 개수). */
+const folder = (name: string) =>
+  [...list().querySelectorAll<HTMLElement>(".sl-head")].find((element) => element.querySelector(".sl-head-name")?.textContent === name)!;
 const bar = () => document.querySelector<HTMLElement>(".p-bar")!;
 const main = () => document.querySelector<HTMLElement & { inert?: boolean }>(".p-main")!;
 
@@ -315,6 +331,39 @@ describe("PhoneApp", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("goes back to the list when the open session was deleted while away, without a refusal", async () => {
+    markBefore();
+    start();
+    fireEvent.click(row("리팩터"));
+    attached("s1");
+    // 폰이 잠든 사이 PC에서 세션을 닫았다. 깨어나 다시 붙으면 목록에 없고, 다시 보낸 attach에는 removed가 온다.
+    const back = vi.spyOn(window.history, "back");
+    await reconnect(SESSIONS.filter((session) => session.id !== "s1"));
+    expect(attachedIds()).toEqual(["s1"]);
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    await settle();
+    // 목록 항목에서 멈춘다 — 목록과 removed가 잇달아 와도 한 번만 뒤로 간다(jsdom은 겹친 back을 하나로
+    // 합치지만 WebView는 두 번 갈 수 있으니 부른 횟수를 센다).
+    expect(back).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe("");
+    expect(window.history.state).toBeNull();
+    expect(list()).toBeInTheDocument();
+    expect(list()).not.toHaveTextContent("리팩터");
+    expect(terminals[0]!.disposed).toBe(true);
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    // 레일에서도 빈 터미널 자리와 목록만 남는다.
+    fold(true);
+    fireEvent.click(row("테스트"));
+    attached("s2");
+    await reconnect(SESSIONS.filter((session) => session.id === "s3"));
+    expect(attachedIds()).toEqual(["s2"]);
+    expect(window.location.hash).toBe("");
+    expect(document.querySelector(".p-bar")).toBeNull();
+    expect(screen.getByText("왼쪽 목록에서 세션을 고르세요")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("shows the list for a link to a missing session and sends no attach", async () => {
     const { container } = start("#session=gone");
     expect(list()).toBeInTheDocument();
@@ -326,6 +375,27 @@ describe("PhoneApp", () => {
     await waitFor(() => expect(window.location.hash).toBe(""));
     expect(attachedIds()).toEqual([]);
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("remembers collapsed folders under the host id from welcome, in the list and in the rail", () => {
+    const first = start();
+    fireEvent.click(folder("A"));
+    expect(row("리팩터")).toBeUndefined();
+    // 목록은 welcome 전부터 서 있지만 접힘은 호스트 id(welcome의 "h") 키에 적는다.
+    expect(JSON.parse(window.localStorage.getItem("mcw.drawer.h")!)).toEqual({ [JSON.stringify("p")]: true });
+    expect(window.localStorage.getItem(`mcw.drawer.${window.location.origin}`)).toBeNull();
+
+    // 다시 열면 접은 폴더가 그대로다 — 좁은 화면의 목록에서도, 편 폴드의 레일에서도.
+    first.unmount();
+    const second = start();
+    expect(folder("A")).toHaveAttribute("aria-expanded", "false");
+    expect(row("테스트")).toBeTruthy();
+    second.unmount();
+    media.rail = true;
+    start("#session=s2");
+    expect(document.querySelector(".p-app")).toHaveAttribute("data-layout", "rail");
+    expect(folder("A")).toHaveAttribute("aria-expanded", "false");
+    expect(row("리팩터")).toBeUndefined();
   });
 
   it("collapses the rail and remembers it", () => {

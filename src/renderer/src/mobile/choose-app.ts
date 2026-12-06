@@ -4,7 +4,8 @@ export type AppKind = "desk" | "phone";
 
 /**
  * 로드할 때 한 번 고른다 — 화면 폭에 따라 바뀌지 않는다.
- * 순서: ?ui= → 셸(desktop 표시, 또는 isForeground가 없는 옛 데스크톱 preload는 데스크, Android 셸은 폰) → 마우스 유무.
+ * 순서: ?ui= → 셸(desktop 표시면 데스크, isForeground가 있으면 Android 셸이라 폰) → 마우스 유무.
+ * platform도 isForeground도 없는 셸은 옛 데스크톱 preload이거나 0.3.0 전의 Android 셸이다 — 마우스로 가른다.
  */
 export function chooseApp(input: { search: string; shell: ShellBridge | null; pointerFine: boolean }): AppKind {
   const ui = new URLSearchParams(input.search).get("ui");
@@ -12,7 +13,7 @@ export function chooseApp(input: { search: string; shell: ShellBridge | null; po
   const { shell } = input;
   if (shell) {
     if (shell.platform === "desktop") return "desk";
-    return typeof shell.isForeground === "function" ? "phone" : "desk";
+    if (typeof shell.isForeground === "function") return "phone";
   }
   return input.pointerFine ? "desk" : "phone";
 }

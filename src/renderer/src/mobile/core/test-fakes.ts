@@ -4,7 +4,7 @@
  * 이 파일은 "@xterm/*"를 값으로 import하지 않는다(가짜가 자기 자신을 부르게 된다).
  */
 import { vi } from "vitest";
-import type { RemoteClientMessage, RemoteServerMessage } from "@shared/remote-types";
+import type { RemoteClientMessage, RemoteServerMessage, RemoteSessionSummary } from "@shared/remote-types";
 import type { RemoteClient, RemoteClientState } from "../remote-client";
 
 type KeyHandler = (event: KeyboardEvent) => boolean;
@@ -163,6 +163,27 @@ export function keyEvent(
     preventDefault: () => undefined,
     ...init,
   } as unknown as KeyboardEvent;
+}
+
+/** 앱 테스트의 가짜 소켓에서 여기서 쓰는 부분. */
+interface HubSocket {
+  sent: Array<{ type: string; [key: string]: unknown }>;
+  receive(message: unknown): void;
+}
+
+/**
+ * 다시 붙은 화면에 진짜 hub(remote-session-hub.ts)가 답하는 그대로 답한다: welcome, 전체 목록, 그리고
+ * 화면이 welcome을 받자마자 다시 보낸 attach에 — 호스트에 없는(떨어져 있는 동안 지워진) 세션이면
+ * removed. 있는 세션의 attached는 테스트가 따로 보낸다. 소켓은 이미 열려(onopen) hello를 보낸 뒤다.
+ */
+export function answerReconnect(socket: HubSocket, welcome: unknown, host: RemoteSessionSummary[]): void {
+  const from = socket.sent.length;
+  socket.receive(welcome);
+  const attaches = socket.sent.slice(from).filter((message) => message.type === "attach");
+  socket.receive({ type: "sessions", sessions: host });
+  for (const { sessionId } of attaches) {
+    if (!host.some((session) => session.id === sessionId)) socket.receive({ type: "removed", sessionId });
+  }
 }
 
 export function fakeClient() {
