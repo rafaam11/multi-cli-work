@@ -13,7 +13,6 @@ const ENTRIES: { tab: SettingsTab; title: string; keywords: string; phase: strin
   { tab: "projects", title: "프로젝트 구분 · 폴더 템플릿", keywords: "분류 카테고리 색상 category template", phase: "저장 후 적용" },
   { tab: "workspace", title: "워크스페이스 루트", keywords: "workspace dev data work 폴더 연결", phase: "등록 후 적용" },
   { tab: "files", title: "파일 열기", keywords: "확장자 연결 프로그램 vscode 미리보기 open with", target: "settings-default-open-with", phase: "다음 파일 열기부터" },
-  { tab: "presets", title: "팀 프리셋", keywords: "팀 역할 첫 프롬프트 claude codex builder reviewer", phase: "다음 팀 시작부터" },
   { tab: "launch-profiles", title: "시작 프로필 · 모델 및 추론", keywords: "model effort reasoning 프로필 codex claude", phase: "다음 새 세션부터" },
   { tab: "linear", title: "Linear 연결", keywords: "linear 리니어 API 키 이슈 브리프 기록", target: "settings-linear-key", phase: "저장 후 적용" },
   { tab: "mobile", title: "원격 · 모바일", keywords: "tailscale pairing 페어링 호스트 다른 PC 연결", phase: "항목별 적용" },

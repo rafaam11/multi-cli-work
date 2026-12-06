@@ -368,6 +368,14 @@ describe("노션 탭", () => {
   });
 });
 
+describe("팀 프리셋 탭", () => {
+  it("is gone from the tab list and from settings search", () => {
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    expect(screen.queryByRole("button", { name: "팀 프리셋" })).toBeNull();
+    expect(screen.queryByText("팀 프리셋")).toBeNull();
+  });
+});
+
 describe("파일 탭", () => {
   function openFiles(settings = DEFAULT_SETTINGS) {
     render(<SettingsDialog settings={settings} onClose={() => undefined} />);

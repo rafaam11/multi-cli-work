@@ -7,7 +7,7 @@ import type { DeliveryRecord, DeliveryState, HoldReason } from "../../shared/del
 export type { DeliveryRecord, DeliveryState, HoldReason } from "../../shared/delivery-types";
 
 /**
- * Text one session (or the board, or a preset) wants typed into another. It is never typed straight
+ * Text one session (or the board) wants typed into another. It is never typed straight
  * away: a prompt pasted into a CLI that is mid-turn, parked on an approval, or under a person's
  * fingers lands in the wrong place. Each message waits here until its target is idle, nobody is
  * typing there, and the screen has settled — then it goes in, one per target at a time.

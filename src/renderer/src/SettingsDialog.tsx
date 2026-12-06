@@ -40,7 +40,6 @@ import {
 import { DriveKindIcon } from "./drive-kind-icon";
 import type { WorkspaceSnapshot } from "@shared/workspace-types";
 import { RemoteSettings } from "./RemoteSettings";
-import { PresetSettings } from "./PresetSettings";
 import { LaunchProfileSettings } from "./LaunchProfileSettings";
 import { SettingsSearch } from "./SettingsSearch";
 import { errorMessage } from "./ipc-error";
@@ -57,7 +56,6 @@ export type SettingsTab =
   | "linear"
   | "mobile"
   | "keybindings"
-  | "presets"
   | "launch-profiles"
   | "pc";
 
@@ -68,7 +66,6 @@ const TABS: Array<{ id: SettingsTab; label: string }> = [
   { id: "projects", label: "프로젝트" },
   { id: "workspace", label: "워크스페이스" },
   { id: "files", label: "파일" },
-  { id: "presets", label: "팀 프리셋" },
   { id: "launch-profiles", label: "시작 프로필" },
   { id: "linear", label: "Linear" },
   { id: "mobile", label: "원격" },
@@ -1611,7 +1608,6 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
             <ProjectsSettings projects={settings.projects} onChange={(next) => update({ projects: next })} />
           ) : null}
           {tab === "workspace" ? <WorkspaceSettings /> : null}
-          {tab === "presets" ? <PresetSettings /> : null}
           {tab === "launch-profiles" ? <LaunchProfileSettings /> : null}
           {tab === "files" ? (
             <>

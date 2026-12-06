@@ -22,7 +22,6 @@ import type {
   WindowZoomAction,
 } from "../shared/api-types";
 import type { BoardMessage, BoardPostInput } from "../shared/board-types";
-import type { PresetLaunchInput, SessionPreset } from "../shared/preset-types";
 import type { SessionIndicatorsUpdate } from "../shared/terminal-types";
 import type { UsageSnapshot } from "../shared/usage-types";
 import type { LocalHandoffSnapshot } from "../shared/handoff-types";
@@ -170,13 +169,6 @@ export interface BoardGateway {
   list(projectId: string): Promise<BoardMessage[]>;
   post(input: BoardPostInput): Promise<BoardMessage>;
   recordDirect(record: import("../shared/delivery-types").DeliveryRecord): Promise<void>;
-}
-
-export interface SessionPresetsGateway {
-  list(): Promise<SessionPreset[]>;
-  save(preset: SessionPreset): Promise<SessionPreset[]>;
-  remove(presetId: string): Promise<SessionPreset[]>;
-  launch(request: PresetLaunchInput): Promise<TerminalSessionView[]>;
 }
 
 /** Keystrokes from the desktop — what the delivery queue reads to stay out of a person's way. */
@@ -357,7 +349,6 @@ export interface MainIpcDependencies {
   activity?: { list(sessionId?: string): import("../shared/activity-types").ProviderActivity[] };
   workbench?: Awaited<ReturnType<typeof import("./workbench/workbench-store").createWorkbenchStore>>;
   deliveries?: Pick<import("./control/delivery-queue").DeliveryQueue, "list" | "enqueue" | "edit" | "drop" | "sendNow" | "move">;
-  presets: SessionPresetsGateway;
   indicators: SessionIndicatorsGateway;
   worktreeScripts: WorktreeScriptsGateway;
   usage: UsageGateway;

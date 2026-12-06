@@ -97,6 +97,15 @@ function renderPage(overrides: Partial<ReturnType<typeof baseProps>> = {}) {
 }
 
 describe("FolderStartPage", () => {
+  it("has no 팀으로 시작 group", async () => {
+    installApi();
+    const stale = { presets: [{ id: "solo", name: "혼자", members: [{ agentId: "claude", name: "A" }] }], onStartPreset: vi.fn() };
+    renderPage(stale as never);
+    expect(screen.queryByText("팀으로 시작")).toBeNull();
+    expect(screen.queryByLabelText("프리셋으로 시작")).toBeNull();
+    await waitFor(() => expect(screen.getByText("main")).toBeTruthy());
+  });
+
   it("launches the agent whose card was pressed, and refuses the ones not on PATH", async () => {
     installApi();
     const { props } = renderPage();

@@ -43,7 +43,6 @@ import {
   selectedProject,
   projectForPath,
 } from "./ipc-validation";
-import { parseSessionPreset } from "./presets/preset-registry";
 import { assertNotReviewSession } from "./terminal/review-guard";
 import { isHumanTerminalInput } from "./terminal/human-input";
 import { driveKindLabel, isDriveKind } from "../shared/drive-kind";
@@ -799,22 +798,6 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     dependencies.board.list(nonEmptyString(projectId, "Project id")),
   );
   ipc.handle("board:post", (_event, input: unknown) => dependencies.board.post(validateBoardPostInput(input)));
-  ipc.handle("presets:list", () => dependencies.presets.list());
-  // The registry's own parser checks a saved preset field by field; here only its shape is a record.
-  ipc.handle("presets:save", (_event, preset: unknown) => dependencies.presets.save(parseSessionPreset(preset)));
-  ipc.handle("presets:remove", (_event, presetId: unknown) =>
-    dependencies.presets.remove(nonEmptyString(presetId, "Preset id")),
-  );
-  ipc.handle("presets:launch", (_event, input: unknown) => {
-    const request = exactObject(input, ["presetId", "projectId", "worktreeId"], "Preset launch");
-    return dependencies.presets.launch({
-      presetId: nonEmptyString(request.presetId, "Preset id"),
-      projectId: nonEmptyString(request.projectId, "Project id"),
-      ...(request.worktreeId !== undefined && request.worktreeId !== null
-        ? { worktreeId: nonEmptyString(request.worktreeId, "Worktree id") }
-        : {}),
-    });
-  });
   ipc.handle("usage:state", () => dependencies.usage.state());
   ipc.handle("usage:history", () => dependencies.usageHistory?.list() ?? { samples: [] });
   ipc.handle("usage:refresh", () => dependencies.usage.refresh());

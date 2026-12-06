@@ -343,7 +343,6 @@ function setup(
     humanInput,
     board,
     deliveries,
-    presets: { list: vi.fn(async () => []), save: vi.fn(async () => []), remove: vi.fn(async () => []), launch: vi.fn(async () => []) },
     indicators: { snapshot: () => [] },
     worktreeScripts: { get: vi.fn(async () => null), set: vi.fn(async () => undefined), forget: vi.fn(async () => undefined) },
     usage: { state: () => ({ claude: null, codex: null }), refresh: async () => ({ claude: null, codex: null }) },
