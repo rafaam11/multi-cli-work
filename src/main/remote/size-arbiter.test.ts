@@ -25,6 +25,27 @@ describe("TerminalSizeArbiter", () => {
     expect(sizes.current("s3").owner).toBe("desktop");
   });
 
+  it("takes a device's size back when the host user opens that session in the focused main window", async () => {
+    const { apply, sizes } = arbiter();
+    sizes.hostStarted("s1", 120, 40);
+    sizes.hostStarted("s2", 120, 40);
+    await sizes.deviceResize("desk", "s1", 90, 30);
+    apply.mockClear();
+
+    // 창에 포커스가 없으면(자동 선택) 그대로 둔다.
+    await sizes.desktopOpened("s1", false);
+    expect(apply).not.toHaveBeenCalled();
+    expect(sizes.current("s1").owner).toBe("desk");
+
+    // 기기가 쥐지 않은 세션은 다시 맞추지 않는다.
+    await sizes.desktopOpened("s2", true);
+    expect(apply).not.toHaveBeenCalled();
+
+    await sizes.desktopOpened("s1", true);
+    expect(apply).toHaveBeenCalledExactlyOnceWith("s1", 120, 40);
+    expect(sizes.current("s1")).toEqual({ cols: 120, rows: 40, owner: "desktop" });
+  });
+
   it("repaints at the last desktop size without changing state or publishing it", async () => {
     const { apply, sizes, changes } = arbiter();
     sizes.hostStarted("s", 120, 40);

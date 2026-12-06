@@ -862,6 +862,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     if (sessionId !== null && typeof sessionId !== "string") throw new Error("Selected session id is invalid");
     const snapshot = await dependencies.coordinator.select(projectId, sessionId);
     dependencies.onSessionSelected?.(sessionId);
+    if (sessionId !== null) dependencies.onSessionOpened?.(sessionId);
     return snapshot;
   });
   ipc.handle("terminals:set-exposed-sessions", (_event, sessionIds: unknown) => {

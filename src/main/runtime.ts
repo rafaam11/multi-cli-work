@@ -1362,6 +1362,11 @@ export async function createDesktopRuntime(
       attention.markSeen(sessionId);
       void remoteHub.desktopViewed(sessionId).catch(error => console.error("Mobile seen update failed", error));
     },
+    onSessionOpened(sessionId) {
+      // 세션을 여는 것도 손대는 것이다 — 포커스된 메인 창에서 고르면 원격이 쥔 크기를 되찾는다.
+      const focused = mainWindowState(host.getMainWindow()).focused;
+      void sizes.desktopOpened(sessionId, focused).catch(error => console.error("Failed to reclaim terminal size", error));
+    },
     onExposedSessions(sessionIds) {
       mobileExposedSessions = new Set(sessionIds);
       void remoteHub.desktopViewed().catch(error => console.error("Mobile seen update failed", error));

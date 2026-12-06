@@ -95,6 +95,16 @@ export class TerminalSizeArbiter {
     }
   }
 
+  /**
+   * 호스트 사용자가 메인 창에서 그 세션을 골랐다. 여는 것도 손대는 것이라 기기가 쥔 크기를 되찾는다 —
+   * 원격 창은 세션을 바꿔도 크기를 쥔 채 두므로(keepSize) 고른 패인이 원격 크기로 감겨 보이지 않게.
+   * 창에 포커스가 없으면(사람이 앞에 없다) 그대로 둔다. 보이는 패인이 바뀐 것만으로는 부르지 않는다.
+   */
+  async desktopOpened(sessionId: string, focused: boolean): Promise<void> {
+    if (!focused || !this.owners.has(sessionId)) return;
+    await this.reclaim(sessionId);
+  }
+
   async deviceResize(deviceId: string, sessionId: string, cols: number, rows: number): Promise<void> {
     await this.resize(sessionId, cols, rows);
     this.owners.set(sessionId, deviceId);

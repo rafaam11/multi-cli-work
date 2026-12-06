@@ -372,6 +372,8 @@ export interface MainIpcDependencies {
   editAgents(): Promise<void>;
   attentionState(): Record<string, SessionAttention>;
   onSessionSelected?(sessionId: string | null): void;
+  /** 메인 창에서 사용자가 세션을 골랐다(terminals:select). 패인이 보이게 된 것(set-visible-sessions)은 아니다. */
+  onSessionOpened?(sessionId: string): void;
   onExposedSessions?(sessionIds: string[]): void;
   /** 메인 창의 렌더러가 보낸 요청인지. 없으면(테스트) 모든 요청을 받는다. */
   isTrustedSender?(event: unknown): boolean;

@@ -42,6 +42,25 @@ interface OpenWindow {
 
 const UNREACHABLE = "호스트에 연결하지 못했습니다. 그 PC의 앱이 켜져 있는지와 Tailscale 연결을 확인하세요";
 
+/** 데스크 앱이 들어가는 최소 콘텐츠 크기. 옛 호스트 UI도 760px 이상이면 넓은 배치를 쓴다. */
+const MIN_CONTENT = { width: 800, height: 500 } as const;
+
+/**
+ * 복원한 창은 저장한 테두리 포함 크기(getNormalBounds)로 열려서 minWidth·minHeight도 테두리 기준이 된다.
+ * 처음 여는 창(useContentSize)과 같게 콘텐츠 800×500을 지킨다 — 최소를 테두리만큼 늘리고, 그보다 작게
+ * 저장된 창(옛 테두리 기준 최소)은 콘텐츠를 최소로 키운다.
+ */
+function keepContentMinimum(window: BrowserWindow): void {
+  const frame = window.getBounds();
+  const content = window.getContentBounds();
+  const extraWidth = Math.max(0, frame.width - content.width);
+  const extraHeight = Math.max(0, frame.height - content.height);
+  window.setMinimumSize(MIN_CONTENT.width + extraWidth, MIN_CONTENT.height + extraHeight);
+  if (content.width < MIN_CONTENT.width || content.height < MIN_CONTENT.height) {
+    window.setContentSize(Math.max(content.width, MIN_CONTENT.width), Math.max(content.height, MIN_CONTENT.height));
+  }
+}
+
 /** 응답 없는 호스트를 기다리는 한도. 꺼진 Tailscale 기기는 TCP 타임아웃까지 수십 초를 끈다. */
 export const REMOTE_WINDOW_LOAD_TIMEOUT_MS = 15_000;
 
@@ -126,9 +145,9 @@ export class RemoteWindows {
             // 기본 크기는 콘텐츠 기준이다 — 창 테두리만큼 모자라면 최소 크기에서 넓은 화면이 폰 화면으로 바뀐다.
             useContentSize: true,
           }),
-      // 데스크 앱이 들어가는 최소 크기. 옛 호스트 UI도 760px 이상이면 넓은 배치를 쓴다.
-      minWidth: 800,
-      minHeight: 500,
+      // 처음 여는 창은 콘텐츠 기준(useContentSize)이고, 복원한 창은 만든 뒤 keepContentMinimum이 맞춘다.
+      minWidth: MIN_CONTENT.width,
+      minHeight: MIN_CONTENT.height,
       show: false,
       backgroundColor: "#101214",
       title: `${pairing.hostName} — 원격`,
@@ -141,6 +160,7 @@ export class RemoteWindows {
         webviewTag: false,
       },
     });
+    if (restored) keepContentMinimum(window);
     const contents = window.webContents;
     const id = contents.id;
     const origin = new URL(url).origin;

@@ -53,6 +53,11 @@ function fakeWindow(id: number) {
     maximize: vi.fn(),
     isMaximized: vi.fn(() => false),
     getNormalBounds: vi.fn(() => ({ x: 0, y: 0, width: 1200, height: 800 })),
+    // 창 테두리(Windows 기본 16×39)를 뺀 것이 콘텐츠다.
+    getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1200, height: 800 })),
+    getContentBounds: vi.fn(() => ({ x: 8, y: 31, width: 1184, height: 761 })),
+    setMinimumSize: vi.fn(),
+    setContentSize: vi.fn(),
   };
   return { window, contents, windowEvents, sessionEvents, session };
 }
@@ -162,6 +167,32 @@ describe("RemoteWindows", () => {
     const { show, maximize } = fakes[0]!.window;
     expect(maximize).toHaveBeenCalledOnce();
     expect(show.mock.invocationCallOrder[0]).toBeLessThan(maximize.mock.invocationCallOrder[0]!);
+  });
+
+  it("keeps at least 800x500 of content in a restored window, whose saved size counts the frame", async () => {
+    // 옛 최소(테두리 포함 800×500)로 저장된 창 — 콘텐츠는 784×461이다.
+    const saved = { x: 100, y: 50, width: 800, height: 500, maximized: false };
+    const { windows, createWindow, fakes } = setup(PAIRING, saved);
+    createWindow.mockImplementationOnce(() => {
+      const fake = fakeWindow(100);
+      fake.window.getBounds.mockReturnValue({ x: 100, y: 50, width: 800, height: 500 });
+      fake.window.getContentBounds.mockReturnValue({ x: 108, y: 81, width: 784, height: 461 });
+      fakes.push(fake);
+      return fake.window as unknown as BrowserWindow;
+    });
+    await windows.open("host-1");
+    const { setMinimumSize, setContentSize, show } = fakes[0]!.window;
+    expect(setMinimumSize).toHaveBeenCalledExactlyOnceWith(816, 539);
+    expect(setContentSize).toHaveBeenCalledExactlyOnceWith(800, 500);
+    expect(setContentSize.mock.invocationCallOrder[0]).toBeLessThan(show.mock.invocationCallOrder[0]!);
+  });
+
+  it("leaves a restored window that is already big enough at its saved size", async () => {
+    const saved = { x: 100, y: 50, width: 1000, height: 700, maximized: false };
+    const { windows, fakes } = setup(PAIRING, saved);
+    await windows.open("host-1");
+    expect(fakes[0]!.window.setMinimumSize).toHaveBeenCalledExactlyOnceWith(816, 539);
+    expect(fakes[0]!.window.setContentSize).not.toHaveBeenCalled();
   });
 
   it("saves the normal bounds and the maximized state when the window closes", async () => {

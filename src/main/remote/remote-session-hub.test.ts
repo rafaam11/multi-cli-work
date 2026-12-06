@@ -503,6 +503,25 @@ describe("RemoteSessionHub session management", () => {
     expect(resize).not.toHaveBeenCalled();
   });
 
+  it("answers an attach to a session the host no longer has with removed, not a refusal", async () => {
+    const { handle, sent, hello, gateway } = setup();
+    await hello();
+    // 떨어져 있는 동안 지워진 세션 — 다시 붙은 화면이 welcome을 받자마자 attach를 다시 보낸다.
+    gateway.list.mockReturnValue([]);
+    // 진짜 코디네이터는 모르는 세션에 던진다(terminal-coordinator.ts attach).
+    gateway.attach.mockRejectedValueOnce(new Error("Unknown terminal session: gone"));
+    const before = sent.length;
+    handle.receive('{"type":"attach","sessionId":"gone"}');
+    await flush();
+    expect(sent.slice(before)).toEqual([{ type: "removed", sessionId: "gone" }]);
+    expect(gateway.attach).not.toHaveBeenCalled();
+    // 붙지 않았으니 그 세션의 입력은 받지 않는다.
+    handle.receive('{"type":"write","sessionId":"gone","data":"x"}');
+    await flush();
+    expect(gateway.write).not.toHaveBeenCalled();
+    expect(sent.some((message) => message.type === "error")).toBe(false);
+  });
+
   it("does not try to give a removed session's size back when its viewer leaves", async () => {
     const { handle, sent, emit, hello, attachWith, sizes, resize } = setup();
     await hello();

@@ -13,6 +13,7 @@ import { emptyDriveStatus, type CrossPcEntry, type CrossPcReadResult } from "../
 function setup(
   options: {
     onSessionSelected?: (sessionId: string | null) => void;
+    onSessionOpened?: (sessionId: string) => void;
     isTrustedSender?: (event: unknown) => boolean;
     noHandoff?: boolean;
   } = {},
@@ -332,6 +333,7 @@ function setup(
     editAgents: vi.fn(async () => undefined),
     attentionState: vi.fn(() => ({ "session-1": "input" as const })),
     onSessionSelected: options.onSessionSelected,
+    onSessionOpened: options.onSessionOpened,
     isTrustedSender: options.isTrustedSender,
     settings: settingsGateway,
     pcRoots: pcRootsGateway,
@@ -482,6 +484,20 @@ describe("main IPC boundary", () => {
     await handlers.get("terminals:select")!({}, "project-1", "session-1");
 
     expect(onSessionSelected).toHaveBeenCalledWith("session-1");
+  });
+
+  it("tells main that the host user opened a session only on a selection, not on pane exposure", async () => {
+    const onSessionOpened = vi.fn();
+    const { handlers } = setup({ onSessionOpened });
+
+    await handlers.get("terminals:set-visible-sessions")!({}, ["session-1", "session-2"]);
+    expect(onSessionOpened).not.toHaveBeenCalled();
+
+    await handlers.get("terminals:select")!({}, "project-1", null);
+    expect(onSessionOpened).not.toHaveBeenCalled();
+
+    await handlers.get("terminals:select")!({}, "project-1", "session-1");
+    expect(onSessionOpened).toHaveBeenCalledExactlyOnceWith("session-1");
   });
 
   it("answers the renderer's unread state request from the attention tracker", async () => {

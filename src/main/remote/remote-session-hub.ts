@@ -239,6 +239,13 @@ export class RemoteSessionHub {
         });
         return;
       case "attach": {
+        // 떨어져 있는 동안 지워진 세션. 다시 붙은 화면은 welcome을 받자마자 열어 둔 세션에 attach를 다시
+        // 보낸다 — 거절(내부 오류 문구)이 아니라 지워졌다고 알린다. 화면은 지워진 세션과 같은 길로 떠난다.
+        if (!this.options.gateway.list().some((session) => session.id === message.sessionId)) {
+          client.held.delete(message.sessionId);
+          client.connection.send({ type: "removed", sessionId: message.sessionId });
+          return;
+        }
         // 먼저 붙여 두어야 attach가 도는 동안 나온 출력도 전달된다. 클라이언트가 sequence로 중복을 버린다.
         client.attached.add(message.sessionId);
         client.held.delete(message.sessionId);
