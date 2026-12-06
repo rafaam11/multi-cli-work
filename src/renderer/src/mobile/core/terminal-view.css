@@ -1,0 +1,15 @@
+/*
+ * 세션 하나를 그리는 터미널(TerminalView). 배치는 앱이 정하고, 이 상자는 받은 자리를 다 채운다.
+ * 터미널은 절대 위치 상자(.t-host)에 연다 — FitAddon은 부모의 padding을 빼지 않아서, 틀에 padding을 주면
+ * 열이 넘친다(메인 창 index.css의 같은 주석). 상자 크기는 내용과 무관하므로 PTY가 커져도 측정이 흔들리지 않는다.
+ */
+.t-view { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+/* 양보(.t-yielded)한 동안은 PTY 크기로 그리고, 이 기본 규칙대로 넘치는 부분을 자른다. */
+.t-host { position: absolute; inset: 2px 0 0 4px; overflow: hidden; }
+/* 호스트 크기 유지: PTY 크기로 그리고 가로로 스크롤한다. */
+.t-pinned .t-host { overflow-x: auto; }
+/* 측정을 얼린 동안(입력 패널·키보드): 최근 줄이 보이게 아래에 맞춰 자른다. */
+.t-frozen .t-host { display: flex; flex-direction: column; justify-content: flex-end; }
+.t-frozen .t-host > .xterm { flex: 0 0 auto; }
+/* xterm.css가 viewport를 검게 칠해 마지막 줄 아래로 띠가 비친다 — 라이트에서 특히. 데스크톱과 같은 처리. */
+.t-host .xterm .xterm-viewport { background-color: var(--bg); }

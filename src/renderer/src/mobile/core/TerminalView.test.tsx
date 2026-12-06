@@ -1,0 +1,380 @@
+import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { createRef, type Ref } from "react";
+import { sizeMarker } from "@shared/terminal-replay";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RemoteServerMessage, RemoteSessionSummary } from "@shared/remote-types";
+import type { RemoteClient } from "../remote-client";
+import {
+  fakeClient,
+  fitHarness,
+  keyEvent,
+  resetFakes,
+  searchHarness,
+  terminals,
+  xtermHarness,
+} from "./test-fakes";
+import { TerminalView, type TerminalViewHandle, type TerminalViewProps } from "./TerminalView";
+
+vi.mock("@xterm/xterm", () => import("./test-fakes").then((m) => m.xtermModule));
+vi.mock("@xterm/addon-fit", () => import("./test-fakes").then((m) => m.fitModule));
+vi.mock("@xterm/addon-search", () => import("./test-fakes").then((m) => m.searchModule));
+vi.mock("@xterm/xterm/css/xterm.css", () => ({}));
+
+const SESSION: RemoteSessionSummary = {
+  id: "s1",
+  projectId: "p",
+  projectName: "A",
+  kind: "claude",
+  label: "리팩터",
+  status: "working",
+  updatedAt: "",
+};
+
+type ViewProps = Partial<TerminalViewProps> & { client: RemoteClient };
+
+function view(props: ViewProps, ref?: Ref<TerminalViewHandle>) {
+  return (
+    <TerminalView
+      ref={ref}
+      session={SESSION}
+      deviceId="d"
+      variant="phone"
+      fontSize={11}
+      lineHeight={1.2}
+      pinned={false}
+      {...props}
+    />
+  );
+}
+
+type Deliver = (message: RemoteServerMessage) => void;
+
+/** 서버가 붙었다고 알린다. PTY는 호스트 크기(160×50)다. */
+const attached = (deliver: Deliver, sizeOwner = "desktop") =>
+  act(() => deliver({ type: "attached", sessionId: "s1", replay: "", sequence: 1, cols: 160, rows: 50, sizeOwner }));
+
+const sized = (deliver: Deliver, sizeOwner: string, cols = 160, rows = 50) =>
+  act(() => deliver({ type: "size", sessionId: "s1", cols, rows, sizeOwner }));
+
+const RESIZE = { type: "resize", sessionId: "s1", cols: 100, rows: 30 };
+
+/** 손가락이나 마우스로 누르고 뗀다. jsdom에는 PointerEvent가 없어서 MouseEvent에 pointerId를 얹는다. */
+function press(target: Element, from: { x: number; y: number }, to = from) {
+  const fire = (type: string, at: { x: number; y: number }) => {
+    const event = new MouseEvent(type, { bubbles: true, clientX: at.x, clientY: at.y, button: 0 });
+    Object.defineProperty(event, "pointerId", { value: 1 });
+    act(() => {
+      target.dispatchEvent(event);
+    });
+  };
+  fire("pointerdown", from);
+  fire("pointerup", to);
+}
+
+beforeEach(() => resetFakes());
+afterEach(cleanup);
+
+describe("TerminalView", () => {
+  it("lifts glyph contrast on a light host's terminal, as the desktop does, without a new terminal", async () => {
+    render(view({ client: fakeClient().client }));
+    const terminal = terminals.at(-1)!;
+    expect(terminal.options.minimumContrastRatio).toBe(1);
+
+    document.documentElement.dataset.theme = "light";
+    await waitFor(() => expect(terminal.options.minimumContrastRatio).toBe(4.5));
+    expect((terminal.options.theme as { background?: string }).background).toBe("#ffffff");
+    expect(terminals).toHaveLength(1);
+    delete document.documentElement.dataset.theme;
+  });
+
+  it("parses historical sizes before restoring the latest live size, including a split CSI", async () => {
+    const { client, deliver } = fakeClient();
+    const ready = vi.fn();
+    render(view({ client, onReady: ready }));
+    xtermHarness.hold = true;
+    act(() => deliver({ type: "attached", sessionId: "s1", replay: `${sizeMarker(120, 40)}WIDE\x1b[${sizeMarker(60, 20)}2JNARROW`,
+      sequence: 7, cols: 100, rows: 30, sizeOwner: "desktop" }));
+    act(() => deliver({ type: "size", sessionId: "s1", cols: 90, rows: 25, sizeOwner: "desktop" }));
+    act(() => deliver({ type: "data", sessionId: "s1", data: "LIVE", sequence: 8 }));
+    expect(xtermHarness.events).toEqual([]);
+    act(() => { for (const parse of xtermHarness.callbacks.splice(0)) parse(); });
+    expect(xtermHarness.events).toEqual([
+      "resize:120x40", "write:120x40:WIDE\x1b[", "resize:60x20", "write:60x20:2JNARROW",
+      "resize:90x25", "write:90x25:LIVE",
+    ]);
+    await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
+  });
+
+  it("never resizes or signals ready from callbacks after the screen closes", async () => {
+    const { client, deliver } = fakeClient();
+    const ready = vi.fn();
+    const { unmount } = render(view({ client, onReady: ready }));
+    xtermHarness.hold = true;
+    act(() => deliver({ type: "attached", sessionId: "s1", replay: `${sizeMarker(120, 40)}WIDE`,
+      sequence: 7, cols: 100, rows: 30, sizeOwner: "desktop" }));
+    unmount();
+    act(() => { for (const parse of xtermHarness.callbacks.splice(0)) parse(); });
+    expect(xtermHarness.events.filter(event => event.startsWith("resize:"))).toEqual([]);
+    expect(ready).not.toHaveBeenCalledWith(true);
+  });
+
+  it("attaches again when its session starts running again, whoever restarted it", () => {
+    const { client, deliver, sentOf } = fakeClient();
+    const { rerender } = render(view({ client, session: { ...SESSION, status: "exited" } }));
+    expect(sentOf("attach")).toHaveLength(1);
+    // started는 재시작을 요청한 연결에만 온다 — 다른 기기나 호스트가 재시작하면 오지 않으니 신호로 쓰지 않는다.
+    act(() => deliver({ type: "started", sessionId: "s1" }));
+    expect(sentOf("attach")).toHaveLength(1);
+    rerender(view({ client, session: { ...SESSION, status: "starting" } }));
+    expect(sentOf("attach")).toHaveLength(2);
+    rerender(view({ client, session: { ...SESSION, status: "working" } }));
+    expect(sentOf("attach")).toHaveLength(2);
+  });
+
+  it("takes the size on open: attach, then resize after attached", () => {
+    const { client, deliver, sent } = fakeClient();
+    render(view({ client }));
+    expect(sent()).toEqual([{ type: "attach", sessionId: "s1" }]);
+    attached(deliver, "desktop");
+    expect(sent()).toEqual([{ type: "attach", sessionId: "s1" }, RESIZE]);
+  });
+
+  it("claims with a resize before the keystroke when yielded", () => {
+    const { client, deliver, sent, sentOf } = fakeClient();
+    const onMode = vi.fn();
+    render(view({ client, onMode }));
+    attached(deliver, "desktop");
+    sized(deliver, "desktop");
+    const terminal = terminals.at(-1)!;
+    // 수식 키만 누른 것은 입력이 아니다.
+    act(() => void terminal.keyHandler!(keyEvent("Shift", { shiftKey: true })));
+    expect(sentOf("resize")).toHaveLength(1);
+
+    act(() => {
+      terminal.keyHandler!(keyEvent("a"));
+      terminal.emitData("a");
+    });
+    expect(sent().slice(-2)).toEqual([RESIZE, { type: "write", sessionId: "s1", data: "a" }]);
+    expect(onMode.mock.calls.slice(-2).map(([mode]) => mode)).toEqual(["yielded", "own"]);
+  });
+
+  it("does not claim on automatic replies", () => {
+    const { client, deliver, sent, sentOf } = fakeClient();
+    render(view({ client }));
+    attached(deliver, "desktop");
+    sized(deliver, "desktop");
+    act(() => terminals.at(-1)!.emitData("\x1b[?1;2c"));
+    expect(sent().at(-1)).toEqual({ type: "write", sessionId: "s1", data: "\x1b[?1;2c" });
+    expect(sentOf("resize")).toHaveLength(1);
+  });
+
+  it("does not claim on a click that ends a selection", () => {
+    const { client, deliver, sentOf } = fakeClient();
+    render(view({ client }));
+    attached(deliver, "desktop");
+    sized(deliver, "desktop");
+    const element = terminals.at(-1)!.element!;
+
+    xtermHarness.selection = true;
+    press(element, { x: 10, y: 10 });
+    expect(sentOf("resize")).toHaveLength(1);
+    // 끌기(스크롤·선택)도 누르기가 아니다.
+    xtermHarness.selection = false;
+    press(element, { x: 10, y: 10 }, { x: 10, y: 80 });
+    expect(sentOf("resize")).toHaveLength(1);
+
+    press(element, { x: 10, y: 10 });
+    expect(sentOf("resize")).toHaveLength(2);
+  });
+
+  it("sends input through the handle, claiming first only when yielded", () => {
+    const { client, deliver, sent, sentOf } = fakeClient();
+    const handle = createRef<TerminalViewHandle>();
+    render(view({ client }, handle));
+    attached(deliver, "desktop");
+    act(() => handle.current!.send("1"));
+    expect(sentOf("resize")).toHaveLength(1);
+    expect(sent().at(-1)).toEqual({ type: "write", sessionId: "s1", data: "1" });
+
+    sized(deliver, "desktop");
+    act(() => handle.current!.send("2"));
+    expect(sent().slice(-2)).toEqual([RESIZE, { type: "write", sessionId: "s1", data: "2" }]);
+  });
+
+  it("gives the size back on the phone when it leaves while own", () => {
+    const { client, deliver, sent } = fakeClient();
+    const { unmount } = render(view({ client }));
+    attached(deliver, "desktop");
+    unmount();
+    expect(sent().slice(-2)).toEqual([
+      { type: "releaseSize", sessionId: "s1" },
+      { type: "detach", sessionId: "s1" },
+    ]);
+  });
+
+  it("keeps the size on the desk when it leaves while own", () => {
+    const { client, deliver, sent, sentOf } = fakeClient();
+    const { unmount } = render(view({ client, variant: "desk" }));
+    attached(deliver, "desktop");
+    unmount();
+    expect(sent().at(-1)).toEqual({ type: "detach", sessionId: "s1", keepSize: true });
+    expect(sentOf("releaseSize")).toEqual([]);
+  });
+
+  it("leaves a yielded desk session with a plain detach", () => {
+    const { client, deliver, sent, sentOf } = fakeClient();
+    const { unmount } = render(view({ client, variant: "desk" }));
+    attached(deliver, "desktop");
+    sized(deliver, "desktop");
+    unmount();
+    expect(sent().at(-1)).toStrictEqual({ type: "detach", sessionId: "s1" });
+    expect(sentOf("releaseSize")).toEqual([]);
+  });
+
+  it("searches with the search addon on the desk", () => {
+    const desk = createRef<TerminalViewHandle>();
+    const { unmount } = render(view({ client: fakeClient().client, variant: "desk" }, desk));
+    expect(desk.current!.findNext("abc")).toBe(true);
+    expect(desk.current!.findPrevious("abc")).toBe(true);
+    desk.current!.clearSearch();
+    expect(searchHarness.calls).toEqual(["next:abc", "prev:abc", "clear"]);
+    unmount();
+
+    // 폰에는 검색이 없다.
+    const phone = createRef<TerminalViewHandle>();
+    render(view({ client: fakeClient().client }, phone));
+    expect(phone.current!.findNext("abc")).toBe(false);
+    expect(searchHarness.calls).toHaveLength(3);
+  });
+
+  it("reports who holds the size along with the mode", () => {
+    const { client, deliver } = fakeClient();
+    const onMode = vi.fn();
+    render(view({ client, onMode }));
+    attached(deliver, "desktop");
+    sized(deliver, "d", 100, 30);
+    sized(deliver, "phone-2");
+    sized(deliver, "desktop");
+    sized(deliver, "desktop");
+    expect(onMode.mock.calls).toEqual([
+      ["own", null],
+      ["own", "desktop"],
+      ["own", "d"],
+      ["yielded", "phone-2"],
+      ["yielded", "desktop"],
+    ]);
+  });
+
+  it("marks a yielded, pinned or frozen view for clipping and scrolling", () => {
+    const { client, deliver } = fakeClient();
+    const { container, rerender } = render(view({ client }));
+    const root = () => container.firstElementChild!;
+    expect(root()).toHaveClass("t-view");
+    expect(root()).not.toHaveClass("t-yielded");
+    attached(deliver, "desktop");
+    sized(deliver, "desktop");
+    expect(root()).toHaveClass("t-yielded");
+    rerender(view({ client, pinned: true }));
+    expect(root()).toHaveClass("t-pinned");
+    expect(root()).not.toHaveClass("t-yielded");
+    rerender(view({ client, pinned: true, frozen: true }));
+    expect(root()).toHaveClass("t-frozen");
+    expect(terminals).toHaveLength(1);
+  });
+});
+
+describe("TerminalView measuring", () => {
+  let observers: Array<() => void> = [];
+  const observe = () => act(() => observers.forEach((notify) => notify()));
+  const settle = () => act(() => void vi.advanceTimersByTime(100));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    observers = [];
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          observers.push(() => callback());
+        }
+        observe(): void {}
+        disconnect(): void {}
+      },
+    );
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("changes the font size without a new terminal and re-measures", () => {
+    const { client, deliver, sentOf } = fakeClient();
+    const onMeasured = vi.fn();
+    const { rerender } = render(view({ client, fontSize: 11, onMeasured }));
+    attached(deliver, "desktop");
+    settle();
+    expect(sentOf("resize")).toEqual([RESIZE]);
+
+    fitHarness.proposal = { cols: 80, rows: 24 };
+    rerender(view({ client, fontSize: 13, onMeasured }));
+    settle();
+    expect(terminals).toHaveLength(1);
+    expect(terminals[0]!.options.fontSize).toBe(13);
+    expect(sentOf("resize")).toEqual([RESIZE, { type: "resize", sessionId: "s1", cols: 80, rows: 24 }]);
+    expect(onMeasured).toHaveBeenLastCalledWith({ cols: 80, rows: 24 });
+  });
+
+  it("sends no size while frozen and the new size when unfrozen", () => {
+    const { client, deliver, sentOf } = fakeClient();
+    const { rerender } = render(view({ client }));
+    attached(deliver, "desktop");
+    rerender(view({ client, frozen: true }));
+
+    fitHarness.proposal = { cols: 120, rows: 18 };
+    observe();
+    settle();
+    expect(sentOf("resize")).toEqual([RESIZE]);
+
+    fitHarness.proposal = { cols: 120, rows: 30 };
+    rerender(view({ client, frozen: false }));
+    settle();
+    expect(sentOf("resize")).toEqual([RESIZE, { type: "resize", sessionId: "s1", cols: 120, rows: 30 }]);
+  });
+
+  it("claims on a desk window resize", () => {
+    const { client, deliver, sentOf } = fakeClient();
+    const onMode = vi.fn();
+    render(view({ client, variant: "desk", onMode }));
+    attached(deliver, "desktop");
+    sized(deliver, "desktop");
+    expect(onMode).toHaveBeenLastCalledWith("yielded", "desktop");
+
+    act(() => void window.dispatchEvent(new Event("resize")));
+    expect(sentOf("resize")).toHaveLength(1);
+    settle();
+    expect(sentOf("resize")).toHaveLength(2);
+    expect(onMode).toHaveBeenLastCalledWith("own", "desktop");
+  });
+
+  it("sends one resize for a burst of window resizes and area changes", () => {
+    const { client, deliver, sentOf } = fakeClient();
+    render(view({ client, variant: "desk" }));
+    attached(deliver, "d");
+    expect(sentOf("resize")).toHaveLength(1);
+
+    for (let step = 0; step < 4; step += 1) {
+      act(() => void window.dispatchEvent(new Event("resize")));
+      observe();
+      act(() => void vi.advanceTimersByTime(10));
+    }
+    settle();
+    // 가져오기는 PTY가 이미 같은 크기여도 보낸다 — 그래도 한 묶음에 한 번이다.
+    expect(sentOf("resize")).toHaveLength(2);
+
+    observe();
+    settle();
+    expect(sentOf("resize")).toHaveLength(2);
+  });
+});
