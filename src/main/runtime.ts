@@ -12,6 +12,7 @@ import {
   Notification,
   powerMonitor,
   safeStorage,
+  screen,
   shell,
   utilityProcess,
 } from "electron";
@@ -157,6 +158,7 @@ import { RemoteHostRegistry } from "./remote-client/host-registry";
 import { pairWithHost } from "./remote-client/pair-host";
 import { createRemoteHostsService } from "./remote-client/remote-hosts-service";
 import { RemoteWindows } from "./remote-client/remote-windows";
+import { createWindowBoundsStore } from "./remote-client/remote-window-bounds";
 import { HostStatusLink } from "./remote-client/host-status-link";
 import { HostStatusLinks } from "./remote-client/host-status-links";
 import { createStatusSocket } from "./remote-client/status-socket";
@@ -895,6 +897,8 @@ export async function createDesktopRuntime(
     pairing: (hostId) => remoteHostRegistry.pairing(hostId),
     onUnpaired: (hostId) => remoteHosts.unpaired(hostId),
     showMainWindow,
+    bounds: createWindowBoundsStore(path.join(userData, "remote-windows.json")),
+    workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
   });
   // 원격 창을 닫아 둔 동안에도 그 PC의 세션이 사람을 기다리면 알 수 있게, 페어링된 호스트마다
   // 출력 없이 상태만 받는 연결을 하나씩 유지한다.

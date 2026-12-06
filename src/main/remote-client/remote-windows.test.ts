@@ -3,6 +3,7 @@
 import type { BrowserWindow } from "electron";
 import { describe, expect, it, vi } from "vitest";
 import type { HostPairing } from "./host-registry";
+import type { SavedWindowBounds, WindowBoundsStore } from "./remote-window-bounds";
 import {
   REMOTE_SHELL_CHANNELS,
   REMOTE_WINDOW_LOAD_TIMEOUT_MS,
@@ -18,9 +19,14 @@ function fakeWindow(id: number) {
   const windowEvents = new Map<string, Listener>();
   const sessionEvents = new Map<string, Listener>();
   let destroyed = false;
-  const close = () => {
+  const destroy = () => {
     destroyed = true;
     windowEvents.get("closed")?.();
+  };
+  // 실제 창은 close 이벤트를 먼저 내고 닫힌다. destroy()는 close 이벤트 없이 부순다.
+  const close = () => {
+    windowEvents.get("close")?.();
+    destroy();
   };
   const session = {
     setPermissionRequestHandler: vi.fn(),
@@ -43,14 +49,24 @@ function fakeWindow(id: number) {
     show: vi.fn(),
     focus: vi.fn(),
     close: vi.fn(close),
-    destroy: vi.fn(close),
+    destroy: vi.fn(destroy),
+    maximize: vi.fn(),
+    isMaximized: vi.fn(() => false),
+    getNormalBounds: vi.fn(() => ({ x: 0, y: 0, width: 1200, height: 800 })),
   };
   return { window, contents, windowEvents, sessionEvents, session };
 }
 
 const PAIRING: HostPairing = { hostId: "host-1", hostName: "회사PC", address: "100.64.0.9:47821", deviceId: "dev-1", token: "tok" };
 
-function setup(pairing: HostPairing | null = PAIRING) {
+function setup(pairing: HostPairing | null = PAIRING, saved: SavedWindowBounds | null = null) {
+  const store = new Map<string, SavedWindowBounds>();
+  if (saved) store.set("host-1", saved);
+  const bounds: WindowBoundsStore = {
+    get: vi.fn((hostId: string) => store.get(hostId) ?? null),
+    set: vi.fn((hostId: string, value: SavedWindowBounds) => void store.set(hostId, value)),
+  };
+  const workAreas = vi.fn(() => [{ x: 0, y: 0, width: 1920, height: 1040 }]);
   const fakes: Array<ReturnType<typeof fakeWindow>> = [];
   const channels = new Map<string, (event: RemoteShellEvent) => void>();
   const createWindow = vi.fn((_options: Electron.BrowserWindowConstructorOptions) => {
@@ -67,13 +83,15 @@ function setup(pairing: HostPairing | null = PAIRING) {
     pairing: vi.fn(async () => pairing),
     onUnpaired,
     showMainWindow,
+    bounds,
+    workAreas,
   });
   const ask = (channel: string, event: Omit<RemoteShellEvent, "returnValue">) => {
     const full: RemoteShellEvent = { ...event };
     channels.get(channel)!(full);
     return full.returnValue;
   };
-  return { windows, fakes, createWindow, onUnpaired, showMainWindow, ask };
+  return { windows, fakes, createWindow, onUnpaired, showMainWindow, ask, bounds, workAreas };
 }
 
 const HOST_FRAME = { url: "http://100.64.0.9:47821/mobile/", parent: null };
@@ -100,7 +118,7 @@ describe("RemoteWindows", () => {
     });
     expect(options.title).toBe("회사PC — 원격");
     // 최소 크기는 콘텐츠 기준이어야 한다 — 창 테두리만큼 모자라면 넓은 화면이 폰 화면으로 바뀐다.
-    expect(options).toMatchObject({ minWidth: 900, useContentSize: true });
+    expect(options).toMatchObject({ minWidth: 800, useContentSize: true });
     const fake = fakes[0]!;
     expect(fake.window.loadURL).toHaveBeenCalledWith("http://100.64.0.9:47821/mobile/");
     expect(fake.window.show).toHaveBeenCalled();
@@ -123,6 +141,46 @@ describe("RemoteWindows", () => {
     const download = { preventDefault: vi.fn() };
     fake.sessionEvents.get("will-download")!(download);
     expect(download.preventDefault).toHaveBeenCalledOnce();
+  });
+
+  it("opens at 1200x800 content with an 800x500 minimum when nothing was saved", async () => {
+    const { windows, createWindow, fakes } = setup();
+    await windows.open("host-1");
+    const options = createWindow.mock.calls[0]![0];
+    expect(options).toMatchObject({ width: 1200, height: 800, minWidth: 800, minHeight: 500, useContentSize: true });
+    expect(options.x).toBeUndefined();
+    expect(fakes[0]!.window.maximize).not.toHaveBeenCalled();
+  });
+
+  it("restores saved bounds and maximizes after showing", async () => {
+    const saved = { x: 100, y: 50, width: 1000, height: 700, maximized: true };
+    const { windows, createWindow, fakes } = setup(PAIRING, saved);
+    await windows.open("host-1");
+    const options = createWindow.mock.calls[0]![0];
+    expect(options).toMatchObject({ x: 100, y: 50, width: 1000, height: 700, minWidth: 800, minHeight: 500 });
+    expect(options.useContentSize).toBeFalsy();
+    const { show, maximize } = fakes[0]!.window;
+    expect(maximize).toHaveBeenCalledOnce();
+    expect(show.mock.invocationCallOrder[0]).toBeLessThan(maximize.mock.invocationCallOrder[0]!);
+  });
+
+  it("saves the normal bounds and the maximized state when the window closes", async () => {
+    const { windows, fakes, bounds } = setup();
+    await windows.open("host-1");
+    fakes[0]!.window.getNormalBounds.mockReturnValue({ x: 30, y: 40, width: 900, height: 650 });
+    fakes[0]!.window.isMaximized.mockReturnValue(true);
+    windows.closeHost("host-1");
+    expect(bounds.set).toHaveBeenCalledWith("host-1", { x: 30, y: 40, width: 900, height: 650, maximized: true });
+  });
+
+  it("drops saved bounds that no longer fit a screen", async () => {
+    const saved = { x: 3000, y: 100, width: 1000, height: 700, maximized: true };
+    const { windows, createWindow, fakes } = setup(PAIRING, saved);
+    await windows.open("host-1");
+    const options = createWindow.mock.calls[0]![0];
+    expect(options).toMatchObject({ width: 1200, height: 800, useContentSize: true });
+    expect(options.x).toBeUndefined();
+    expect(fakes[0]!.window.maximize).not.toHaveBeenCalled();
   });
 
   it("hands the token only to the host's own main frame", async () => {

@@ -1,6 +1,7 @@
 import type { BrowserWindow, BrowserWindowConstructorOptions, Session } from "electron";
 import { isSameOriginNavigation, secureBrowserWindow } from "../window-security";
 import type { HostPairing } from "./host-registry";
+import { fitsOnScreen, type WindowBoundsStore } from "./remote-window-bounds";
 
 /** preload(src/preload/remote-shell.ts)와 맞춘 채널. 그 파일은 electron만 import하므로 문자열을 따로 적는다. */
 export const REMOTE_SHELL_CHANNELS = {
@@ -25,6 +26,10 @@ export interface RemoteWindowsOptions {
   /** 호스트가 이 기기의 토큰을 거절했다. */
   onUnpaired(hostId: string): Promise<void>;
   showMainWindow(): void;
+  /** 호스트별 창 위치·크기. 없으면 기억하지 않는다. */
+  bounds?: WindowBoundsStore;
+  /** 지금 연결된 화면들의 작업 영역. 저장된 위치가 아직 화면 안인지 가리는 데 쓴다. */
+  workAreas?(): Array<{ x: number; y: number; width: number; height: number }>;
 }
 
 interface OpenWindow {
@@ -109,13 +114,21 @@ export class RemoteWindows {
   }
 
   private async load(hostId: string, pairing: HostPairing, url: string): Promise<void> {
+    // 저장된 위치가 지금 화면에 없으면(모니터를 뗐다) 버리고 기본 크기로 연다.
+    const saved = this.options.bounds?.get(hostId) ?? null;
+    const restored = saved && fitsOnScreen(saved, this.options.workAreas?.() ?? []) ? saved : null;
     const window = this.options.createWindow({
-      width: 1200,
-      height: 800,
-      minWidth: 900,
-      minHeight: 600,
-      // 크기는 콘텐츠 기준이다 — 창 테두리만큼 모자라면 최소 크기에서 넓은 화면이 폰 화면으로 바뀐다.
-      useContentSize: true,
+      ...(restored
+        ? { x: restored.x, y: restored.y, width: restored.width, height: restored.height }
+        : {
+            width: 1200,
+            height: 800,
+            // 기본 크기는 콘텐츠 기준이다 — 창 테두리만큼 모자라면 최소 크기에서 넓은 화면이 폰 화면으로 바뀐다.
+            useContentSize: true,
+          }),
+      // 데스크 앱이 들어가는 최소 크기. 옛 호스트 UI도 760px 이상이면 넓은 배치를 쓴다.
+      minWidth: 800,
+      minHeight: 500,
       show: false,
       backgroundColor: "#101214",
       title: `${pairing.hostName} — 원격`,
@@ -136,6 +149,17 @@ export class RemoteWindows {
       origin,
       pairingJson: JSON.stringify({ token: pairing.token, deviceId: pairing.deviceId, hostName: pairing.hostName }),
       window,
+    });
+    // 닫기 전에 읽는다 — 최대화 상태에서도 복원용 크기(getNormalBounds)를 저장한다.
+    window.on("close", () => {
+      const normal = window.getNormalBounds();
+      this.options.bounds?.set(hostId, {
+        x: normal.x,
+        y: normal.y,
+        width: normal.width,
+        height: normal.height,
+        maximized: window.isMaximized(),
+      });
     });
     window.on("closed", () => this.windows.delete(id));
     // 어느 PC의 창인지가 제목이다 — 페이지의 <title>이 덮어쓰지 못하게 한다.
@@ -161,7 +185,9 @@ export class RemoteWindows {
     } finally {
       clearTimeout(timer);
     }
-    if (!window.isDestroyed()) window.show();
+    if (window.isDestroyed()) return;
+    window.show();
+    if (restored?.maximized) window.maximize();
   }
 
   /** 사용자가 지금 그 호스트의 창을 보고 있는지 — 눈앞의 화면에 대한 알림은 내지 않는다. */
