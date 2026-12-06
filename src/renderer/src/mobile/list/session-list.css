@@ -1,0 +1,98 @@
+/* 촘촘한 세션 목록 — 폰 28px, 레일 26px, 데스크 24px 한 줄 행. 스크롤은 .sl-scroll만 한다. */
+.sl {
+  --sl-row: 28px;
+  --sl-name: 13px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--sidebar);
+  color: var(--text);
+}
+.sl-rail { --sl-row: 26px; }
+.sl-desk { --sl-row: 24px; --sl-name: 12px; }
+
+.sl-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.sl-rows, .sl-group, .sl-path, .sl-item { margin: 0; padding: 0; list-style: none; }
+
+.sl-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 22px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+}
+.sl-head:hover { background: var(--surface-hover); }
+.sl-head-path { padding-left: 18px; color: var(--quiet); }
+.sl-head-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sl-count { flex: 0 0 auto; color: var(--quiet); font-size: 11px; }
+
+.sl-item { display: flex; align-items: center; }
+.sl-row {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: var(--sl-row);
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-left: 3px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sl-row:hover { background: var(--surface-hover); }
+.sl-row[aria-current="true"] { background: var(--surface-raised); }
+.sl-waiting { border-left-color: var(--amber); }
+.sl-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--sl-name);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sl-branch, .sl-status, .sl-time { flex: 0 0 auto; font-size: 11px; color: var(--quiet); white-space: nowrap; }
+.sl-branch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sl-time { min-width: 2.2em; text-align: right; }
+.sl-shelf {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--sl-row);
+  height: var(--sl-row);
+  border: 0;
+  background: transparent;
+  color: var(--quiet);
+  cursor: pointer;
+}
+.sl-shelf:hover { color: var(--text); background: var(--surface-hover); }
+.sl-hidden { border-top: 1px solid var(--line); }
+.sl-empty { padding: 12px 8px; color: var(--quiet); font-size: 11px; list-style: none; }
