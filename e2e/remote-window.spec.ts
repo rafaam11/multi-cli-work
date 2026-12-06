@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { selectWorkspaceLayout, startAgentSession } from "./workspace-header-helpers";
+import { startAgentSession } from "./workspace-header-helpers";
 
 const execFileAsync = promisify(execFile);
 
@@ -166,66 +166,89 @@ test.describe.serial("Remote PC window", () => {
     const stored = await fs.readFile(path.join(tempRoot, "user-data", "remote-hosts.json"), "utf8");
     expect(JSON.parse(stored).hosts[0].token).toEqual(expect.any(String));
 
-    // 원격 창: 넓은 화면 2단, 셸 브리지로 페어링 화면 없이 바로 목록.
+    // 원격 창: 데스크 앱(머리줄·세션 목록·터미널 하나), 셸 브리지로 페어링 화면 없이 바로 목록.
     const remotePromise = app.waitForEvent("window");
     await hostButton.click();
     const remote = await remotePromise;
     // 원격 창을 호스트 패인보다 작게 둔다 — 호스트는 큰 모니터, 이쪽은 노트북인 흔한 구성.
     await remote.setViewportSize({ width: 920, height: 620 });
-    await expect(remote.locator(".m-wide")).toBeVisible();
+    await expect(remote.locator(".d-app")).toBeVisible();
     await expect(remote.getByLabel("페어링 코드")).toHaveCount(0);
     expect(await remote.evaluate(() => typeof (window as unknown as { multiCliWork?: unknown }).multiCliWork)).toBe("undefined");
 
-    // 트리 행도 같은 모양이라 세션 목록 안에서만 센다.
-    const sessionRows = remote.getByRole("list", { name: "세션 목록" }).locator(".m-row-open");
+    // 목록에는 폴더 머리줄·숨기기 버튼도 있어서 세션 행(.sl-row)만 센다.
+    const sessionRows = remote.getByRole("list", { name: "세션 목록" }).locator(".sl-row");
     const sessionButton = sessionRows.first();
     await sessionButton.click();
     await expect(sessionButton).toHaveAttribute("aria-current", "true");
-    const remoteRows = remote.locator(".m-terminal .xterm-rows");
+    const remoteTerminal = remote.locator(".d-terminal");
+    const remoteRows = remoteTerminal.locator(".xterm-rows");
     await expect(remoteRows).toBeVisible();
-    // 넓은 화면에서는 입력창이 접혀 있고 키보드가 터미널로 바로 간다.
+    // 입력창이 없고 키보드가 터미널로 바로 간다.
     await expect(remote.getByLabel("입력", { exact: true })).toHaveCount(0);
     await remote.keyboard.type(echo("MCW_FROM_PC"));
     await remote.keyboard.press("Enter");
     await expect(remoteRows).toContainText("MCW_FROM_PC");
     await expect(page.locator(".xterm-rows")).toContainText("MCW_FROM_PC");
 
+    // 칸 머리줄의 ⋯ 메뉴. 고른 항목은 메뉴를 닫고 키보드를 터미널로 돌려준다.
+    const paneMenuButton = remote.getByRole("button", { name: "세션 메뉴" });
+    const paneMenu = remote.getByRole("menu", { name: "세션 메뉴" });
+    const chooseInPaneMenu = async (item: string) => {
+      await paneMenuButton.click();
+      await paneMenu.getByRole("menuitem", { name: item, exact: true }).click();
+    };
+    /** 메뉴에 그 항목이 있는지 보고 닫는다 — 중지가 있으면 도는 중, 재시작이 있으면 끝난 세션이다. */
+    const expectPaneMenuItem = async (item: string) => {
+      await paneMenuButton.click();
+      await expect(paneMenu.getByRole("menuitem", { name: item, exact: true })).toBeVisible();
+      await remote.keyboard.press("Escape");
+      await expect(paneMenu).toHaveCount(0);
+    };
+
     // 자동 맞춤: 원격 창이 크기를 가져갔다가, 호스트에서 입력하면 내주고 멈춘다.
-    const keepHost = remote.getByRole("button", { name: "호스트 크기 유지" });
-    await expect(keepHost).toHaveAttribute("aria-pressed", "false");
-    await expect(remote.getByText("호스트가 크기를 가져갔습니다")).toHaveCount(0);
+    await paneMenuButton.click();
+    await expect(paneMenu.getByRole("menuitemcheckbox", { name: "호스트 크기 유지" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
+    await remote.keyboard.press("Escape");
+    await expect(paneMenu).toHaveCount(0);
+    // 크기 안내는 칸 머리줄의 버튼이다. 누르면 이 창이 크기를 가져온다.
+    const hostHoldsSize = remote.getByRole("button", { name: /^호스트가 크기 사용 중/ });
+    await expect(hostHoldsSize).toHaveCount(0);
     await hostTerminal.click();
     await page.keyboard.type(echo("MCW_FROM_HOST"));
     await page.keyboard.press("Enter");
-    await expect(remote.getByText("호스트가 크기를 가져갔습니다")).toBeVisible();
+    await expect(hostHoldsSize).toBeVisible();
     await expect(remoteRows).toContainText("MCW_FROM_HOST");
     // 호스트 크기로 그려진 터미널이 이 창을 넘쳐 스크롤바가 생겨도, 그것을 창 크기 변경으로 보고
     // 크기를 도로 가져가면 안 된다 — 멈춘 채로 있어야 한다.
     await remote.waitForTimeout(1_000);
-    await expect(remote.getByText("호스트가 크기를 가져갔습니다")).toBeVisible();
+    await expect(hostHoldsSize).toBeVisible();
     // 사용자가 창 크기를 바꾸면 다시 맞춘다.
     await remote.setViewportSize({ width: 960, height: 640 });
-    await expect(remote.getByText("호스트가 크기를 가져갔습니다")).toHaveCount(0);
-    // 호스트가 또 되찾으면 다시 멈추고, 버튼으로도 다시 맞출 수 있다.
+    await expect(hostHoldsSize).toHaveCount(0);
+    // 호스트가 또 되찾으면 다시 멈추고, 안내 버튼으로도 다시 맞출 수 있다.
     await hostTerminal.click();
     await page.keyboard.type(echo("MCW_HOST_AGAIN"));
     await page.keyboard.press("Enter");
-    await expect(remote.getByText("호스트가 크기를 가져갔습니다")).toBeVisible();
-    await remote.getByRole("button", { name: "다시 맞추기" }).click();
-    await expect(remote.getByText("호스트가 크기를 가져갔습니다")).toHaveCount(0);
+    await expect(hostHoldsSize).toBeVisible();
+    await hostHoldsSize.click();
+    await expect(hostHoldsSize).toHaveCount(0);
 
     // 호스트 패인은 원격이 크기를 쓰는 동안 그렇다고 알리고, 버튼 하나로 되찾는다.
     const remoteSizeNotice = page.getByRole("status").filter({ hasText: "에서 크기 사용 중" });
     await expect(remoteSizeNotice).toBeVisible();
     await remoteSizeNotice.getByRole("button", { name: "크기 되찾기" }).click();
     await expect(remoteSizeNotice).toHaveCount(0);
-    await expect(remote.getByText("호스트가 크기를 가져갔습니다")).toBeVisible();
-    await remote.getByRole("button", { name: "다시 맞추기" }).click();
+    await expect(hostHoldsSize).toBeVisible();
+    await hostHoldsSize.click();
     await expect(remoteSizeNotice).toBeVisible();
 
     // 붙여넣기: 이 PC의 클립보드가 브라우저 paste 이벤트로 xterm에 들어간다.
     await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), echo("MCW_PASTED"));
-    await remote.locator(".m-terminal").click();
+    await remoteTerminal.click();
     await remote.keyboard.press("Control+V");
     await remote.keyboard.press("Enter");
     await expect(remoteRows).toContainText("MCW_PASTED");
@@ -239,64 +262,64 @@ test.describe.serial("Remote PC window", () => {
     await remote.keyboard.press("Control+Shift+C");
     await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain("MCW_PASTED");
 
-    // 세션 관리: 원격 창에서 새 세션을 띄우고 중지·재시작·삭제한다. 원격 창은 호스트 그리드를 따라 그리므로
-    // 새 세션은 호스트 그리드에 열리고 양쪽에서 포커스를 받는다.
+    // 세션 관리: 머리줄 +로 새 세션을 띄우고, 칸 머리줄 ⋯ 메뉴로 중지·재시작·삭제한다. 원격 창은 호스트
+    // 그리드를 따라 그리지 않으므로 호스트의 선택은 그대로 두고, 이 창의 터미널 하나가 새 세션으로 바뀐다.
     const hostSessions = () => page.evaluate(() => window.multiCliWork.terminals.list());
-    const hostSelection = () =>
-      page.evaluate(() => window.multiCliWork.terminals.state().then((snapshot) => snapshot.state.selectedSessionId));
     const [firstSession] = await hostSessions();
+    const newSessionDialog = remote.getByRole("dialog", { name: "새 세션" });
     await remote.getByRole("button", { name: "새 세션", exact: true }).click();
-    await remote.getByLabel("폴더").selectOption({ label: "Sample Project" });
-    await remote.getByLabel("에이전트").selectOption({ label: SHELL_LABEL });
-    await remote.getByRole("button", { name: "시작" }).click();
+    await newSessionDialog.getByLabel("폴더").selectOption({ label: "Sample Project" });
+    await newSessionDialog.getByLabel("에이전트").selectOption({ label: SHELL_LABEL });
+    await newSessionDialog.getByRole("button", { name: "시작" }).click();
+    await expect(newSessionDialog).toHaveCount(0);
     await expect(sessionRows).toHaveCount(2);
     await expect.poll(async () => (await hostSessions()).length).toBe(2);
     const created = (await hostSessions()).find((session) => session.id !== firstSession!.id)!;
-    await expect.poll(hostSelection).toBe(created.id);
 
-    // 넓은 화면에서는 새 세션이 옆 칸에 열리고 포커스를 받는다. 조작은 그 칸 안에서 한다.
-    await expect(remote.locator(".m-pane")).toHaveCount(2);
-    const pane = remote.locator(".m-pane-focused");
-    const paneRows = pane.locator(".m-terminal .xterm-rows");
-
-    // 만든 쪽에서 바로 열린다.
-    const screenStatus = pane.locator(".m-bar .m-status");
-    await expect(pane.getByRole("button", { name: "중지" })).toBeVisible();
-    await pane.locator(".m-terminal").click();
+    // 만든 쪽에서 바로 열린다 — 주소의 세션이 새 세션이고, 목록에서 지금 세션은 하나다.
+    await expect
+      .poll(() => remote.evaluate(() => new URLSearchParams(window.location.hash.slice(1)).get("session")))
+      .toBe(created.id);
+    await expect(sessionRows.and(remote.locator('[aria-current="true"]'))).toHaveCount(1);
+    const paneStatus = remote.locator(".d-pane-status");
+    await expectPaneMenuItem("중지");
+    await remoteTerminal.click();
     await remote.keyboard.type(echo("MCW_NEW_SESSION"));
     await remote.keyboard.press("Enter");
-    await expect(paneRows).toContainText("MCW_NEW_SESSION");
+    await expect(remoteRows).toContainText("MCW_NEW_SESSION");
 
-    await pane.getByRole("button", { name: "중지" }).click();
-    await expect(pane.getByRole("button", { name: "재시작" })).toBeVisible();
-    await expect(screenStatus).toHaveText("종료됨");
+    await chooseInPaneMenu("중지");
+    await expect(paneStatus).toHaveText("종료됨");
+    await expectPaneMenuItem("재시작");
     await expect.poll(async () => (await hostSessions()).filter((session) => session.status === "exited").length).toBe(1);
 
     // 다시 시작한 프로세스의 출력이 이 화면에 이어서 나온다(다시 붙었다는 뜻).
-    await pane.getByRole("button", { name: "재시작" }).click();
-    await expect(pane.getByRole("button", { name: "중지" })).toBeVisible();
-    await pane.locator(".m-terminal").click();
+    await chooseInPaneMenu("재시작");
+    await expectPaneMenuItem("중지");
+    await remoteTerminal.click();
     await remote.keyboard.type(echo("MCW_AFTER_RESTART"));
     await remote.keyboard.press("Enter");
-    await expect(paneRows).toContainText("MCW_AFTER_RESTART");
+    await expect(remoteRows).toContainText("MCW_AFTER_RESTART");
 
     // 재시작을 요청하지 않은 화면도 이어 받는다: 이번에는 호스트 쪽에서 다시 시작한다.
-    await pane.getByRole("button", { name: "중지" }).click();
-    await expect(pane.getByRole("button", { name: "재시작" })).toBeVisible();
+    await chooseInPaneMenu("중지");
+    await expectPaneMenuItem("재시작");
     const stopped = (await hostSessions()).find((session) => session.status === "exited");
     if (!stopped) throw new Error("the stopped session is missing on the host");
     await page.evaluate(
       (sessionId) => window.multiCliWork.terminals.resume({ sessionId, cols: 80, rows: 24 }),
       stopped.id,
     );
-    await expect(pane.getByRole("button", { name: "중지" })).toBeVisible();
-    await pane.locator(".m-terminal").click();
+    await expectPaneMenuItem("중지");
+    await remoteTerminal.click();
     await remote.keyboard.type(echo("MCW_HOST_RESTARTED"));
     await remote.keyboard.press("Enter");
-    await expect(paneRows).toContainText("MCW_HOST_RESTARTED");
+    await expect(remoteRows).toContainText("MCW_HOST_RESTARTED");
 
-    await pane.getByRole("button", { name: "삭제" }).click();
-    await pane.getByRole("button", { name: "정말 삭제" }).click();
+    // 삭제는 메뉴 안에서 한 번 더 묻는다.
+    await paneMenuButton.click();
+    await paneMenu.getByRole("menuitem", { name: "삭제", exact: true }).click();
+    await paneMenu.getByRole("menuitem", { name: "정말 삭제", exact: true }).click();
     await expect(sessionRows).toHaveCount(1);
     await expect.poll(async () => (await hostSessions()).length).toBe(1);
     // 지운 세션에서 떼어 나오는 것은 실패가 아니다 — 거절 알림이 뜨면 안 된다.
@@ -310,38 +333,17 @@ test.describe.serial("Remote PC window", () => {
     const remoteWorktreeId = (await page.evaluate(() => window.multiCliWork.worktrees.list())).find(
       (worktree) => worktree.branch === "feat/remote",
     )!.id;
-    // 이번에는 프로젝트 트리의 워크트리 행 "+"로 연다 — 폼이 그 폴더·워크트리를 골라 둔 채 열린다.
-    const tree = remote.getByRole("region", { name: "프로젝트" });
-    await tree.getByRole("button", { name: "Sample Project 펼치기" }).click();
-    await tree.getByRole("button", { name: "Sample Project feat/remote에서 새 세션" }).click();
-    await expect(remote.getByLabel("작업 위치")).toHaveValue(remoteWorktreeId);
-    await remote.getByLabel("에이전트").selectOption({ label: SHELL_LABEL });
-    await remote.getByRole("button", { name: "시작" }).click();
+    // 새 세션 대화상자의 "작업 위치"에서 그 워크트리를 고른다.
+    await remote.getByRole("button", { name: "새 세션", exact: true }).click();
+    await newSessionDialog.getByLabel("폴더").selectOption({ label: "Sample Project" });
+    await newSessionDialog.getByLabel("작업 위치").selectOption({ label: "feat/remote" });
+    await expect(newSessionDialog.getByLabel("작업 위치")).toHaveValue(remoteWorktreeId);
+    await newSessionDialog.getByLabel("에이전트").selectOption({ label: SHELL_LABEL });
+    await newSessionDialog.getByRole("button", { name: "시작" }).click();
     await expect(sessionRows).toHaveCount(2);
     await expect(sessionRows.filter({ hasText: "feat/remote" })).toBeVisible();
     const worktreeSession = (await hostSessions()).find((session) => session.worktreeId);
-    const remoteWorktree = (await page.evaluate(() => window.multiCliWork.worktrees.list())).find(
-      (worktree) => worktree.branch === "feat/remote",
-    );
-    expect(worktreeSession?.worktreeId).toBe(remoteWorktree?.id);
-    await expect.poll(hostSelection).toBe(worktreeSession?.id);
-
-    // 레이아웃: 원격에서 고르면 호스트 그리드가 바뀌고, 호스트에서 고르면 원격이 따라온다.
-    const mirrorView = remote.getByRole("region", { name: "호스트 화면" });
-    const remoteLayout = mirrorView.getByRole("radiogroup", { name: "레이아웃 선택" });
-    await remoteLayout.getByRole("radio", { name: "1열", exact: true }).click();
-    await expect(page.locator(".workspace-grid")).toHaveAttribute("data-layout", "cols:1");
-    await selectWorkspaceLayout(page, "2열");
-    await expect(remoteLayout.getByRole("radio", { name: "2열", exact: true })).toHaveAttribute("aria-checked", "true");
-
-    // 트리에서 워크트리 행을 누르면 호스트가 그 워크트리로 옮겨 가고, 폴더 행을 누르면 폴더로 돌아온다.
-    const mirrorPlace = mirrorView.locator(".m-mirror-place");
-    await tree.getByRole("button", { name: "Sample Project feat/remote", exact: true }).click();
-    await expect(page.locator(".worktree-row.selected")).toContainText("feat/remote");
-    await expect(mirrorPlace).toHaveText("Sample Project · feat/remote");
-    await tree.getByRole("button", { name: "Sample Project", exact: true }).click();
-    await expect(page.locator(".worktree-row.selected")).not.toContainText("feat/remote");
-    await expect(mirrorPlace).toHaveText("Sample Project");
+    expect(worktreeSession?.worktreeId).toBe(remoteWorktreeId);
 
     // 호스트가 이 기기를 철회하면 원격 창이 닫히고 다시 페어링해야 한다.
     const closed = remote.waitForEvent("close");

@@ -5,13 +5,14 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { selectWorkspaceLayout, startAgentSession } from "./workspace-header-helpers";
+import { startAgentSession } from "./workspace-header-helpers";
 
 /**
- * 진단용: 호스트 메인 창과 원격 창을 같은 상태로 두고 양쪽 스크린숏을 남긴다.
- * 기본 실행에서는 건너뛴다 — `MCW_VISUAL_DIR=<폴더> npx playwright test remote-visual`로 돌린다.
+ * 원격 PC 창(데스크 앱)을 1440×900으로 한 장 찍고, 촘촘한 줄 높이(칸 머리줄·목록 행 24px)를 확인한다.
+ * 캡처는 테스트 출력 폴더에 남는다 — `MCW_VISUAL_DIR=<폴더>`를 주면 그 폴더에 남긴다.
  */
 const SHOT_DIR = process.env.MCW_VISUAL_DIR;
+const DESK_ROW_PX = 24;
 const execFileAsync = promisify(execFile);
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = "2026-07-11T12:00:00.000Z";
@@ -34,8 +35,7 @@ async function freePort(): Promise<number> {
 }
 
 test.describe.serial("Remote window visuals", () => {
-  test.skip(!SHOT_DIR, "MCW_VISUAL_DIR가 없으면 건너뛴다");
-  test.setTimeout(180_000);
+  test.setTimeout(120_000);
 
   test.beforeAll(async () => {
     tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "multi-cli-work-remote-visual-"));
@@ -44,7 +44,7 @@ test.describe.serial("Remote window visuals", () => {
     await fs.mkdir(projectRoot, { recursive: true });
     await fs.mkdir(path.join(tempRoot, "registry"), { recursive: true });
     await fs.mkdir(path.join(tempRoot, "user-data"), { recursive: true });
-    await fs.mkdir(SHOT_DIR!, { recursive: true });
+    if (SHOT_DIR) await fs.mkdir(SHOT_DIR, { recursive: true });
     await execFileAsync("git", ["init", "-b", "main"], { cwd: projectRoot });
     await fs.writeFile(path.join(projectRoot, "readme.md"), "sample\n", "utf8");
     await execFileAsync("git", ["add", "."], { cwd: projectRoot });
@@ -106,10 +106,14 @@ test.describe.serial("Remote window visuals", () => {
     await fs.rm(tempRoot, { recursive: true, force: true }).catch(() => undefined);
   });
 
-  test("captures host and remote side by side", async () => {
+  test("captures the desk app at 1440×900 with 24px pane header and list rows", async () => {
     await expect(page.getByRole("heading", { name: "멀티 터미널 작업기" })).toBeVisible();
     await page.getByRole("button", { name: "Sample Project 폴더 선택" }).click();
+    // 목록에 여러 줄이 보이게 세션을 셋 띄운다.
     await startAgentSession(page, SHELL_LABEL);
+    await startAgentSession(page, SHELL_LABEL);
+    await startAgentSession(page, SHELL_LABEL);
+    await expect(page.locator(".grid-pane")).toHaveCount(3);
     await expect.poll(() => page.evaluate(() => window.multiCliWork.remote.status().then((status) => status.state))).toBe("listening");
     const settings = JSON.parse(await fs.readFile(path.join(tempRoot, "user-data", "settings.json"), "utf8"));
     const pairing = await page.evaluate(() => window.multiCliWork.remote.issuePairingCode());
@@ -120,54 +124,26 @@ test.describe.serial("Remote window visuals", () => {
     const remotePromise = app.waitForEvent("window");
     await page.getByRole("region", { name: "원격 PC" }).getByRole("button", { name: added.name }).click();
     const remote = await remotePromise;
-    await remote.setViewportSize({ width: 1280, height: 800 });
+    await remote.setViewportSize({ width: 1440, height: 900 });
+    await expect(remote.locator(".d-app")).toBeVisible();
 
-    const shot = async (name: string) => {
-      await page.waitForTimeout(900);
-      await page.screenshot({ path: path.join(SHOT_DIR!, `${name}-host.png`) });
-      await remote.screenshot({ path: path.join(SHOT_DIR!, `${name}-remote.png`) });
-    };
+    const rows = remote.getByRole("list", { name: "세션 목록" }).locator(".sl-row");
+    await expect(rows).toHaveCount(3);
+    await rows.first().click();
+    const terminalRows = remote.locator(".d-terminal .xterm-rows");
+    await expect(terminalRows).toBeVisible();
+    await remote.keyboard.type(process.platform === "win32" ? "Write-Output MCW_DESK_SHOT" : "echo MCW_DESK_SHOT");
+    await remote.keyboard.press("Enter");
+    await expect(terminalRows).toContainText("MCW_DESK_SHOT");
 
-    await shot("01-one-session");
-    await startAgentSession(page, SHELL_LABEL);
-    await startAgentSession(page, SHELL_LABEL);
-    await expect(page.locator(".grid-pane")).toHaveCount(3);
-    await shot("02-three-auto");
+    // 촘촘한 한 줄: 칸 머리줄과 목록 행은 24px이다.
+    const paneHead = await remote.locator(".d-pane-head").boundingBox();
+    expect(paneHead?.height).toBe(DESK_ROW_PX);
+    const rowHeights = await rows.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().height));
+    expect(rowHeights).toEqual([DESK_ROW_PX, DESK_ROW_PX, DESK_ROW_PX]);
 
-    await selectWorkspaceLayout(page, "2열");
-    await shot("03-three-2col");
-
-    await startAgentSession(page, SHELL_LABEL);
-    await startAgentSession(page, SHELL_LABEL);
-    await selectWorkspaceLayout(page, "자동");
-    await shot("04-five-auto");
-
-    await selectWorkspaceLayout(page, "3열");
-    await page.locator(".grid-pane").first().getByRole("button", { name: "열 세로분할" }).click();
-    await shot("05-split");
-
-    await page.locator(".grid-pane").first().getByRole("button", { name: "패인 확대" }).click();
-    await shot("06-zoom");
-    await page.locator(".grid-pane").first().getByRole("button", { name: "확대 해제" }).click();
-
-    await selectWorkspaceLayout(page, "6열").catch(() => undefined);
-    await shot("07-empty-slots");
-
-    await remote.setViewportSize({ width: 1000, height: 700 });
-    await shot("08-small-remote");
-    await remote.setViewportSize({ width: 860, height: 640 });
-    await shot("09-narrow-remote");
-
-    // 원격에서 바꾼 것이 호스트에 닿는지: 레이아웃, 확대.
-    await remote.setViewportSize({ width: 1280, height: 800 });
-    const mirror = remote.getByRole("region", { name: "호스트 화면" });
-    await mirror.getByRole("radiogroup", { name: "레이아웃 선택" }).getByRole("radio", { name: "2열", exact: true }).click();
-    await expect(page.locator(".workspace-grid")).toHaveAttribute("data-layout", "cols:1-1");
-    await shot("10-remote-layout");
-    await mirror.getByRole("button", { name: "패인 확대" }).first().click();
-    await expect(page.locator(".workspace-grid")).toHaveAttribute("data-zoomed", "true");
-    await shot("11-remote-zoom");
-    await mirror.getByRole("button", { name: "확대 해제" }).click();
-    await expect(page.locator(".workspace-grid")).not.toHaveAttribute("data-zoomed", "true");
+    const shotPath = SHOT_DIR ? path.join(SHOT_DIR, "desk-1440x900.png") : test.info().outputPath("desk-1440x900.png");
+    await remote.screenshot({ path: shotPath });
+    await test.info().attach("desk-1440x900", { path: shotPath, contentType: "image/png" });
   });
 });

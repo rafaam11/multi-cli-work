@@ -133,28 +133,18 @@ test.describe.serial("Remote window copy", () => {
         .toMatch(/COPY_ONE\s+COPY_TWO\s+COPY_THREE/);
     };
 
-    const terminals = remote.getByRole("region", { name: /터미널$/ });
-    const first = terminals.first();
-    await first.click();
+    // 원격 PC 창은 터미널 하나를 그린다. 목록에서 세션을 열면 그 자리에 붙는다.
+    await expect(remote.locator(".d-app")).toBeVisible();
+    await remote.getByRole("list", { name: "세션 목록" }).locator(".sl-row").first().click();
+    const terminal = remote.locator(".d-terminal").getByRole("region", { name: /터미널$/ });
+    await terminal.click();
     const command = process.platform === "win32"
       ? "Write-Output COPY_ONE COPY_TWO COPY_THREE"
       : "printf 'COPY_ONE\\nCOPY_TWO\\nCOPY_THREE\\n'";
     await remote.keyboard.type(command);
     await remote.keyboard.press("Enter");
-    await expect(first.locator(".xterm-rows")).toContainText("COPY_THREE");
+    await expect(terminal.locator(".xterm-rows")).toContainText("COPY_THREE");
 
-    // 포커스 칸.
-    await copied(first);
-
-    // 포커스가 다른 칸에 있을 때 — 줄여 그린 칸에서 바로 끌어 고른다.
-    await startAgentSession(page, SHELL_LABEL);
-    await expect(terminals).toHaveCount(2);
-    await terminals.nth(1).click();
-    await expect(remote.locator(".m-pane-focused").getByRole("region", { name: /터미널$/ })).toHaveCount(1);
-    await expect(terminals.nth(1).locator("xpath=ancestor::main[1]")).toHaveClass(/m-pane-focused/);
-    await expect(first.locator(".xterm")).toHaveAttribute("style", /scale\(/);
-    await copied(first);
-    // 고른 것을 지우지 않게 포커스는 옮기지 않았다.
-    await expect(first.locator(".xterm")).toHaveAttribute("style", /scale\(/);
+    await copied(terminal);
   });
 });

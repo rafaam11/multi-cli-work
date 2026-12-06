@@ -484,6 +484,26 @@ describe("RemoteSessionHub session management", () => {
     expect(sent.length).toBe(before);
   });
 
+  it("drops input and sizes that arrive for a removed session", async () => {
+    const { handle, sent, emit, hello, attachWith, gateway, resize } = setup();
+    await hello();
+    handle.receive('{"type":"attach","sessionId":"s1"}');
+    await flush();
+    attachWith("", 0);
+    await flush();
+    gateway.list.mockReturnValue([]);
+    emit({ type: "removed", sessionId: "s1" });
+    const before = sent.length;
+
+    // 지운 세션의 화면이 떠나며 보내는 포커스 보고·크기. 화면은 곧 다른 세션으로 옮겨 가니 거절할 것이 없다.
+    handle.receive(JSON.stringify({ type: "write", sessionId: "s1", data: "\u001b[O" }));
+    handle.receive('{"type":"resize","sessionId":"s1","cols":50,"rows":20}');
+    await flush();
+    expect(sent.slice(before)).toEqual([]);
+    expect(gateway.write).not.toHaveBeenCalled();
+    expect(resize).not.toHaveBeenCalled();
+  });
+
   it("does not try to give a removed session's size back when its viewer leaves", async () => {
     const { handle, sent, emit, hello, attachWith, sizes, resize } = setup();
     await hello();

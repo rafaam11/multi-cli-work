@@ -274,11 +274,11 @@ export class RemoteSessionHub {
         }
         return;
       case "write":
-        if (!this.requireAttached(client, message.sessionId)) return;
+        if (this.gone(client, message.sessionId) || !this.requireAttached(client, message.sessionId)) return;
         await this.options.gateway.write(message.sessionId, message.data);
         return;
       case "resize":
-        if (!this.requireAttached(client, message.sessionId)) return;
+        if (this.gone(client, message.sessionId) || !this.requireAttached(client, message.sessionId)) return;
         await this.options.sizes.deviceResize(deviceId, message.sessionId, message.cols, message.rows);
         return;
       case "releaseSize":
@@ -388,6 +388,14 @@ export class RemoteSessionHub {
       client.ready = true;
     });
     if (!client.closed && this.options.gateway.mirror) client.connection.send({ type: "mirror", mirror: this.options.gateway.mirror() });
+  }
+
+  /**
+   * 지워진 세션에 늦게 온 입력·크기. 그 세션을 보던 화면이 떠나며 보내는 포커스 보고 같은 것이라, 화면은 곧
+   * 다른 세션으로 옮겨 간다 — 버리고 거절로 알리지 않는다(떼어 내기와 같은 규칙).
+   */
+  private gone(client: Client, sessionId: string): boolean {
+    return !client.attached.has(sessionId) && !this.options.gateway.list().some((session) => session.id === sessionId);
   }
 
   private requireAttached(client: Client, sessionId: string): boolean {
