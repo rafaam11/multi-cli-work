@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 /** 오버레이마다 다른 이름 — 서랍과 시트가 서로의 history 항목을 자기 것으로 읽지 않게. */
-export type OverlayName = "drawer" | "session-menu" | "new-session" | "host-menu" | "rail-host-menu" | "composer";
+export type OverlayName = "drawer" | "session-menu" | "new-session" | "host-menu" | "composer";
 
 const isEntry = (name: OverlayName) => window.history.state?.mcw === name;
 
@@ -40,9 +40,4 @@ export function useOverlayEntry(name: OverlayName) {
     }
   }, [name]);
   return { isOpen, open, close };
-}
-
-/** A transient entry lets WebView/browser Back dismiss the overlay before navigating. */
-export function useSessionDrawer() {
-  return useOverlayEntry("drawer");
 }

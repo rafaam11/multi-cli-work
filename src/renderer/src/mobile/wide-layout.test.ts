@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { sessionIdFromHash, WIDE_LAYOUT_QUERY } from "./wide-layout";
+import * as wideLayout from "./wide-layout";
+import { sessionHash, sessionIdFromHash } from "./wide-layout";
 
-describe("wide layout", () => {
-  it("is for a wide screen with a mouse", () => {
-    expect(WIDE_LAYOUT_QUERY).toBe("(min-width: 760px) and (pointer: fine)");
+describe("session hash", () => {
+  it("keeps only the hash helpers — the apps choose their layout themselves", () => {
+    expect(Object.keys(wideLayout).sort()).toEqual(["sessionHash", "sessionIdFromHash"]);
   });
 
   it("reads the session a link points at", () => {
@@ -15,5 +16,9 @@ describe("wide layout", () => {
     expect(sessionIdFromHash("")).toBeNull();
     expect(sessionIdFromHash("#session=")).toBeNull();
     expect(sessionIdFromHash("#terminal")).toBeNull();
+  });
+
+  it("writes a hash that reads back as the same session", () => {
+    for (const id of ["abc-123", "a b", "s&n=1"]) expect(sessionIdFromHash(sessionHash(id))).toBe(id);
   });
 });

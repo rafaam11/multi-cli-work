@@ -68,13 +68,7 @@ function connect() {
   });
 }
 
-const MIRROR: RemoteMirror = {
-  tree: [],
-  view: { place: { kind: "shelf", shelf: "active" }, layoutId: "cols:1-1", columnRows: [1, 1],
-    page: 0, pages: 1, focusedPaneId: "s1", slots: [{ kind: "session", id: "s1" }, { kind: "session", id: "s2" }] },
-  labels: { s1: "claude-2" },
-  theme: "light",
-} as RemoteMirror;
+const MIRROR: RemoteMirror = { labels: { s1: "claude-2" }, theme: "light" };
 
 beforeEach(() => {
   window.localStorage.clear();

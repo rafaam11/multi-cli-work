@@ -789,13 +789,13 @@ export async function createDesktopRuntime(
     deviceName: remoteDeviceName,
     send: (owner) => sendToMainWindow(host.getMainWindow(), "terminals:size-owner", owner),
   });
-  // 원격 창이 따라 그리는 메인 창의 트리·그리드. 메인 창 렌더러가 바뀔 때마다 보낸다.
+  // 원격 화면이 메인 창과 맞추는 테마·세션 이름. 메인 창 렌더러가 바뀔 때마다 보낸다.
   let remoteMirror: RemoteMirror | null = null;
   const remoteMirrorListeners = new Set<() => void>();
   const notifyMirror = () => {
     for (const listener of remoteMirrorListeners) listener();
   };
-  // 창이 닫히면 원격도 곧바로 알아야 한다 — 다음 publish가 오지 않으니 오래된 배치가 남는다.
+  // 창이 닫히면 원격도 곧바로 알아야 한다 — 다음 publish가 오지 않으니 오래된 값이 남는다.
   let mirrorWindow: BrowserWindow | null = null;
   const liveMainWindow = () => {
     const window = host.getMainWindow();
@@ -849,16 +849,11 @@ export async function createDesktopRuntime(
         if (!window || window.isDestroyed()) throw new Error("호스트 창이 열려 있지 않습니다");
         sendToMainWindow(window, "shelves:move-requested", { sessionId, shelf });
       },
-      // 창이 사라졌으면 들고 있던 스냅숏은 아무것도 비추지 않는다 — 원격은 자체 그리드로 돌아간다.
+      // 창이 사라졌으면 들고 있던 스냅숏은 아무것도 비추지 않는다 — 원격은 자기 테마·기본 이름으로 돌아간다.
       mirror: () => (liveMainWindow() ? remoteMirror : null),
       onMirrorChanged: (listener) => {
         remoteMirrorListeners.add(listener);
         return () => remoteMirrorListeners.delete(listener);
-      },
-      requestView: async (action) => {
-        const window = liveMainWindow();
-        if (!window) throw new Error("호스트 창이 열려 있지 않습니다");
-        sendToMainWindow(window, "mirror:view-requested", action);
       },
       rename: async (sessionId, name) => {
         await coordinator.rename(sessionId, name);

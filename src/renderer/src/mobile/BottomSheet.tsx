@@ -10,7 +10,7 @@ interface BottomSheetProps {
 
 /**
  * 폰 화면 아래에서 올라오는 시트. 자주 쓰지 않는 조작(세션 메뉴·새 세션·호스트 메뉴)을 화면 줄 대신
- * 여기에 둬서 세로 공간을 터미널에 남긴다. 넓은 폭(레일)에서는 가운데 뜬 카드가 된다(phone.css).
+ * 여기에 둬서 세로 공간을 터미널에 남긴다. 넓은 폭(레일)에서는 가운데 뜬 카드가 된다(core/base.css).
  */
 export function BottomSheet({ label, onClose, children }: BottomSheetProps) {
   const panel = useRef<HTMLDivElement>(null);

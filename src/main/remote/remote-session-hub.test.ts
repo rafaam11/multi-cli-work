@@ -12,7 +12,6 @@ import {
   REMOTE_PROTOCOL_VERSION,
   type RemoteMirror,
   type RemoteServerMessage,
-  type RemoteViewAction,
 } from "../../shared/remote-types";
 import { RemoteSessionHub } from "./remote-session-hub";
 import { TerminalSizeArbiter } from "./size-arbiter";
@@ -614,22 +613,11 @@ describe("RemoteSessionHub shelves", () => {
 });
 
 describe("RemoteSessionHub mirror", () => {
-  const mirrorOf = (layoutId: string): RemoteMirror => ({
-    tree: [],
-    view: {
-      place: { kind: "folder", projectId: "p1", worktreeId: null },
-      layoutId,
-      columnRows: [1],
-      page: 0,
-      pages: 1,
-      focusedPaneId: "s1",
-      slots: [{ kind: "session", id: "s1" }],
-    },
-  });
+  const mirrorOf = (theme: "dark" | "light"): RemoteMirror => ({ theme, labels: { s1: "PowerShell" } });
 
   function withMirror() {
     const mirrorListeners = new Set<() => void>();
-    let current: RemoteMirror | null = mirrorOf("auto");
+    let current: RemoteMirror | null = mirrorOf("dark");
     const base = setup();
     const gateway = {
       ...base.gateway,
@@ -638,7 +626,6 @@ describe("RemoteSessionHub mirror", () => {
         mirrorListeners.add(listener);
         return () => mirrorListeners.delete(listener);
       },
-      requestView: vi.fn(async (_action: RemoteViewAction) => undefined),
       rename: vi.fn(async (_sessionId: string, _name: string) => undefined),
     };
     const hub = new RemoteSessionHub({
@@ -669,31 +656,25 @@ describe("RemoteSessionHub mirror", () => {
   it("sends the host's mirror on connect and again whenever it changes", async () => {
     const { sent, hello, setMirror } = withMirror();
     await hello();
-    expect(mirrors(sent)).toEqual([mirrorOf("auto")]);
+    expect(mirrors(sent)).toEqual([mirrorOf("dark")]);
 
-    setMirror(mirrorOf("cols:1-1"));
+    setMirror(mirrorOf("light"));
     setMirror(null);
-    expect(mirrors(sent)).toEqual([mirrorOf("auto"), mirrorOf("cols:1-1"), null]);
+    expect(mirrors(sent)).toEqual([mirrorOf("dark"), mirrorOf("light"), null]);
   });
 
   it("does not send the mirror before the device is authenticated", async () => {
     const { sent, setMirror } = withMirror();
-    setMirror(mirrorOf("cols:1"));
+    setMirror(mirrorOf("light"));
     expect(mirrors(sent)).toEqual([]);
   });
 
-  it("passes a view request to the host window without the message envelope", async () => {
-    const { handle, sent, gateway, hello } = withMirror();
+  it("refuses a request to drive the host grid, which remote screens no longer follow", async () => {
+    const { handle, sent, hello } = withMirror();
     await hello();
     handle.receive('{"type":"view","action":"layout","layoutId":"cols:1-1"}');
     await flush();
-    expect(gateway.requestView).toHaveBeenCalledWith({ action: "layout", layoutId: "cols:1-1" });
-
-    // Opening a session the host does not have is refused here rather than in the window.
-    handle.receive('{"type":"view","action":"open","sessionId":"gone"}');
-    await flush();
-    expect(gateway.requestView).toHaveBeenCalledTimes(1);
-    expect(sent.at(-1)?.type).toBe("error");
+    expect(sent.at(-1)).toEqual({ type: "error", code: "bad-message", message: "알 수 없는 메시지입니다" });
   });
 
   it("renames a session it has, and refuses one it does not", async () => {

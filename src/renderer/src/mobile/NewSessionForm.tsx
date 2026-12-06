@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
 import type { RemoteCatalog } from "@shared/remote-types";
 import { AgentIcon } from "../brand-icons";
-import { remoteAgent } from "./SessionList";
+import { remoteAgent } from "./session-list-model";
 
 interface NewSessionFormProps {
   /** 호스트에 물어 둔 폴더·에이전트 목록. 아직 답이 없으면 null. */
   catalog: RemoteCatalog | null;
-  /** 프로젝트 트리의 "+"로 열었으면 그 폴더(와 worktree)를 골라 둔다. */
+  /** 주면 그 폴더(와 worktree)를 골라 둔다. */
   initial?: { projectId: string; worktreeId: string | null } | null;
   /** worktreeId가 null이면 폴더 루트에서 시작한다. */
   onStart(projectId: string, kind: string, worktreeId: string | null): void;
   onCancel(): void;
   /**
-   * inline: 넓은 화면 목록 위에 펼치는 폼. sheet: 폰 하단 시트 — 에이전트를 아이콘 버튼으로 고르고 시작
+   * inline: 원격 PC의 새 세션 대화상자(desk/NewSessionDialog) 안의 폼. sheet: 폰 하단 시트 — 에이전트를 아이콘 버튼으로 고르고 시작
    * 버튼이 꽉 찬다. 취소는 시트 바깥을 누르거나 뒤로가기다.
    */
   variant?: "inline" | "sheet";
@@ -20,7 +20,7 @@ interface NewSessionFormProps {
 
 /**
  * 호스트 PC에 새 세션을 띄우는 폼. 어디서(폴더, 있으면 그 안의 워크트리) 무엇을(에이전트) 돌릴지만 고른다 — 시작 크기는
- * MobileApp이 이 화면에 맞게 어림해 싣고, 열린 뒤에는 다른 세션과 같은 규칙으로 맞춘다.
+ * 앱(PhoneApp·DeskApp)이 이 화면에 맞게 어림해 싣고, 열린 뒤에는 다른 세션과 같은 규칙으로 맞춘다.
  */
 export function NewSessionForm({ catalog, initial = null, onStart, onCancel, variant = "inline" }: NewSessionFormProps) {
   const sheet = variant === "sheet";

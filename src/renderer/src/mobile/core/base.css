@@ -1,7 +1,7 @@
 /*
- * 공용 바탕 — 데스크 앱과 폰 앱(그리고 옛 MobileApp)이 함께 쓴다. 색은 theme-colors.css 토큰이다.
+ * 공용 바탕 — 데스크 앱과 폰 앱이 함께 쓴다. 색은 theme-colors.css 토큰이다.
  * 페어링 화면·새 세션 폼·하단 시트·세션/호스트 메뉴·상태 점이 쓰는 규칙과 글꼴 변수를 둔다.
- * 배치 규칙(.m-wide·폰 레일 등)은 mobile.css·phone.css에 남는다.
+ * 배치 규칙은 각 앱의 desk/desk.css·phone/phone.css에, 목록은 list/session-list.css에 있다.
  */
 :root {
   color-scheme: dark;
@@ -9,17 +9,6 @@
   --m-mono: "Cascadia Code", Consolas, ui-monospace, monospace;
   --m-radius: 6px;
   --p-radius: 10px;
-  /* 메인 창 index.css의 같은 이름 글자 토큰 — 넓은 화면과, 메인에서 가져온 LayoutPicker가 쓴다. */
-  --font-family-ui: var(--m-font);
-  --type-page-title-size: 16px;
-  --type-ui-size: 13px;
-  --type-secondary-size: 12px;
-  --type-caption-size: 11px;
-  --type-ui: 400 13px/18px var(--font-family-ui);
-  --type-ui-semibold: 600 13px/18px var(--font-family-ui);
-  --type-secondary: 400 12px/16px var(--font-family-ui);
-  --type-caption: 400 11px/14px var(--font-family-ui);
-  --type-panel-title: 600 14px/20px var(--font-family-ui);
 }
 :root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
@@ -148,17 +137,8 @@ button.m-sheet-item:hover:not(:disabled), button.m-sheet-item:active { backgroun
 }
 .m-danger-button { color: var(--danger-text); background: color-mix(in srgb, var(--red) calc(22% * var(--tint-scale)), var(--surface)) !important; }
 .m-switch { position: relative; flex: 0 0 auto; width: 38px; height: 22px; border-radius: 11px; background: var(--line-strong); }
-.m-switch::after {
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  content: "";
-  transition: transform 150ms;
-}
+/* 손잡이는 두 테마 모두 흰색이다(플랫폼 스위치처럼). 한 줄로 둔다 — theme-colors.test가 이 줄만 예외로 본다. */
+.m-switch::after { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; content: ""; transition: transform 150ms; }
 .m-switch.on { background: var(--accent); }
 .m-switch.on::after { transform: translateX(16px); }
 .m-stepper { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 2px; padding: 2px; border-radius: var(--p-radius); background: var(--surface); }

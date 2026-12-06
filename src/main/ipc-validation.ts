@@ -374,24 +374,23 @@ export function validateRemoteHostAdd(value: unknown): RemoteHostAddInput {
   return { address: nonEmptyString(raw.address, "Host address"), code: nonEmptyString(raw.code, "Pairing code") };
 }
 
-/** 미러 스냅숏 상한. 폴더 수백 개짜리 트리도 수십 KB라 넉넉하다. */
+/** 미러 스냅숏 상한. 세션 수백 개의 이름도 수십 KB라 넉넉하다. */
 const MAX_REMOTE_MIRROR_BYTES = 1024 * 1024;
 
 /**
- * 미러는 main이 읽지 않고 원격 창에 그대로 전하는 값이라 모양만 본다 — 객체인지, 트리가 배열이고
- * 뷰가 객체인지, 그리고 크기.
+ * 미러는 main이 읽지 않고 원격 화면에 그대로 전하는 값이다. 테마와 세션 이름만 받는다 — 모르는 필드,
+ * 다른 테마 값, 문자열이 아닌 이름은 거절하고 크기를 본다.
  */
 export function validateRemoteMirror(value: unknown): RemoteMirror {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error("Remote mirror must be an object");
+  const raw = exactObject(value, ["theme", "labels"], "Remote mirror");
+  if (raw.theme !== undefined && raw.theme !== "dark" && raw.theme !== "light") {
+    throw new Error("Remote mirror theme must be dark or light");
   }
-  const raw = value as Record<string, unknown>;
-  if (!Array.isArray(raw.tree)) throw new Error("Remote mirror tree must be an array");
-  if (typeof raw.view !== "object" || raw.view === null || Array.isArray(raw.view)) {
-    throw new Error("Remote mirror view must be an object");
+  if (raw.labels !== undefined && (!isRecord(raw.labels) || Object.values(raw.labels).some((label) => typeof label !== "string"))) {
+    throw new Error("Remote mirror labels must map session ids to names");
   }
   if (JSON.stringify(value).length > MAX_REMOTE_MIRROR_BYTES) throw new Error("Remote mirror is too large");
-  return value as RemoteMirror;
+  return raw as RemoteMirror;
 }
 
 export function validateSettingsPatch(value: unknown): AppSettingsPatch {

@@ -1,5 +1,5 @@
 /*
- * Colour tokens, shared by the desktop window (index.css) and the remote screen (mobile.css) so the
+ * Colour tokens, shared by the desktop window (index.css) and the remote screen (mobile/core/base.css) so the
  * two read as one app. Type and motion tokens stay in index.css; the remote screen has its own scale.
  */
 :root {

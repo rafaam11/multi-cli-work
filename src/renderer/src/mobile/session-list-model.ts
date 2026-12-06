@@ -1,6 +1,5 @@
 import type { TerminalStatus } from "@shared/terminal-types";
 import type { RemoteSessionSummary } from "@shared/remote-types";
-import { sessionRank } from "../session-panel";
 
 export { applySessionMessage } from "@shared/remote-session-list";
 
@@ -24,22 +23,7 @@ export function awaitingCount(sessions: RemoteSessionSummary[], currentId: strin
   return sessions.filter((session) => session.id !== currentId && isAwaiting(session.status)).length;
 }
 
-/** 메인 창 세션 패널과 같은 순서 — 급한 상태가 위, 같은 등급이면 최근 것이 위. */
-export function sortSessions(sessions: readonly RemoteSessionSummary[]): RemoteSessionSummary[] {
-  return [...sessions].sort(
-    (a, b) => sessionRank(a.status, null) - sessionRank(b.status, null) || b.updatedAt.localeCompare(a.updatedAt),
-  );
-}
-
-/** 목록 화면: 호스트 메인 창의 작업공간 세션과, 맨 아래 접힌 칸에 둘 숨긴 세션. 둘 다 정렬해서. */
-export function splitShelves(sessions: readonly RemoteSessionSummary[]) {
-  return {
-    active: sortSessions(sessions.filter((session) => !session.hidden)),
-    hidden: sortSessions(sessions.filter((session) => session.hidden)),
-  };
-}
-
-/** 행의 소속 표시 — 폴더명(없으면 null)과 브랜치. 바로 위 행과 같으면 칸은 비운다. */
-export function placeOf(session: RemoteSessionSummary): string {
-  return `${session.projectName ?? ""}\u0000${session.worktreeBranch ?? ""}`;
+/** 원격 세션의 에이전트 아이콘. 원격에는 호스트의 에이전트 색이 오지 않으므로 종류만으로 그린다. */
+export function remoteAgent(session: Pick<RemoteSessionSummary, "kind">) {
+  return { id: session.kind, label: session.kind, icon: session.kind, accentColor: null };
 }

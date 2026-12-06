@@ -7,7 +7,7 @@ import type {
   UpdaterStatus,
   WindowChromeState,
 } from "../shared/api-types";
-import type { RemoteHostView, RemoteShelf, RemoteViewAction } from "../shared/remote-types";
+import type { RemoteHostView, RemoteShelf } from "../shared/remote-types";
 import type { SessionIndicatorsUpdate, TerminalEvent } from "../shared/terminal-types";
 import type { UsageSnapshot } from "../shared/usage-types";
 import type { RepoSyncSessionNotice } from "../shared/repo-sync-types";
@@ -250,11 +250,6 @@ const api: MultiCliWorkApi = {
         listener(request.sessionId, request.shelf);
       ipcRenderer.on("shelves:move-requested", handler);
       return () => ipcRenderer.removeListener("shelves:move-requested", handler);
-    },
-    onViewRequested(listener) {
-      const handler = (_event: Electron.IpcRendererEvent, action: RemoteViewAction) => listener(action);
-      ipcRenderer.on("mirror:view-requested", handler);
-      return () => ipcRenderer.removeListener("mirror:view-requested", handler);
     },
   },
   providers: {

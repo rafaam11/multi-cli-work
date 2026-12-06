@@ -11,7 +11,6 @@ import type { SharedWorktree } from "@shared/worktree-types";
 import type { TerminalEvent } from "@shared/terminal-types";
 import { emptyLocalHandoffSnapshot } from "@shared/handoff-types";
 import { emptyDriveStatus } from "@shared/cross-pc-types";
-import type { RemoteViewAction } from "@shared/remote-types";
 import { DEFAULT_SETTINGS, mergeSettingsPatch, type AppSettings, type AppSettingsPatch } from "@shared/settings-types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -298,7 +297,6 @@ function createApi(options?: {
   const attentionListeners = new Set<(unread: Record<string, "input" | "approval">) => void>();
   const navigationListeners = new Set<(sessionId: string) => void>();
   const shelfMoveListeners = new Set<(sessionId: string, shelf: "active" | "hidden") => void>();
-  const viewListeners = new Set<(action: RemoteViewAction) => void>();
   const windowStateListeners = new Set<(state: WindowChromeState) => void>();
   const workspaceListeners = new Set<() => void>();
   const projects = options?.projects ?? [atlas];
@@ -594,10 +592,6 @@ function createApi(options?: {
         shelfMoveListeners.add(listener);
         return () => shelfMoveListeners.delete(listener);
       }),
-      onViewRequested: vi.fn((listener) => {
-        viewListeners.add(listener);
-        return () => viewListeners.delete(listener);
-      }),
     },
     window: {
       minimize: vi.fn().mockResolvedValue(undefined),
@@ -714,9 +708,6 @@ function createApi(options?: {
     },
     requestShelfMove(sessionId: string, shelf: "active" | "hidden") {
       for (const listener of shelfMoveListeners) listener(sessionId, shelf);
-    },
-    requestView(action: RemoteViewAction) {
-      for (const listener of viewListeners) listener(action);
     },
   };
 }
@@ -2883,7 +2874,7 @@ describe("notification navigation", () => {
     expect(harness.api.terminals.setSlotViews).not.toHaveBeenCalled();
   });
 
-  it("publishes what the grid shows and follows a remote screen's layout, focus and close", async () => {
+  it("publishes only the theme and the session names for remote screens", async () => {
     const harness = createApi({ sessions: [powershellSession, claudeSession] });
     window.multiCliWork = harness.api;
     render(<App />);
@@ -2891,67 +2882,11 @@ describe("notification navigation", () => {
     const lastMirror = () => vi.mocked(harness.api.remote.publishMirror).mock.lastCall?.[0];
 
     await waitFor(() =>
-      expect(lastMirror()?.view).toMatchObject({
-        place: { kind: "folder", projectId: atlas.id, worktreeId: null },
-        layoutId: "auto",
-        slots: [
-          { kind: "session", id: claudeSession.id },
-          { kind: "session", id: powershellSession.id },
-        ],
+      expect(lastMirror()).toEqual({
+        theme: expect.stringMatching(/^(dark|light)$/),
+        labels: { [powershellSession.id]: "PowerShell", [claudeSession.id]: "Claude Code" },
       }),
     );
-    expect(lastMirror()?.tree.flatMap((section) => section.folders.map((folder) => folder.id))).toContain(atlas.id);
-
-    act(() => harness.requestView({ action: "layout", layoutId: "cols:1" }));
-    await waitFor(() => expect(lastMirror()?.view).toMatchObject({ layoutId: "cols:1", pages: 2 }));
-
-    act(() => harness.requestView({ action: "page", page: 1 }));
-    await waitFor(() =>
-      expect(lastMirror()?.view).toMatchObject({ page: 1, slots: [{ kind: "session", id: powershellSession.id }] }),
-    );
-
-    act(() => harness.requestView({ action: "focus", paneId: powershellSession.id }));
-    await waitFor(() => expect(lastMirror()?.view.focusedPaneId).toBe(powershellSession.id));
-
-    // A close naming another pane than the slot holds — a repeat, or a late one — changes nothing.
-    act(() => harness.requestView({ action: "close", slot: 0, paneId: "someone-else" }));
-    act(() => harness.requestView({ action: "close", slot: 0, paneId: powershellSession.id }));
-    await waitFor(() => expect(lastMirror()?.view).toMatchObject({ pages: 1, page: 0 }));
-    expect(lastMirror()?.view.slots).not.toContainEqual({ kind: "session", id: powershellSession.id });
-
-    // A slot past the drawn page is ignored rather than growing the grid.
-    const before = vi.mocked(harness.api.remote.publishMirror).mock.calls.length;
-    act(() => harness.requestView({ action: "close", slot: 5 }));
-    await new Promise((resolve) => setTimeout(resolve, 150));
-    expect(vi.mocked(harness.api.remote.publishMirror).mock.calls.length).toBe(before);
-  });
-
-  it("keeps every pane in place when a remote screen splits, merges, moves and closes", async () => {
-    const harness = createApi({ sessions: [powershellSession, claudeSession] });
-    window.multiCliWork = harness.api;
-    render(<App />);
-    await screen.findByRole("region", { name: "PowerShell" });
-    const lastView = () => vi.mocked(harness.api.remote.publishMirror).mock.lastCall?.[0].view;
-    const claude = { kind: "session", id: claudeSession.id };
-    const powershell = { kind: "session", id: powershellSession.id };
-
-    act(() => harness.requestView({ action: "layout", layoutId: "cols:2" }));
-    await waitFor(() => expect(lastView()).toMatchObject({ layoutId: "cols:2", slots: [claude, powershell] }));
-
-    // Merging a full column gives the lower pane the next column instead of taking it off the grid.
-    act(() => harness.requestView({ action: "merge", slot: 1 }));
-    await waitFor(() => expect(lastView()).toMatchObject({ layoutId: "cols:1-1", slots: [claude, powershell] }));
-
-    act(() => harness.requestView({ action: "split", slot: 0 }));
-    await waitFor(() => expect(lastView()).toMatchObject({ layoutId: "cols:2-1", slots: [claude, null, powershell] }));
-
-    // Moving into the empty row leaves the slot it came from empty.
-    act(() => harness.requestView({ action: "move", paneId: powershellSession.id, slot: 1 }));
-    await waitFor(() => expect(lastView()).toMatchObject({ layoutId: "cols:2-1", slots: [claude, powershell, null] }));
-
-    // Closing in a layout with a split moves nobody up.
-    act(() => harness.requestView({ action: "close", slot: 0, paneId: claudeSession.id }));
-    await waitFor(() => expect(lastView()).toMatchObject({ layoutId: "cols:2-1", slots: [null, powershell, null] }));
   });
 
   it("jumps to the waiting session with Ctrl+Shift+U and with the title bar mark", async () => {

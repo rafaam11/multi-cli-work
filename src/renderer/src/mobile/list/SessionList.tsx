@@ -4,7 +4,7 @@ import type { RemoteSessionSummary, RemoteShelf } from "@shared/remote-types";
 import { AgentIcon } from "../../brand-icons";
 import { SHELF_TEXT } from "../../shelves";
 import { groupSessionsByPath, shortPath } from "../session-groups";
-import { isAwaiting } from "../session-list-model";
+import { isAwaiting, remoteAgent } from "../session-list-model";
 import { relativeTime } from "./relative-time";
 import { SHORT_STATUS } from "./short-status";
 import "./session-list.css";
@@ -88,7 +88,7 @@ export function SessionList({
           onClick={() => onSelect(session.id)}
         >
           <span className={`m-dot m-dot-${session.status}`} aria-hidden="true" />
-          <AgentIcon agent={{ id: session.kind, label: session.kind, icon: session.kind, accentColor: null }} size={iconSize} />
+          <AgentIcon agent={remoteAgent(session)} size={iconSize} />
           <span className="sl-name" title={session.label}>
             {session.label}
           </span>

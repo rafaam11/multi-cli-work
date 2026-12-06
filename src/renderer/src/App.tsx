@@ -5,7 +5,6 @@ import type { ProjectWorkspaceSnapshot, SessionAttention, TerminalSessionView } 
 import { type FileExplorerTarget } from "@shared/file-explorer-types";
 import type { ActivePullRequestReview } from "@shared/github-types";
 import type { SharedProject } from "@shared/project-types";
-import type { RemoteViewAction } from "@shared/remote-types";
 import type { WorkProjectRegistryV1, WorkProjectRole } from "@shared/work-project-types";
 import { knownTags, tagsByWorkProject, type ProjectTagsV1 } from "@shared/project-tags-types";
 import type { WorkspaceShellInfo, WorkspaceSnapshot } from "@shared/workspace-types";
@@ -107,7 +106,6 @@ import {
   type DiffViewState,
 } from "./app/app-model";
 import { buildRemoteMirror } from "./app/remote-mirror";
-import { buildTreeSections } from "./sidebar-tree";
 import { useAppSettings } from "./app/use-app-settings";
 import { useAppShortcuts } from "./app/use-app-shortcuts";
 import { useSidebarLayout } from "./app/use-sidebar-layout";
@@ -259,8 +257,6 @@ export function App() {
   const revealSessionRef = useRef<(session: TerminalSessionView) => void>(() => undefined);
   /** The same for a remote screen's hide/show request. */
   const movePaneToShelfRef = useRef<(kind: ShelfKind, paneId: string) => void>(() => undefined);
-  /** And for a remote screen driving this window's grid (folder, layout, page, panes). */
-  const applyViewRequestRef = useRef<(action: RemoteViewAction, retried?: boolean) => void>(() => undefined);
 
   const projects = useMemo(() => {
     if (!snapshot) return [];
@@ -992,7 +988,6 @@ export function App() {
   useLayoutEffect(() => {
     revealSessionRef.current = revealSession;
     movePaneToShelfRef.current = movePaneToShelf;
-    applyViewRequestRef.current = applyViewRequest;
   });
 
   useEffect(
@@ -1032,88 +1027,6 @@ export function App() {
     setActionError(null);
     persistSelection(worktree.projectId, first);
   };
-
-  /**
-   * A remote screen asking for a change to what this window shows. Each one maps onto the same
-   * action a click here would run; the next mirror publish tells the remote what came of it.
-   * Grid edits only apply while a grid is on screen, and slot numbers are the drawn page's.
-   */
-  const applyViewRequest = (request: RemoteViewAction, retried = false) => {
-    const onGrid = activeView === "terminal" && (shelfKind !== null || selectedProjectId !== null);
-    const inPage = (slot: number) => slot < resolvedView.slots.length;
-    switch (request.action) {
-      case "select-folder": {
-        if (request.worktreeId === null) {
-          if (projects.some((project) => project.id === request.projectId)) selectProject(request.projectId);
-          return;
-        }
-        const worktree = worktrees.find(
-          (candidate) => candidate.id === request.worktreeId && candidate.projectId === request.projectId,
-        );
-        if (worktree) selectWorktree(worktree);
-        return;
-      }
-      case "select-shelf":
-        selectShelf(request.shelf);
-        return;
-      case "open": {
-        const session = sessions.find((candidate) => candidate.id === request.sessionId);
-        if (session) revealSession(session);
-        // A session the remote screen just created can be asked for before its "created" event lands
-        // here. Ask once more after the event has had time to arrive.
-        else if (!retried) window.setTimeout(() => applyViewRequestRef.current(request, true), 300);
-        return;
-      }
-    }
-    if (!onGrid) return;
-    switch (request.action) {
-      case "layout":
-        chooseLayout(request.layoutId);
-        return;
-      case "split":
-        if (inPage(request.slot)) splitColumn(request.slot);
-        return;
-      case "merge":
-        if (inPage(request.slot)) mergeColumn(request.slot);
-        return;
-      case "page":
-        setPage(clampPage(request.page, resolvedView.pages));
-        return;
-      // Only the focus moves: focusPane would also select the session's folder, and a worktree
-      // session sitting on the main grid would swap the whole grid under the remote's next action.
-      case "focus":
-        if (resolvedView.slots.includes(request.paneId)) setFocusedPaneId(request.paneId);
-        return;
-      case "zoom":
-        if (request.paneId === null) clearZoom();
-        else if (resolvedView.slots.includes(request.paneId)) {
-          setFocusedPaneId(request.paneId);
-          if (zoomedPaneId !== request.paneId) toggleZoom(request.paneId);
-        }
-        return;
-      case "close":
-        // Pressed twice before the first close came back, the slot would hold the next pane by now.
-        if (!inPage(request.slot)) return;
-        if (request.paneId !== undefined && resolvedView.slots[request.slot] !== request.paneId) return;
-        clearSlotAt(request.slot);
-        return;
-      case "move": {
-        const known =
-          sessions.some((session) => session.id === request.paneId) ||
-          documentPanes.some((pane) => pane.id === request.paneId);
-        // Already there: a repeated move would otherwise reorder around the pane once more.
-        if (known && inPage(request.slot) && resolvedView.slots[request.slot] !== request.paneId) {
-          dropPaneOnSlot(request.slot, request.paneId);
-        }
-        return;
-      }
-    }
-  };
-
-  useEffect(
-    () => window.multiCliWork.navigation.onViewRequested((action) => applyViewRequestRef.current(action)),
-    [],
-  );
 
   const openHome = () => setActiveView("home");
 
@@ -1901,58 +1814,12 @@ export function App() {
     void window.multiCliWork.terminals.setExposedSessions(JSON.parse(exposedSessionKey) as string[]).catch(error => setActionError(errorMessage(error)));
   }, [exposedSessionKey]);
   useEffect(() => () => { void window.multiCliWork.terminals.setExposedSessions([]).catch(() => undefined); }, []);
-  // What this window shows, for remote screens to mirror. Rebuilt on every relevant change but sent
-  // only when it differs from the last one, and coalesced so a burst of state updates is one send.
-  const treeSections = useMemo(
-    () => buildTreeSections(workProjects, projects, projectMembership),
-    [workProjects, projects, projectMembership],
-  );
-  const missingRootProjectIds = snapshot?.missingRootProjectIds;
+  // The theme and session names remote screens match this window with. Rebuilt on every relevant
+  // change but sent only when it differs from the last one, and coalesced so a burst is one send.
   const resolvedTheme = useResolvedTheme();
   const remoteMirror = useMemo(
-    () =>
-      buildRemoteMirror({
-        sections: treeSections,
-        sessions,
-        worktrees,
-        workspaceViews,
-        activeReviews,
-        projectMembership,
-        missingRootProjectIds: missingRootProjectIds ?? [],
-        documentPanes,
-        activeView,
-        shelfKind,
-        selectedProjectId,
-        selectedWorktreeId,
-        layoutId: currentView.layoutId,
-        resolvedView,
-        focusedPaneId,
-        showsGrid,
-        zoomedPaneId,
-        agents,
-        theme: resolvedTheme,
-      }),
-    [
-      treeSections,
-      sessions,
-      worktrees,
-      workspaceViews,
-      activeReviews,
-      projectMembership,
-      missingRootProjectIds,
-      documentPanes,
-      activeView,
-      shelfKind,
-      selectedProjectId,
-      selectedWorktreeId,
-      currentView.layoutId,
-      resolvedView,
-      focusedPaneId,
-      showsGrid,
-      zoomedPaneId,
-      agents,
-      resolvedTheme,
-    ],
+    () => buildRemoteMirror({ sessions, agents, theme: resolvedTheme }),
+    [sessions, agents, resolvedTheme],
   );
   const publishedMirrorRef = useRef<string | null>(null);
   useEffect(() => {

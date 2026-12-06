@@ -1049,10 +1049,14 @@ describe("main IPC boundary", () => {
 
   it("publishes the host mirror and rejects malformed snapshots", async () => {
     const { handlers, remoteGateway } = setup();
-    const mirror = { tree: [], view: { place: { kind: "other" }, layoutId: "auto", columnRows: [], page: 0, pages: 1, focusedPaneId: null, slots: [] } };
+    const mirror = { theme: "light", labels: { s1: "claude-2" } };
     await handlers.get("remote:publish-mirror")!({}, mirror);
     expect(remoteGateway.publishMirror).toHaveBeenCalledWith(mirror);
-    expect(() => handlers.get("remote:publish-mirror")!({}, { tree: "x" })).toThrow();
+    await handlers.get("remote:publish-mirror")!({}, {});
+    expect(remoteGateway.publishMirror).toHaveBeenLastCalledWith({});
+    for (const malformed of [null, [], "x", { theme: "blue" }, { labels: [] }, { labels: { s1: 1 } }, { tree: [] }]) {
+      expect(() => handlers.get("remote:publish-mirror")!({}, malformed)).toThrow();
+    }
   });
 
   it("validates remote host requests", async () => {
