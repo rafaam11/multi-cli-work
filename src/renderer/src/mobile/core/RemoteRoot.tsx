@@ -31,8 +31,6 @@ export interface RemoteConnection {
   onStarted(listener: (sessionId: string) => void): () => void;
   leave(): void;
   leaveLabel: string;
-  /** 호스트 메인 창의 트리와 그리드. null이면 호스트 창이 없거나 구버전이다. */
-  mirror: RemoteMirror | null;
 }
 
 function storage(): Storage | null {
@@ -173,7 +171,6 @@ export function RemoteRoot({ children }: { children(connection: RemoteConnection
         onStarted,
         leave,
         leaveLabel: bridge ? "호스트 목록" : "연결 해제",
-        mirror,
       })}
     </>
   );
