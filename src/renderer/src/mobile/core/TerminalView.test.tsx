@@ -243,6 +243,17 @@ describe("TerminalView", () => {
     expect(scrollLines).not.toHaveBeenCalled();
   });
 
+  it("ends an unfinished pinch when the view closes", () => {
+    const onPinch = vi.fn();
+    const { container, unmount } = render(view({ client: fakeClient().client, onPinch }));
+    touch(container.querySelector(".t-host")!, "touchstart", [[0, 0], [0, 100]]);
+    unmount();
+    expect(onPinch.mock.calls).toEqual([
+      ["start", 100],
+      ["end", 100],
+    ]);
+  });
+
   it("sends input through the handle, claiming first only when yielded", () => {
     const { client, deliver, sent, sentOf } = fakeClient();
     const handle = createRef<TerminalViewHandle>();
@@ -397,6 +408,29 @@ describe("TerminalView measuring", () => {
     rerender(view({ client, frozen: false }));
     settle();
     expect(sentOf("resize")).toEqual([RESIZE, { type: "resize", sessionId: "s1", cols: 120, rows: 30 }]);
+  });
+
+  it("reports what fits once unfrozen, even when the area did not move", () => {
+    const { client, deliver, sentOf } = fakeClient();
+    const onMeasured = vi.fn();
+    const { rerender } = render(view({ client, onMeasured }));
+    attached(deliver, "desktop");
+    settle();
+    expect(onMeasured).toHaveBeenLastCalledWith({ cols: 100, rows: 30 });
+
+    // 얼린 채 글자가 커졌다(핀치) — 재지도 보내지도 않는다.
+    rerender(view({ client, onMeasured, frozen: true }));
+    fitHarness.proposal = { cols: 80, rows: 24 };
+    rerender(view({ client, onMeasured, frozen: true, fontSize: 13 }));
+    settle();
+    expect(onMeasured).not.toHaveBeenCalledWith({ cols: 80, rows: 24 });
+    expect(sentOf("resize")).toEqual([RESIZE]);
+
+    // 풀면 한 번 보내고, 새 세션 크기로 쓸 격자도 다시 알린다.
+    rerender(view({ client, onMeasured, frozen: false, fontSize: 13 }));
+    settle();
+    expect(sentOf("resize")).toEqual([RESIZE, { type: "resize", sessionId: "s1", cols: 80, rows: 24 }]);
+    expect(onMeasured).toHaveBeenLastCalledWith({ cols: 80, rows: 24 });
   });
 
   it("claims on a desk window resize", () => {

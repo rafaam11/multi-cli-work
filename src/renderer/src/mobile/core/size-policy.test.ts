@@ -149,6 +149,26 @@ describe("createSizePolicy", () => {
     expect(resize).toHaveBeenCalledWith({ cols: 100, rows: 30 });
   });
 
+  it("keeps measuring while yielded so a frozen claim sends the current area, not the one before yielding", () => {
+    const { policy, resize, setGrid } = setup();
+    policy.attached("phone");
+    policy.owner("desktop");
+    resize.mockClear();
+    // 양보한 동안 폴드를 폈다 — 보내지는 않지만 재어 둔다.
+    setGrid({ cols: 113, rows: 30 });
+    policy.areaChanged();
+    expect(resize).not.toHaveBeenCalled();
+    // 입력 패널·키보드로 얼린 채 가져온다.
+    policy.setFrozen(true);
+    setGrid({ cols: 113, rows: 14 });
+    policy.claim();
+    expect(resize.mock.calls).toEqual([[{ cols: 113, rows: 30 }]]);
+    // 풀어도 같은 크기면 다시 보내지 않는다.
+    setGrid({ cols: 113, rows: 30 });
+    policy.setFrozen(false);
+    expect(resize).toHaveBeenCalledTimes(1);
+  });
+
   it("falls back to measuring now when frozen with nothing measured before", () => {
     const { policy, resize } = setup();
     policy.setFrozen(true);

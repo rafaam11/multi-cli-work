@@ -108,6 +108,8 @@ function Phone({ connection }: { connection: RemoteConnection }) {
   const measuredRef = useRef<TerminalGrid | null>(null);
   /** 핀치를 시작할 때의 글자 단계와 손가락 사이 거리. */
   const pinchRef = useRef<{ index: number; distance: number } | null>(null);
+  /** 핀치 중에는 글자만 바로 바꾸고 PTY 크기는 손가락을 뗄 때 한 번만 보낸다. */
+  const [pinching, setPinching] = useState(false);
 
   const openSession = sessions.find((session) => session.id === openId) ?? null;
   // "대기 N"은 목록에 보이는 순서를 따른다(숨김 제외).
@@ -121,18 +123,24 @@ function Phone({ connection }: { connection: RemoteConnection }) {
   /** 좁은 화면에서 세션 위로 덮는 목록. 세션이 없으면 목록이 첫 화면이라 서랍이 아니다. */
   const drawerShown = narrow && drawer.isOpen && openSession !== null;
   const collapsed = rail && railCollapsed;
-  /** 입력 패널이나 키보드가 떠 있는 동안 터미널은 재지 않는다 — 가린 높이로 PTY를 줄이지 않게. */
-  const frozen = composer.isOpen || keyboardOpen;
+  /**
+   * 입력 패널이나 키보드가 떠 있는 동안 터미널은 재지 않는다 — 가린 높이로 PTY를 줄이지 않게. 핀치 중에도
+   * 얼린다 — 단계마다 크기를 보내 TUI가 거듭 다시 그리지 않게, 손가락을 뗄 때 한 번만 보낸다.
+   */
+  const frozen = composer.isOpen || keyboardOpen || pinching;
   const openKey = openSession?.id ?? null;
 
   useSessionViewing(client, bridge, openSession, state === "open" && openId !== null && readyId === openId, drawerShown, connection.seenCapable);
 
   /**
-   * 세션 항목을 바꾸거나 떠나기 전에 그 위에 쌓인 서랍·입력 패널·세션 메뉴·호스트 메뉴·새 세션 시트 항목부터
-   * 걷는다 — 남겨 두면 해시가 위 항목에만 바뀌어, 다음 뒤로가기가 앞(지워진) 세션으로 돌아간다.
+   * 세션 항목을 바꾸거나 떠나기 전에 그 위에 쌓인 오버레이 항목부터 걷는다 — 남겨 두면 해시가 위 항목에만
+   * 바뀌어, 다음 뒤로가기가 앞(지워진) 세션으로 돌아간다. 맨 위부터 닫는다: 맨 위가 아닌 항목의 close는
+   * 숨기기만 하고 뒤로 가지 않기 때문이다. 쌓이는 순서는 세션 → 서랍 또는 입력 패널 → 시트(세션 메뉴·
+   * 호스트 메뉴·새 세션 중 하나)다. 서랍 위에는 아무것도 서지 않고(목록 머리 단추는 서랍부터 닫는다),
+   * 서랍과 입력 패널은 함께 서지 않는다(☰는 패널부터 닫는다).
    */
   const afterOverlays = (next: () => void) =>
-    drawer.close(() => composer.close(() => menu.close(() => hostMenu.close(() => newSheet.close(next)))));
+    menu.close(() => hostMenu.close(() => newSheet.close(() => composer.close(() => drawer.close(next)))));
   const open = (sessionId: string) => {
     if (sessionId !== openId) afterOverlays(() => showSession(sessionId));
     else drawer.close();
@@ -218,10 +226,11 @@ function Phone({ connection }: { connection: RemoteConnection }) {
     savePhoneNumber("fontIndex", next);
     setFontIndex(next);
   };
-  /** 두 손가락 핀치: 움직이는 동안 글자 크기를 바로 바꿔 보여 주고, 손가락을 떼면 기억한다. */
+  /** 두 손가락 핀치: 움직이는 동안 글자 크기를 바로 바꿔 보여 주고(측정은 얼림), 손가락을 떼면 기억한다. */
   const pinchFont = (phase: "start" | "move" | "end", distance: number) => {
     if (phase === "start") {
       pinchRef.current = { index: fontIndex, distance };
+      setPinching(true);
       return;
     }
     const start = pinchRef.current;
@@ -233,6 +242,7 @@ function Phone({ connection }: { connection: RemoteConnection }) {
     }
     pinchRef.current = null;
     changeFont(next);
+    setPinching(false);
   };
 
   const connectionText = CONNECTION_LABEL[state];

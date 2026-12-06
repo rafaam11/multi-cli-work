@@ -433,6 +433,8 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
       host.removeEventListener("touchmove", onTouchMove);
       host.removeEventListener("touchend", onTouchEnd);
       host.removeEventListener("touchcancel", onTouchEnd);
+      // 핀치 중에 닫히면 끝을 알린다 — 쓰는 쪽이 핀치 상태(측정 동결)에 갇히지 않게.
+      if (pinch !== null) latest.current.onPinch?.("end", pinch);
       // 떠날 때: 폰은 쥐고 있던 크기를 PC에 돌려준다 — 폰 폭으로 줄어든 채 남지 않게. PC는 세션을 바꿔도
       // 크기를 쥔 채 떼어 낸다(창을 닫으면 호스트가 돌려준다). 양보한 화면은 그냥 뗀다.
       const own = policy.mode() === "own";
@@ -476,6 +478,8 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
 
   useEffect(() => {
     policyRef.current?.setFrozen(frozen);
+    // 얼린 동안 건너뛴 측정(핀치로 바뀐 글자 등)을 풀자마자 한 번 더 재어 알린다 — 자리가 그대로여도.
+    if (!frozen) schedulerRef.current?.schedule();
   }, [frozen]);
 
   useEffect(() => {

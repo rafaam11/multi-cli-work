@@ -128,6 +128,15 @@ function stubResizeObserver() {
     });
 }
 
+/** 실제 시간으로 한 측정 묶음(다음 프레임 + 40ms)이 돌 때까지 기다린다. */
+const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 120)));
+
+/** 이 테스트보다 앞의 항목. 앱이 쌓은 항목을 다 걷은 뒤의 뒤로가기는 여기에 닿아야 한다. */
+function markBefore() {
+  window.history.replaceState({ mcw: "before" }, "", `${window.location.pathname}#before`);
+  window.history.pushState(null, "", window.location.pathname);
+}
+
 const list = () => screen.getByRole("list", { name: "세션 목록" });
 const row = (name: string) =>
   [...list().querySelectorAll<HTMLElement>(".sl-row")].find((element) => element.querySelector(".sl-name")?.textContent === name)!;
@@ -538,29 +547,48 @@ describe("PhoneApp", () => {
     expect(view).not.toHaveClass("t-frozen");
   });
 
-  it("changes the font with a pinch and remembers it", () => {
+  it("changes the font with a pinch, resizes once at the end and remembers it", async () => {
     const first = start("#session=s1");
     attached("s1");
+    expect(sentOf("resize")).toHaveLength(1);
+    const view = document.querySelector(".t-view")!;
     const slot = () => document.querySelector<HTMLElement>(".p-terminal")!;
     // 안내 줄은 터미널 한 줄 높이다.
     expect(slot().style.getPropertyValue("--p-row")).toBe("11px");
     const host = document.querySelector(".t-host")!;
     touch(host, "touchstart", [[0, 0], [0, 100]]);
-    touch(host, "touchmove", [[0, 0], [0, 132]]);
+    expect(view).toHaveClass("t-frozen");
+    // 단계마다 글자는 바로 커지고 같은 자리에 드는 격자도 줄지만, 핀치 중에는 PTY 크기를 바꾸지 않는다.
+    const steps: Array<[number, number, { cols: number; rows: number }]> = [
+      [116, 12, { cols: 91, rows: 27 }],
+      [132, 13, { cols: 84, rows: 25 }],
+      [150, 14, { cols: 78, rows: 23 }],
+    ];
+    for (const [distance, fontSize, grid] of steps) {
+      fitHarness.proposal = grid;
+      touch(host, "touchmove", [[0, 0], [0, distance]]);
+      expect(terminals[0]!.options.fontSize).toBe(fontSize);
+      await settle();
+    }
+    expect(sentOf("resize")).toHaveLength(1);
+    // 손가락을 떼면 한 번만 보낸다.
     touch(host, "touchend", []);
-    expect(terminals[0]!.options.fontSize).toBe(13);
+    await settle();
+    expect(view).not.toHaveClass("t-frozen");
+    expect(sentOf("resize").slice(1)).toEqual([{ type: "resize", sessionId: "s1", cols: 78, rows: 23 }]);
+    expect(terminals[0]!.options.fontSize).toBe(14);
     expect(terminals).toHaveLength(1);
-    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("4");
-    expect(slot().style.getPropertyValue("--p-row")).toBe("13px");
+    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("5");
+    expect(slot().style.getPropertyValue("--p-row")).toBe("14px");
 
     // 세션 메뉴의 글자 크기도 같은 값이다.
     fireEvent.click(screen.getByRole("button", { name: "세션 메뉴" }));
     const menu = within(screen.getByRole("dialog", { name: "세션 메뉴" }));
-    expect(menu.getByText("13px")).toBeInTheDocument();
+    expect(menu.getByText("14px")).toBeInTheDocument();
     fireEvent.click(menu.getByRole("button", { name: "글자 작게" }));
-    expect(menu.getByText("12px")).toBeInTheDocument();
-    expect(terminals[0]!.options.fontSize).toBe(12);
-    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("3");
+    expect(menu.getByText("13px")).toBeInTheDocument();
+    expect(terminals[0]!.options.fontSize).toBe(13);
+    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("4");
 
     first.unmount();
     window.localStorage.setItem("mcw.remote.fontIndex.v1", "6");
@@ -568,6 +596,68 @@ describe("PhoneApp", () => {
     expect(terminals.at(-1)!.options.fontSize).toBe(16);
     fireEvent.click(screen.getByRole("button", { name: "세션 메뉴" }));
     expect(within(screen.getByRole("dialog", { name: "세션 메뉴" })).getByRole("button", { name: "글자 크게" })).toBeDisabled();
+  });
+
+  it("claims from the composer with the area measured while yielded", async () => {
+    const signal = stubResizeObserver();
+    start("#session=s1");
+    attached("s1");
+    receive({ type: "size", sessionId: "s1", cols: 160, rows: 50, sizeOwner: "desktop" });
+    // 양보한 동안 폴드를 폈다 — 보내지는 않는다.
+    fitHarness.proposal = { cols: 113, rows: 30 };
+    await signal();
+    expect(sentOf("resize")).toHaveLength(1);
+
+    fireEvent.click(composerButton());
+    // 패널(과 키보드)이 가린 자리는 재지 않는다.
+    fitHarness.proposal = { cols: 113, rows: 14 };
+    const from = socket().sent.length;
+    fireEvent.change(screen.getByRole("textbox", { name: "입력" }), { target: { value: "y" } });
+    fireEvent.click(screen.getByRole("button", { name: "전송" }));
+    expect(socket().sent.slice(from)).toEqual([
+      { type: "resize", sessionId: "s1", cols: 113, rows: 30 },
+      { type: "write", sessionId: "s1", data: "y\r" },
+    ]);
+
+    // 닫아도 같은 크기라 다시 보내지 않는다.
+    fitHarness.proposal = { cols: 113, rows: 30 };
+    fireEvent.click(composerButton());
+    await waitFor(() => expect(document.querySelector(".t-view")).not.toHaveClass("t-frozen"));
+    await signal();
+    expect(sentOf("resize")).toHaveLength(2);
+  });
+
+  it("closes overlays top-first when the composer sits under the host menu (rail)", async () => {
+    markBefore();
+    media.rail = true;
+    start("#session=s1");
+    fireEvent.click(composerButton());
+    fireEvent.click(screen.getByRole("button", { name: "호스트 메뉴" }));
+    expect(window.history.state).toEqual({ mcw: "host-menu" });
+    receive({ type: "removed", sessionId: "s1" });
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    await waitFor(() => expect(window.history.state).toBeNull());
+    expect(screen.queryByRole("dialog", { name: "호스트 메뉴" })).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "입력" })).toBeNull();
+    // 뒤로가기 한 번은 이 앱 앞으로 간다 — 지워진 세션 항목이 남지 않았다.
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe("#before"));
+  });
+
+  it("closes overlays top-first when the composer sits under the session menu (narrow)", async () => {
+    markBefore();
+    start();
+    fireEvent.click(row("리팩터"));
+    fireEvent.click(composerButton());
+    fireEvent.click(screen.getByRole("button", { name: "세션 메뉴" }));
+    expect(window.history.state).toEqual({ mcw: "session-menu" });
+    receive({ type: "removed", sessionId: "s1" });
+    await waitFor(() => expect(window.history.state).toBeNull());
+    expect(window.location.hash).toBe("");
+    expect(list()).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "세션 메뉴" })).toBeNull();
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.hash).toBe("#before"));
   });
 
   it("closes the host menu or the new-session sheet before leaving a removed session", async () => {

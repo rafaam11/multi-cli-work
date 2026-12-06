@@ -73,9 +73,10 @@ export function createSizePolicy(options: SizePolicyOptions): SizePolicy {
   };
 
   const follow = () => {
-    if (!attachedOnce || mode !== "own" || frozen) return;
+    if (frozen) return;
+    // 양보·유지 중에도 재어 둔다 — 얼린 채(입력 패널·키보드) 가져올 때 이 값을 보낸다. 보내는 것은 own일 때뿐이다.
     const size = measure();
-    if (!size) return;
+    if (!attachedOnce || mode !== "own" || !size) return;
     if (lastSent && lastSent.cols === size.cols && lastSent.rows === size.rows) return;
     send(size);
   };
