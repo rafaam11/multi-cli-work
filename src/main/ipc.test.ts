@@ -1016,6 +1016,14 @@ describe("main IPC boundary", () => {
     expect(humanInput.note).not.toHaveBeenCalled();
   });
 
+  it("does not reclaim a device's size for the desktop terminal's automatic replies", async () => {
+    const { handlers, sizesGateway, humanInput, coordinator } = setup();
+    await handlers.get("terminals:write")!({}, "s1", "\x1b[?1;2c");
+    expect(coordinator.write).toHaveBeenCalledWith("s1", "\x1b[?1;2c");
+    expect(sizesGateway.desktopInput).not.toHaveBeenCalled();
+    expect(humanInput.note).not.toHaveBeenCalled();
+  });
+
   it("counts input mixed with a focus report as human input", async () => {
     const { handlers, sizesGateway, humanInput } = setup();
     await handlers.get("terminals:write")!({}, "s1", "\x1b[Ihello");

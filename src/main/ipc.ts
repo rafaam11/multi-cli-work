@@ -45,6 +45,7 @@ import {
 } from "./ipc-validation";
 import { parseSessionPreset } from "./presets/preset-registry";
 import { assertNotReviewSession } from "./terminal/review-guard";
+import { isHumanTerminalInput } from "./terminal/human-input";
 import { driveKindLabel, isDriveKind } from "../shared/drive-kind";
 import { findFolderTemplate } from "../shared/folder-template";
 import { PC_ROOT_KEYS, type PcRootKey } from "../shared/settings-types";
@@ -773,9 +774,10 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     if (typeof data !== "string") throw new Error("Terminal input must be a string");
     const id = nonEmptyString(sessionId, "Session id");
     // 폰이 이 세션의 크기를 가져갔다면 데스크톱이 입력하는 순간 되찾는다. 되찾기가 실패해도 입력은 보낸다.
-    // xterm sends focus reports through onData as well. They reach the PTY, but are not a person
-    // typing: reclaiming a phone's size or updating presence here would make focus destructive.
-    if (data && !/^(?:\u001b\[[IO])+$/.test(data)) {
+    // xterm sends focus reports and its replies to terminal queries through onData as well. They
+    // reach the PTY, but are not a person typing: reclaiming a phone's size or updating presence
+    // here would make focus and every program's terminal query destructive.
+    if (isHumanTerminalInput(data)) {
       await dependencies.sizes.desktopInput(id).catch((error) => console.error("Failed to reclaim terminal size", error));
       dependencies.humanInput.note(id, data);
     }
