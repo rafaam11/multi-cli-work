@@ -2110,12 +2110,6 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   overflow: auto;
 }
 
-.project-favorites {
-  padding-bottom: 8px;
-  margin-bottom: 4px;
-  border-bottom: 1px solid var(--line);
-}
-
 /* 아카이브 sits pinned under the tree. Opened, it shares the height with the tree and scrolls on its
    own instead of pushing the tree out of the clipped navigation. */
 .project-navigation > .project-archive {
@@ -2139,63 +2133,6 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-}
-
-.project-favorites-list {
-  max-height: 180px;
-  overflow: auto;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.project-favorites .section-heading {
-  justify-content: flex-start;
-  gap: 8px;
-}
-
-.project-favorites-empty {
-  margin: 0;
-  padding: 2px 6px 4px;
-  color: var(--quiet);
-  font-size: var(--type-caption-size);
-  line-height: 1.5;
-}
-
-.favorite-project-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 29px;
-  min-height: 30px;
-  border-radius: 5px;
-}
-
-.favorite-project-row:hover,
-.favorite-project-row.selected {
-  background: var(--surface-hover);
-}
-
-.favorite-project-row.selected {
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.project-favorite-toggle {
-  align-self: center;
-  opacity: 0;
-}
-
-.project-row:hover .project-favorite-toggle,
-.project-row:focus-within .project-favorite-toggle,
-.project-favorite-toggle.is-favorite {
-  opacity: 1;
-}
-
-.project-favorite-toggle.is-favorite,
-.favorite-star {
-  color: var(--accent);
-}
-
-@media (hover: none) {
-  .project-favorite-toggle { opacity: 1; }
 }
 
 .section-heading {
@@ -2464,12 +2401,12 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
  * violet/amber unread dot at the other edge, so activity and attention can be visible together.
  * Quiet folders use a neutral rail; a missing root overrides both with the error colour.
  */
-/* Keep the folder name flexible between its expand toggle and favorite button. */
+/* Keep the folder name flexible between its expand toggle and the row edge. */
 .project-row {
   --folder-accent: var(--line-strong);
 
   display: grid;
-  grid-template-columns: 26px minmax(0, 1fr) 29px;
+  grid-template-columns: 26px minmax(0, 1fr);
   min-height: 30px;
   border-radius: 5px;
   box-shadow: inset 4px 0 0 var(--folder-accent);
@@ -9149,10 +9086,9 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
 .saved-view-list li > button:first-child { display: grid; gap: 4px; flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .saved-view-list span { color: var(--muted); font: var(--type-caption); }
 
-.favorites-heading { width: 100%; cursor: pointer; border: 0; background: transparent; text-align: left; color: inherit; }
-.favorites-heading:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.favorites-count { margin-left: auto; font-variant-numeric: tabular-nums; opacity: .65; }
-.project-favorites.is-collapsed { padding-bottom: 0; }
+.archive-heading { width: 100%; cursor: pointer; border: 0; background: transparent; text-align: left; color: inherit; }
+.archive-heading:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.archive-count { margin-left: auto; font-variant-numeric: tabular-nums; opacity: .65; }
 
 .records-panel { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0 12px 14px; scrollbar-gutter: stable; }
 .records-panel[hidden], .auxiliary-tools-backdrop[hidden] { display: none; }

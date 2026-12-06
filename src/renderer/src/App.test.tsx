@@ -795,38 +795,13 @@ describe("folder workspace", () => {
     }
   });
 
-  it("remembers collapsed favorites without removing shortcuts and restores them on expansion", async () => {
+  it("shows no favourites UI and still loads an old saved sidebar state that carries favourite fields", async () => {
+    localStorage.setItem("multi-cli-work.sidebar.v1", JSON.stringify({ favoriteProjectIds: [dashboard.id], favoritesOpen: false }));
     window.multiCliWork = createApi({ projects: [atlas, dashboard] }).api;
-    const view = render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Dashboard 즐겨찾기 추가" }));
-    fireEvent.click(screen.getByRole("button", { name: "즐겨찾기 접기" }));
-    expect(screen.queryByRole("button", { name: "Dashboard 즐겨찾기 열기" })).not.toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem("multi-cli-work.sidebar.v1")!)).toMatchObject({ favoritesOpen: false, favoriteProjectIds: [dashboard.id] });
-    view.unmount();
     render(<App />);
-    const expand = await screen.findByRole("button", { name: "즐겨찾기 펼치기" });
-    expect(expand).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByRole("button", { name: "Dashboard 즐겨찾기 열기" })).not.toBeInTheDocument();
-    fireEvent.click(expand);
-    fireEvent.click(screen.getByRole("button", { name: "Dashboard 즐겨찾기 열기" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Dashboard 폴더 선택" }).closest(".project-row")).toHaveClass("selected"));
-  });
-
-  it("keeps favorite folder shortcuts across remounts and lets them open and unpin a folder", async () => {
-    window.multiCliWork = createApi({ projects: [atlas, dashboard] }).api;
-    const view = render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Dashboard 즐겨찾기 추가" }));
-    const favorites = screen.getByRole("region", { name: "즐겨찾기" });
-    expect(within(favorites).getByRole("button", { name: "Dashboard 즐겨찾기 열기" })).toHaveAttribute("title", dashboard.rootPath);
-    view.unmount();
-
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Dashboard 즐겨찾기 열기" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Dashboard 폴더 선택" }).closest(".project-row")).toHaveClass("selected"));
-    fireEvent.click(within(screen.getByRole("region", { name: "즐겨찾기" })).getByRole("button", { name: "Dashboard 즐겨찾기 해제" }));
-    expect(screen.queryByRole("button", { name: "Dashboard 즐겨찾기 열기" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Dashboard 즐겨찾기 추가" })).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem("multi-cli-work.sidebar.v1")!).favoriteProjectIds).toEqual([]);
+    expect(await screen.findByRole("button", { name: "Dashboard 폴더 선택" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "즐겨찾기" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /즐겨찾기/ })).not.toBeInTheDocument();
   });
 
   it("loads opened folders and lays the restored folder's sessions out in the grid", async () => {

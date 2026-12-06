@@ -26,7 +26,6 @@ import {
   PanelLeftOpen,
   RefreshCw,
   SquareTerminal,
-  Star,
   TriangleAlert,
   X,
   Zap,
@@ -164,8 +163,6 @@ interface ProjectSidebarProps {
 const SIDEBAR_STATE_KEY = "multi-cli-work.sidebar.v1";
 
 interface SidebarPrefs {
-  favoriteProjectIds: string[];
-  favoritesOpen: boolean;
   /**
    * Work projects filed under 아카이브 at the bottom of the tree. Only where the sidebar draws them —
    * the work project's own 상태 is the user's record of where the work stands and stays untouched.
@@ -184,8 +181,6 @@ interface SidebarPrefs {
  */
 function readSidebarState(): SidebarPrefs {
   const empty: SidebarPrefs = {
-    favoriteProjectIds: [],
-    favoritesOpen: true,
     archivedWorkProjectIds: [],
     archiveOpen: false,
     expandedWorkspaces: [],
@@ -195,8 +190,6 @@ function readSidebarState(): SidebarPrefs {
   };
   try {
     const value = JSON.parse(localStorage.getItem(SIDEBAR_STATE_KEY) ?? "{}") as {
-      favoriteProjectIds?: unknown;
-      favoritesOpen?: unknown;
       archivedWorkProjectIds?: unknown;
       archiveOpen?: unknown;
       expandedWorkspaces?: string[];
@@ -205,10 +198,6 @@ function readSidebarState(): SidebarPrefs {
       sessionWaitingOnly?: unknown;
     };
     return {
-      favoritesOpen: value.favoritesOpen !== false,
-      favoriteProjectIds: Array.isArray(value.favoriteProjectIds)
-        ? [...new Set(value.favoriteProjectIds.filter((id): id is string => typeof id === "string"))]
-        : [],
       archivedWorkProjectIds: Array.isArray(value.archivedWorkProjectIds)
         ? [...new Set(value.archivedWorkProjectIds.filter((id): id is string => typeof id === "string"))]
         : [],
@@ -331,14 +320,8 @@ export function ProjectSidebar({
   const flashRow = useRef<HTMLDivElement | null>(null);
   // 사이드바 선호는 한 레코드에서 오므로 마운트 때 한 번만 읽는다.
   const [savedSidebarState] = useState(readSidebarState);
-  const [favoriteProjectIds, setFavoriteProjectIds] = useState(savedSidebarState.favoriteProjectIds);
-  const [favoritesOpen, setFavoritesOpen] = useState(savedSidebarState.favoritesOpen);
   const [archivedWorkProjectIds, setArchivedWorkProjectIds] = useState(savedSidebarState.archivedWorkProjectIds);
   const [archiveOpen, setArchiveOpen] = useState(savedSidebarState.archiveOpen);
-  const favoriteProjects =favoriteProjectIds.flatMap((id) => {
-    const project = projects.find((candidate) => candidate.id === id);
-    return project ? [project] : [];
-  });
   const [expandedWorkspaces, setExpandedWorkspaces] = useState<Set<string>>(
     () => new Set(savedSidebarState.expandedWorkspaces),
   );
@@ -358,8 +341,6 @@ export function ProjectSidebar({
         SIDEBAR_STATE_KEY,
         JSON.stringify({
           version: 1,
-          favoriteProjectIds: next.favoriteProjectIds,
-          favoritesOpen: next.favoritesOpen,
           archivedWorkProjectIds: next.archivedWorkProjectIds,
           archiveOpen: next.archiveOpen,
           expandedWorkspaces: next.expandedWorkspaces,
@@ -370,12 +351,6 @@ export function ProjectSidebar({
       );
     } catch { /* unavailable storage */ }
   };
-  const toggleFavorite = (projectId: string) => {
-    const current = prefsRef.current.favoriteProjectIds;
-    const next = current.includes(projectId) ? current.filter((id) => id !== projectId) : [...current, projectId];
-    setFavoriteProjectIds(next);
-    persist({ favoriteProjectIds: next });
-  };
   const toggleArchived = (workProjectId: string) => {
     const current = prefsRef.current.archivedWorkProjectIds;
     const next = current.includes(workProjectId)
@@ -383,22 +358,6 @@ export function ProjectSidebar({
       : [...current, workProjectId];
     setArchivedWorkProjectIds(next);
     persist({ archivedWorkProjectIds: next });
-  };
-  const renderFavoriteToggle = (project: SharedProject) => {
-    const favorite = favoriteProjectIds.includes(project.id);
-    const label = `${projectName(project)} 즐겨찾기 ${favorite ? "해제" : "추가"}`;
-    return (
-      <button
-        type="button"
-        className={`icon-button project-favorite-toggle ${favorite ? "is-favorite" : ""}`}
-        onClick={() => toggleFavorite(project.id)}
-        aria-label={label}
-        aria-pressed={favorite}
-        title={label}
-      >
-        <Star size={14} fill={favorite ? "currentColor" : "none"} aria-hidden="true" />
-      </button>
-    );
   };
   const toggleWorkspace = (key: string) => setExpandedWorkspaces((current) => {
     const next = new Set(current);
@@ -706,9 +665,7 @@ export function ProjectSidebar({
           title={name}
           aria-label={`${name} 폴더 선택${details.map((detail) => ` (${detail})`).join("")}`}
         >
-          {rootMissing ? <FolderX size={15} aria-hidden="true" /> : favoriteProjectIds.includes(project.id)
-            ? <Star size={15} className="favorite-star" fill="currentColor" aria-hidden="true" />
-            : <Folder size={15} />}
+          {rootMissing ? <FolderX size={15} aria-hidden="true" /> : <Folder size={15} />}
           {active ? <span className="folder-activity-dot" aria-hidden="true" /> : null}
           {attention ? <span className={`unread-dot unread-${attention}`} aria-hidden="true" /> : null}
         </button>
@@ -990,7 +947,6 @@ export function ProjectSidebar({
                           ) : null}
                         </span>
                       </button>
-                      {renderFavoriteToggle(project)}
                     </div>
                     {editingProjectId === project.id ? (
                       <ProjectMetadataEditor project={project} onSaved={onProjectSaved} onClose={onCloseEditor} />
@@ -1298,42 +1254,10 @@ export function ProjectSidebar({
 
       {collapsed ? (
         <div className="sidebar-rail-sessions" aria-label="폴더 바로가기">
-          <ul role="list">{[...favoriteProjects, ...projects.filter((project) => !favoriteProjectIds.includes(project.id))].map(renderRailProject)}</ul>
+          <ul role="list">{projects.map(renderRailProject)}</ul>
         </div>
       ) : (
       <nav className="project-navigation" aria-label="프로젝트">
-        <section className={`project-favorites ${favoritesOpen ? "" : "is-collapsed"}`} aria-label="즐겨찾기">
-          <button type="button" className="section-heading favorites-heading" aria-expanded={favoritesOpen}
-            aria-label={`즐겨찾기 ${favoritesOpen ? "접기" : "펼치기"}`} onClick={() => {
-              const next = !favoritesOpen; setFavoritesOpen(next); persist({ favoritesOpen: next });
-            }}>
-            {favoritesOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            <Star size={13} aria-hidden="true" /><span>즐겨찾기</span><span className="favorites-count">{favoriteProjects.length}</span>
-          </button>
-          {!favoritesOpen ? null : favoriteProjects.length === 0 ? (
-            <p className="project-favorites-empty">폴더 옆 별표로 자주 쓰는 폴더를 고정하세요</p>
-          ) : (
-            <ul className="project-favorites-list">
-              {favoriteProjects.map((project) => (
-                <li key={project.id} className={`favorite-project-row ${selectedProjectId === project.id && !selectedWorktreeId ? "selected" : ""}`}>
-                  <button
-                    type="button"
-                    className="project-select"
-                    onClick={() => onSelectProject(project.id)}
-                    onContextMenu={(event) => onProjectContextMenu(project, event)}
-                    aria-label={`${projectName(project)} 즐겨찾기 열기`}
-                    title={project.rootPath}
-                  >
-                    {snapshot?.missingRootProjectIds.includes(project.id)
-                      ? <FolderX size={15} aria-label="폴더 없음" /> : <Folder size={15} aria-hidden="true" />}
-                    <span className="project-copy"><span className="project-name">{projectName(project)}</span></span>
-                  </button>
-                  {renderFavoriteToggle(project)}
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
         <div className="section-heading">
           <span>프로젝트</span>
           <button
@@ -1411,7 +1335,7 @@ export function ProjectSidebar({
               <section className={`project-archive ${archiveOpen ? "" : "is-collapsed"}`} aria-label="아카이브">
                 <button
                   type="button"
-                  className="section-heading favorites-heading"
+                  className="section-heading archive-heading"
                   aria-expanded={archiveOpen}
                   aria-label={`아카이브 ${archiveOpen ? "접기" : "펼치기"}`}
                   onClick={() => {
@@ -1423,7 +1347,7 @@ export function ProjectSidebar({
                   {archiveOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                   <Archive size={13} aria-hidden="true" />
                   <span>아카이브</span>
-                  <span className="favorites-count">{archivedSections.length}</span>
+                  <span className="archive-count">{archivedSections.length}</span>
                 </button>
                 {archiveOpen ? (
                   <ul className="project-tree" role="tree" aria-label="아카이브된 프로젝트" onDragLeave={leaveTreeOnDrag}>

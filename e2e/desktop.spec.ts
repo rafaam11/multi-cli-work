@@ -346,7 +346,7 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await fs.rm(tempRoot, { recursive: true, force: true });
   });
 
-  test("refreshes files with F5 and persists favorite folder shortcuts", async () => {
+  test("refreshes files with F5", async () => {
     await openFolder();
     await page.getByRole("tab", { name: "파일", exact: true }).click();
     const tree = page.getByRole("tree", { name: "파일 탐색기" });
@@ -369,27 +369,17 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await page.keyboard.press("F5");
     await expect(tree.getByRole("button", { name: "live-refresh", exact: true })).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Sample Project 즐겨찾기 추가" }).click();
-    await page.reload();
-    const favorite = page.getByRole("button", { name: "Sample Project 즐겨찾기 열기" });
-    await expect(favorite).toBeVisible();
-    await page.getByRole("button", { name: "홈 대시보드 열기" }).click();
-    await favorite.click();
-    await expect(page.locator(".workspace-title")).toContainText("Sample Project");
-    await attachScreenshot("sidebar-favorites-and-f5-files");
-    await page.getByRole("region", { name: "즐겨찾기" }).getByRole("button", { name: "Sample Project 즐겨찾기 해제" }).click();
-    await expect(favorite).toHaveCount(0);
+    await attachScreenshot("sidebar-f5-files");
   });
 
   test("@smoke runs a real native PTY and remains framed at both supported window sizes", async () => {
     await expect(page.getByRole("heading", { name: "멀티 터미널 작업기" })).toBeVisible();
 
-    // Expansion, folder selection and favorite controls must stay on the same row.
+    // Expansion and folder selection must stay on the same row.
     const folderRowLayout = await page.locator(".project-row").first().evaluate((row) => {
       const rowBounds = row.getBoundingClientRect();
       const toggleBounds = row.querySelector<HTMLElement>(".tree-toggle")?.getBoundingClientRect();
       const selectBounds = row.querySelector<HTMLElement>(".project-select")?.getBoundingClientRect();
-      const favoriteBounds = row.querySelector<HTMLElement>(".project-favorite-toggle")?.getBoundingClientRect();
       const iconBounds = row.querySelector<SVGElement>(".project-select > svg")?.getBoundingClientRect();
       return {
         rowHeight: rowBounds.height,
@@ -397,19 +387,16 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
         selectTop: selectBounds?.top ?? -2,
         toggleWidth: toggleBounds?.width ?? 0,
         selectWidth: selectBounds?.width ?? 0,
-        favoriteWidth: favoriteBounds?.width ?? 0,
-        favoriteTop: favoriteBounds?.top ?? -3,
         rowWidth: rowBounds.width,
         iconInset: (iconBounds?.left ?? rowBounds.left) - rowBounds.left,
       };
     });
     // Same row: the toggle and the select button share one top edge, not two stacked rows.
     expect(Math.abs(folderRowLayout.toggleTop - folderRowLayout.selectTop)).toBeLessThanOrEqual(1);
-    expect(Math.abs(folderRowLayout.favoriteTop - folderRowLayout.selectTop)).toBeLessThanOrEqual(1);
     expect(folderRowLayout.rowHeight).toBeLessThanOrEqual(32);
-    // The folder name fills the space between the two fixed-size controls.
+    // The folder name fills the space beside the fixed-size toggle.
     expect(folderRowLayout.selectWidth).toBeGreaterThanOrEqual(
-      folderRowLayout.rowWidth - folderRowLayout.toggleWidth - folderRowLayout.favoriteWidth - 1,
+      folderRowLayout.rowWidth - folderRowLayout.toggleWidth - 1,
     );
     // The 4px activity rail belongs at the row's edge; the folder icon must not sit on top of it.
     expect(folderRowLayout.iconInset).toBeGreaterThanOrEqual(8);
@@ -793,16 +780,7 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await expect(page.getByRole("region", { name: "폴더 기록" })).toContainText("검토 결과:");
     const tabs = page.getByRole("tablist", { name: "우측 사이드바 탭" });
     await expect(tabs.getByRole("tab")).toHaveCount(3);
-    const favorite = page.getByRole("button", { name: "Sample Project 즐겨찾기 추가", exact: true });
-    if (await favorite.count()) await favorite.click();
-    const expand = page.getByRole("button", { name: "즐겨찾기 펼치기" });
-    if (await expand.count()) await expand.click();
-    const favorites = page.getByRole("region", { name: "즐겨찾기" });
-    const before = (await favorites.boundingBox())!.height;
-    await page.getByRole("button", { name: "즐겨찾기 접기" }).focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: "Sample Project 즐겨찾기 열기" })).toBeHidden();
-    expect((await favorites.boundingBox())!.height).toBeLessThan(before - 15);
+    await expect(page.getByRole("region", { name: "즐겨찾기" })).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "세션·폴더·브랜치 검색" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /세션 고정/ })).toHaveCount(0);
     try {
@@ -825,7 +803,6 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
       const box = (await page.locator(".right-sidebar-resizer").boundingBox())!;
       await page.mouse.move(box.x + box.width / 2, box.y + 80); await page.mouse.down();
       await page.mouse.move(DEFAULT_WINDOW.width - 320, box.y + 80); await page.mouse.up();
-      await page.getByRole("button", { name: "즐겨찾기 펼치기" }).click();
       await page.getByRole("tab", { name: "파일", exact: true }).click();
     }
   });
