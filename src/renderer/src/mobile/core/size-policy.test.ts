@@ -198,4 +198,21 @@ describe("createSizePolicy", () => {
     policy.attached("desktop");
     expect(resize).not.toHaveBeenCalled();
   });
+
+  it("does not send on claim before the first attach but becomes own", () => {
+    const { policy, resize } = setup();
+    policy.owner("desktop");
+    policy.claim();
+    expect(resize).not.toHaveBeenCalled();
+    expect(policy.mode()).toBe("own");
+    policy.attached("desktop");
+    expect(resize).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not release on pin before the first attach", () => {
+    const { policy, release } = setup();
+    policy.pin(true);
+    expect(release).not.toHaveBeenCalled();
+    expect(policy.mode()).toBe("pinned");
+  });
 });

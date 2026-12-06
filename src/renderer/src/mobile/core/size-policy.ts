@@ -99,7 +99,7 @@ export function createSizePolicy(options: SizePolicyOptions): SizePolicy {
     claim() {
       if (mode === "pinned") return;
       set("own");
-      sendMeasured();
+      if (attachedOnce) sendMeasured();
     },
 
     areaChanged: follow,
@@ -108,7 +108,7 @@ export function createSizePolicy(options: SizePolicyOptions): SizePolicy {
       if (on) {
         set("pinned");
         lastSent = null;
-        options.release();
+        if (attachedOnce) options.release();
         return;
       }
       set("own");
