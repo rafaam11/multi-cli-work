@@ -707,3 +707,81 @@ describe("RemoteSessionHub mirror", () => {
     expect(mirrorListeners.size).toBe(0);
   });
 });
+
+describe("RemoteSessionHub size ownership across connections", () => {
+  function twoClients() {
+    const gateway = {
+      isSessionViewed: vi.fn(async () => false),
+      list: vi.fn(() => [view("s1")]),
+      attach: vi.fn(async () => ({ session: view("s1"), replay: "", sequence: 0 })),
+      write: vi.fn(async () => undefined),
+      onEvent: () => () => undefined,
+      projectName: vi.fn(async () => "Sample Project"),
+    };
+    const devices = {
+      verify: vi.fn(async () => ({ deviceId: "phone", name: "폰", tokenHash: "", createdAt: "", lastSeenAt: null })),
+      touch: vi.fn(async () => undefined),
+    };
+    const sizes = new TerminalSizeArbiter(vi.fn(async () => undefined));
+    const hub = new RemoteSessionHub({ gateway: gateway as never, devices, sizes, hostId: async () => "host-1", hostName: "PC", helloTimeoutMs: 50 });
+    const open = async () => {
+      const handle = hub.open({ send: () => undefined, close: vi.fn() });
+      handle.receive(JSON.stringify({ type: "hello", token: "good", protocolVersion: REMOTE_PROTOCOL_VERSION, mode: "ui" }));
+      await flush();
+      await flush();
+      const send = async (message: object) => {
+        handle.receive(JSON.stringify(message));
+        await flush();
+        await flush();
+      };
+      return { handle, send };
+    };
+    return { sizes, open };
+  }
+
+  it("keeps a device's size when an old connection of the same device closes after a new one took it", async () => {
+    const { sizes, open } = twoClients();
+    const a = await open();
+    const b = await open();
+    await a.send({ type: "attach", sessionId: "s1" });
+    await b.send({ type: "attach", sessionId: "s1" });
+    await b.send({ type: "resize", sessionId: "s1", cols: 90, rows: 30 });
+    a.handle.closed();
+    await flush();
+    expect(sizes.current("s1").owner).toBe("phone");
+    expect(sizes.current("s1")).toMatchObject({ cols: 90, rows: 30 });
+  });
+
+  it("keeps the size after detach with keepSize, and gives it back when that connection closes", async () => {
+    const { sizes, open } = twoClients();
+    const a = await open();
+    await sizes.desktopResize("s1", 120, 40);
+    await a.send({ type: "attach", sessionId: "s1" });
+    await a.send({ type: "resize", sessionId: "s1", cols: 90, rows: 30 });
+    await a.send({ type: "detach", sessionId: "s1", keepSize: true });
+    expect(sizes.current("s1").owner).toBe("phone");
+    a.handle.closed();
+    await flush();
+    expect(sizes.current("s1").owner).toBe("desktop");
+  });
+
+  it("still gives the size back on a plain detach", async () => {
+    const { sizes, open } = twoClients();
+    const a = await open();
+    await a.send({ type: "attach", sessionId: "s1" });
+    await a.send({ type: "resize", sessionId: "s1", cols: 90, rows: 30 });
+    await a.send({ type: "detach", sessionId: "s1" });
+    expect(sizes.current("s1").owner).toBe("desktop");
+  });
+
+  it("forgets a held session once the connection attaches to it again", async () => {
+    const { sizes, open } = twoClients();
+    const a = await open();
+    await a.send({ type: "attach", sessionId: "s1" });
+    await a.send({ type: "resize", sessionId: "s1", cols: 90, rows: 30 });
+    await a.send({ type: "detach", sessionId: "s1", keepSize: true });
+    await a.send({ type: "attach", sessionId: "s1" });
+    await a.send({ type: "detach", sessionId: "s1" });
+    expect(sizes.current("s1").owner).toBe("desktop");
+  });
+});

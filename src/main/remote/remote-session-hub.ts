@@ -102,6 +102,8 @@ interface Client {
   closed: boolean;
   ready: boolean;
   attached: Set<string>;
+  /** 떼어 냈지만 크기는 쥔 채로 두는 세션(keepSize). 연결이 닫힐 때 돌려준다. */
+  held: Set<string>;
   helloTimer: ReturnType<typeof setTimeout>;
 }
 
@@ -165,6 +167,7 @@ export class RemoteSessionHub {
       closed: false,
       ready: false,
       attached: new Set(),
+      held: new Set(),
       helloTimer: setTimeout(
         () => connection.close(REMOTE_CLOSE.retry, "hello timeout"),
         this.options.helloTimeoutMs ?? 10_000,
@@ -241,6 +244,7 @@ export class RemoteSessionHub {
       case "attach": {
         // 먼저 붙여 두어야 attach가 도는 동안 나온 출력도 전달된다. 클라이언트가 sequence로 중복을 버린다.
         client.attached.add(message.sessionId);
+        client.held.delete(message.sessionId);
         const result = await this.options.gateway.attach(message.sessionId).catch(error => {
           client.attached.delete(message.sessionId);
           throw error;
@@ -260,7 +264,14 @@ export class RemoteSessionHub {
       }
       case "detach":
         client.attached.delete(message.sessionId);
-        await this.options.sizes.deviceRelease(deviceId, message.sessionId);
+        if (message.keepSize) {
+          client.held.add(message.sessionId);
+          return;
+        }
+        client.held.delete(message.sessionId);
+        if (!this.heldElsewhere(client, deviceId, message.sessionId)) {
+          await this.options.sizes.deviceRelease(deviceId, message.sessionId);
+        }
         return;
       case "write":
         if (!this.requireAttached(client, message.sessionId)) return;
@@ -389,9 +400,20 @@ export class RemoteSessionHub {
     clearTimeout(client.helloTimer);
     this.clients.delete(client);
     if (!client.device) return;
-    for (const sessionId of client.attached) {
-      await this.options.sizes.deviceRelease(client.device.deviceId, sessionId).catch(() => undefined);
+    const deviceId = client.device.deviceId;
+    for (const sessionId of new Set([...client.attached, ...client.held])) {
+      // 같은 기기의 새 연결이 이미 그 세션을 쥐고 있으면, 늦게 닫히는 옛 연결이 크기를 돌려주면 안 된다.
+      if (this.heldElsewhere(client, deviceId, sessionId)) continue;
+      await this.options.sizes.deviceRelease(deviceId, sessionId).catch(() => undefined);
     }
+  }
+
+  private heldElsewhere(client: Client, deviceId: string, sessionId: string): boolean {
+    for (const other of this.clients) {
+      if (other === client || other.closed || other.device?.deviceId !== deviceId) continue;
+      if (other.attached.has(sessionId) || other.held.has(sessionId)) return true;
+    }
+    return false;
   }
 
   private async summaries(): Promise<RemoteSessionSummary[]> {

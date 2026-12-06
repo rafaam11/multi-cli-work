@@ -149,7 +149,7 @@ export type RemoteClientMessage =
   | { type: "hello"; token: string; protocolVersion: number; mode: "ui" }
   | { type: "list" }
   | { type: "attach"; sessionId: string }
-  | { type: "detach"; sessionId: string }
+  | { type: "detach"; sessionId: string; keepSize?: true }
   | { type: "seen"; sessionId: string; generation: number }
   | { type: "write"; sessionId: string; data: string }
   | { type: "resize"; sessionId: string; cols: number; rows: number }
@@ -287,7 +287,9 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
     case "attach":
       return text(value.sessionId) ? { type: "attach", sessionId: value.sessionId } : null;
     case "detach":
-      return text(value.sessionId) ? { type: "detach", sessionId: value.sessionId } : null;
+      return text(value.sessionId)
+        ? { type: "detach", sessionId: value.sessionId, ...(value.keepSize === true ? { keepSize: true as const } : {}) }
+        : null;
     case "seen":
       return text(value.sessionId) && typeof value.generation === "number" && Number.isSafeInteger(value.generation) && value.generation >= 0
         ? { type: "seen", sessionId: value.sessionId, generation: value.generation } : null;

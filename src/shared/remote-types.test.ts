@@ -163,3 +163,10 @@ describe("parseRemoteClientMessage", () => {
     }
   });
 });
+
+describe("parseRemoteClientMessage detach keepSize", () => {
+  it("parses keepSize only when it is true", () => {
+    expect(parseRemoteClientMessage('{"type":"detach","sessionId":"s","keepSize":true}')).toEqual({ type: "detach", sessionId: "s", keepSize: true });
+    expect(parseRemoteClientMessage('{"type":"detach","sessionId":"s","keepSize":1}')).toEqual({ type: "detach", sessionId: "s" });
+  });
+});
