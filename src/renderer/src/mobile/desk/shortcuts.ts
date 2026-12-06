@@ -17,10 +17,11 @@ export function deskShortcut(event: KeyInput): DeskCommand | null {
   if (!event.ctrlKey || event.altKey || event.metaKey) return null;
   const { key, code, shiftKey } = event;
   if (key === "Tab" || code === "Tab") return { type: shiftKey ? "previous" : "next" };
-  // Ctrl++는 미국 배열에서 Shift가 붙는다 — 글자 크기 키는 Shift를 보지 않는다.
+  // Ctrl++는 미국 배열에서 Shift가 붙는다(=와 +가 한 키) — 키우기는 Shift를 보지 않는다.
   if (code === "Equal" || code === "NumpadAdd" || key === "=" || key === "+") return { type: "font", step: 1 };
-  if (code === "Minus" || code === "NumpadSubtract" || key === "-") return { type: "font", step: -1 };
+  // Ctrl+Shift+−는 Ctrl+_(^_)다. readline·bash·zsh·emacs의 되돌리기이고, 다른 표기 Ctrl+7은 nth가 쓴다.
   if (shiftKey) return null;
+  if (code === "Minus" || code === "NumpadSubtract" || key === "-") return { type: "font", step: -1 };
   if (code === "Digit0" || code === "Numpad0" || key === "0") return { type: "font", step: 0 };
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(code)?.[1] ?? (/^[1-9]$/.test(key) ? key : null);
   if (digit) return { type: "nth", index: Number(digit) - 1 };

@@ -42,6 +42,9 @@ describe("deskShortcut", () => {
     expect(deskShortcut(ctrl("b", "KeyB"))).toBeNull();
     expect(deskShortcut(ctrl("c", "KeyC"))).toBeNull();
     expect(deskShortcut(ctrl("v", "KeyV"))).toBeNull();
+    // Ctrl+_(미국 배열 Ctrl+Shift+−)는 ^_ — readline·bash·zsh·emacs의 되돌리기다. 다른 표기 Ctrl+7은 nth가 쓴다.
+    expect(deskShortcut(ctrl("_", "Minus", { shiftKey: true }))).toBeNull();
+    expect(deskShortcut(ctrl("-", "NumpadSubtract", { shiftKey: true }))).toBeNull();
     expect(deskShortcut(ctrl("Tab", "Tab", { ctrlKey: false }))).toBeNull();
     expect(deskShortcut(ctrl("1", "Digit1", { ctrlKey: false }))).toBeNull();
     expect(deskShortcut(ctrl("f", "KeyF", { ctrlKey: false }))).toBeNull();

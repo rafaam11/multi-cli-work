@@ -363,6 +363,9 @@ describe("DeskApp", () => {
     press({ key: "-", code: "Minus" });
     expect(terminal.options.fontSize).toBe(12);
     expect(terminals).toHaveLength(1);
+    // Ctrl+Shift+−는 Ctrl+_(^_, 셸의 되돌리기)다 — 터미널로 보낸다.
+    expect(press({ key: "_", code: "Minus", shiftKey: true })).toBe(true);
+    expect(terminal.options.fontSize).toBe(12);
 
     first.unmount();
     start("#session=s1");
