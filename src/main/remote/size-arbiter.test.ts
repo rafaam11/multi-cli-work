@@ -12,6 +12,19 @@ function arbiter() {
 }
 
 describe("TerminalSizeArbiter", () => {
+  it("reclaims only the listed sessions a device holds", async () => {
+    const { apply, sizes } = arbiter();
+    for (const id of ["s1", "s2", "s3"]) sizes.hostStarted(id, 120, 40);
+    await sizes.deviceResize("phone", "s1", 45, 30);
+    await sizes.deviceResize("phone", "s2", 50, 20);
+    apply.mockClear();
+    await sizes.reclaimDevices(["s1", "s3"]);
+    expect(apply).toHaveBeenCalledExactlyOnceWith("s1", 120, 40);
+    expect(sizes.current("s1")).toEqual({ cols: 120, rows: 40, owner: "desktop" });
+    expect(sizes.current("s2")).toEqual({ cols: 50, rows: 20, owner: "phone" });
+    expect(sizes.current("s3").owner).toBe("desktop");
+  });
+
   it("repaints at the last desktop size without changing state or publishing it", async () => {
     const { apply, sizes, changes } = arbiter();
     sizes.hostStarted("s", 120, 40);

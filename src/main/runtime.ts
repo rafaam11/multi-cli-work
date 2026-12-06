@@ -191,6 +191,8 @@ export interface DesktopRuntime {
   updateSettings(patch: AppSettingsPatch): Promise<AppSettings>;
   markVisibleSessionsSeen(): Promise<void>;
   markMobileVisibleSeen(): Promise<void>;
+  /** 호스트 창이 보여 주는 세션 중 기기가 크기를 가진 것을 데스크톱 크기로 되찾는다. */
+  reclaimVisibleSizes(): Promise<void>;
   writeRecoveryMarker(): void;
   dispose(): Promise<void>;
 }
@@ -1499,6 +1501,7 @@ export async function createDesktopRuntime(
       await Promise.all([attention.markVisibleSessionsSeen(), remoteHub.desktopViewed()]);
     },
     markMobileVisibleSeen: () => remoteHub.desktopViewed(),
+    reclaimVisibleSizes: () => sizes.reclaimDevices(mobileExposedSessions),
     writeRecoveryMarker() {
       const activeIds = coordinator.list()
         .filter((session) => session.pid !== null && session.status !== "exited" && session.status !== "error")

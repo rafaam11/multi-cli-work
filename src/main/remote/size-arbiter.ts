@@ -88,6 +88,13 @@ export class TerminalSizeArbiter {
     await this.reclaim(sessionId);
   }
 
+  /** 호스트 창이 포커스를 되찾았다. 목록 중 기기가 크기를 가진 세션만 데스크톱 크기로 돌려받는다. */
+  async reclaimDevices(sessionIds: Iterable<string>): Promise<void> {
+    for (const sessionId of [...sessionIds]) {
+      if (this.owners.has(sessionId)) await this.reclaim(sessionId);
+    }
+  }
+
   async deviceResize(deviceId: string, sessionId: string, cols: number, rows: number): Promise<void> {
     await this.resize(sessionId, cols, rows);
     this.owners.set(sessionId, deviceId);
