@@ -143,3 +143,29 @@
   --diff-del-bg: #ffebe9;
   --diff-hunk-bg: #ddf4ff;
 }
+
+/*
+ * The home flow view's canvas: a dark control-room surface in BOTH themes, by request (2026-12-06), so
+ * these are deliberately outside the :root / light pair above. The toolbar and the detail panel around
+ * the canvas follow the app theme. State colours repeat the dark theme's values on purpose: the light
+ * theme's darker teal or red would sink into this dark ground.
+ */
+.flow-view {
+  --flow-bg: #0f1312;
+  --flow-grid: rgb(255 255 255 / 5%);
+  --flow-frame: #252c29;
+  --flow-node: #1a201e;
+  --flow-node-line: #2f3834;
+  --flow-node-hover-line: #5a6661;
+  --flow-text: #e7ebe8;
+  --flow-muted: #8d9792;
+  --flow-edge: #3a4440;
+  --flow-teal: #4fb7a4;
+  --flow-violet: #aa8ccc;
+  --flow-amber: #d8a24a;
+  --flow-red: #d46a6a;
+  --flow-blue: #6ea8d8;
+  --flow-green: #73b987;
+  --flow-node-shadow: 0 6px 18px rgb(0 0 0 / 35%);
+  --flow-inset-shadow: inset 0 0 80px rgb(0 0 0 / 35%);
+}

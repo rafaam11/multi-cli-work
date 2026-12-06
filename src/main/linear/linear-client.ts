@@ -2,6 +2,8 @@ import type { LinearCommentSummary, LinearIssueSummary, LinearProjectContext } f
 
 const LINEAR_API = "https://api.linear.app/graphql";
 const LINEAR_TIMEOUT_MS = 15_000;
+/** 프로젝트 하나에서 받는 열린 이슈 상한. 흐름 보기는 이 수에 닿으면 `50+`로 보인다. */
+export const LINEAR_ISSUE_LIMIT = 50;
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
@@ -52,7 +54,7 @@ const ISSUES_QUERY = `query ProjectIssues($id: String!) {
   project(id: $id) {
     name
     url
-    issues(first: 50, filter: { state: { type: { nin: ["completed", "canceled"] } } }) {
+    issues(first: ${LINEAR_ISSUE_LIMIT}, filter: { state: { type: { nin: ["completed", "canceled"] } } }) {
       nodes {
         identifier title dueDate priority
         state { name type }

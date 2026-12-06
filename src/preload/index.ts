@@ -361,6 +361,7 @@ const api: MultiCliWorkApi = {
     status: () => ipcRenderer.invoke("linear:status"),
     setKey: (key) => ipcRenderer.invoke("linear:set-key", key),
     clearKey: () => ipcRenderer.invoke("linear:clear-key"),
+    flowSummary: (projectIds) => ipcRenderer.invoke("linear:flow-summary", projectIds),
   },
   remote: {
     status: () => ipcRenderer.invoke("remote:status"),

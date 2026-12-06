@@ -38,6 +38,7 @@ import {
   validatePullRequestQuery,
   validateReviewFinishRequest,
   validateReviewAnnotationInput,
+  projectIdList,
   externalUrl,
   selectedProject,
   projectForPath,
@@ -942,6 +943,9 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     dependencies.linear.setKey(nonEmptyString(nonEmptyString(key, "Linear key").trim(), "Linear key")),
   );
   ipc.handle("linear:clear-key", () => dependencies.linear.clearKey());
+  ipc.handle("linear:flow-summary", (_event, projectIds: unknown) =>
+    dependencies.linear.flowSummary(projectIdList(projectIds, "Project ids")),
+  );
 
   ipc.handle("settings:get", () => dependencies.settings.get());
   ipc.handle("settings:update", (_event, patch: unknown) => dependencies.settings.update(validateSettingsPatch(patch)));

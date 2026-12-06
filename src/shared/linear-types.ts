@@ -34,3 +34,29 @@ export interface LinearProjectContext {
   /** 모든 이슈의 댓글을 모아 최신순으로. */
   comments: LinearCommentSummary[];
 }
+
+/** 흐름 보기가 PRJ 하나에 대해 보이는 요약. 열린 이슈는 조회 상한(`capped`)까지만 센다. */
+export interface LinearFlowProject {
+  prjKey: string;
+  name: string;
+  url: string;
+  openCount: number;
+  /** 조회 상한에 닿았다 — 실제로는 더 있을 수 있다(`50+`). */
+  capped: boolean;
+  /** 우선순위 긴급(1)·높음(2)인 열린 이슈. */
+  urgentCount: number;
+  /** 기한(dueDate)이 오늘보다 앞선 열린 이슈. */
+  overdueCount: number;
+  /** 우선순위·기한 순 상위 몇 개. */
+  topIssues: LinearIssueSummary[];
+}
+
+/** 홈 흐름 보기의 Linear 노드. 키가 없으면 `configured: false`이고 Linear에 묻지 않는다. */
+export interface LinearFlowSummary {
+  configured: boolean;
+  lastError: string | null;
+  /** 폴더 프로젝트 id → PRJ 키. PRJ에 속하지 않는 폴더는 빠진다. */
+  prjKeyByProject: Record<string, string>;
+  /** Linear 프로젝트를 찾은 PRJ만, PRJ 키 순. */
+  projects: LinearFlowProject[];
+}

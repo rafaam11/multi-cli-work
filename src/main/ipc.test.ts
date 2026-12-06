@@ -249,6 +249,7 @@ function setup(
     status: vi.fn(async () => linearStatus),
     setKey: vi.fn(async (_key: string) => linearStatus),
     clearKey: vi.fn(async () => ({ configured: false, encryptionAvailable: true, lastError: null })),
+    flowSummary: vi.fn(async (_projectIds: string[]) => ({ configured: true, lastError: null, prjKeyByProject: {}, projects: [] })),
   };
   const remoteGateway = {
     status: vi.fn(() => ({ state: "off" as const, url: null, port: 47821, message: null })),
@@ -1226,6 +1227,17 @@ describe("main IPC boundary", () => {
 
     await expect(handlers.get("linear:clear-key")!({})).resolves.toMatchObject({ configured: false });
     await expect(handlers.get("linear:set-key")!({}, "  ")).rejects.toThrow(/Linear key/);
+  });
+
+  it("validates the folder ids the flow view asks Linear about", async () => {
+    const { handlers, linearGateway } = setup();
+
+    await expect(handlers.get("linear:flow-summary")!({}, ["a", "b"])).resolves.toMatchObject({ configured: true });
+    expect(linearGateway.flowSummary).toHaveBeenCalledWith(["a", "b"]);
+
+    expect(() => handlers.get("linear:flow-summary")!({}, "a")).toThrow(/Project ids must be an array/);
+    expect(() => handlers.get("linear:flow-summary")!({}, ["a", ""])).toThrow(/Project ids\[1\]/);
+    expect(() => handlers.get("linear:flow-summary")!({}, Array.from({ length: 65 }, (_, index) => `p${index}`))).toThrow(/at most 64/);
   });
 
   it("serves the current updater state so a late renderer does not miss the first check", async () => {

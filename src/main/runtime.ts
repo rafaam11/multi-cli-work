@@ -295,6 +295,22 @@ export async function createDesktopRuntime(
   // Linear 브리프용 PRJ 조회는 ws-root 하나짜리 합성 레지스트리로 읽는다. snapshot()은 넘긴 레지스트리에 없는
   // 루트의 캐시를 비우므로, 사이드바용 인덱스와 캐시를 나눠 서로 밀어내지 않게 한다.
   const linearWorkspaceIndex = new WorkspaceIndex({ platform: process.platform });
+  /**
+   * 폴더(id → 루트 경로)마다 속한 PRJ 키. 브리프와 홈 흐름 보기가 같은 해석을 쓴다. 이 PC에 work 루트가
+   * 없거나 PRJ에 속하지 않는 폴더는 결과에서 빠진다.
+   */
+  const prjKeysForFolders = async (rootPaths: Record<string, string>): Promise<Record<string, string>> => {
+    const workRoot = pcRoots.info().effective.work;
+    if (!workRoot || Object.keys(rootPaths).length === 0) return {};
+    const snapshot = await linearWorkspaceIndex.snapshot(await linearLookupRegistry(workRoot));
+    const style = pathStyleFor(process.platform);
+    const keys: Record<string, string> = {};
+    for (const [projectId, rootPath] of Object.entries(rootPaths)) {
+      const prjKey = prjKeyForFolder(rootPath, snapshot, style);
+      if (prjKey) keys[projectId] = prjKey;
+    }
+    return keys;
+  };
   const workspaceRegistryOptions = workspaceRegistryPath ? { registryPath: workspaceRegistryPath } : {};
   const workspaceSnapshot = async () =>
     workspaceIndex.snapshot(await readWorkspaceRegistry(workspaceRegistryOptions));
@@ -457,11 +473,9 @@ export async function createDesktopRuntime(
       const linearSection = (async () => {
         const general = settingsService.current().general;
         const folder = registry.projects[projectId];
-        const workRoot = pcRoots.info().effective.work;
-        if (!general.linearBrief || !folder || !workRoot) return null;
+        if (!general.linearBrief || !folder) return null;
         if (launch.agentId !== "claude" && launch.agentId !== "codex") return null;
-        const snapshot = await linearWorkspaceIndex.snapshot(await linearLookupRegistry(workRoot));
-        const prjKey = prjKeyForFolder(folder.rootPath, snapshot, pathStyleFor(process.platform));
+        const prjKey = (await prjKeysForFolders({ [projectId]: folder.rootPath }))[projectId];
         if (!prjKey) return null;
         return linearService.briefSection({
           prjKey,
@@ -1038,7 +1052,21 @@ export async function createDesktopRuntime(
       },
     },
     coordinator,
-    linear: linearService,
+    linear: {
+      status: () => linearService.status(),
+      setKey: (key) => linearService.setKey(key),
+      clearKey: () => linearService.clearKey(),
+      // 홈 흐름 보기가 열려 있을 때만 온다. 폴더 해석 실패는 "PRJ 없음"으로 끝나고, 키가 없으면 Linear에 묻지 않는다.
+      flowSummary: async (projectIds) => {
+        const { registry } = await readProjectRegistry({ registryPath });
+        const rootPaths: Record<string, string> = {};
+        for (const projectId of projectIds) {
+          const folder = registry.projects[projectId];
+          if (folder) rootPaths[projectId] = folder.rootPath;
+        }
+        return linearService.flowSummary(await prjKeysForFolders(rootPaths).catch(() => ({})));
+      },
+    },
     remote: {
       status: () => remoteAccess.status(),
       issuePairingCode: () => remoteAccess.issuePairingCode(),

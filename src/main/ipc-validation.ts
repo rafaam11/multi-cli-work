@@ -77,6 +77,16 @@ export function nonEmptyString(value: unknown, label: string): string {
   return value;
 }
 
+/** 흐름 보기가 Linear 요약을 묻는 폴더 id 목록 상한. 화면에 그리는 폴더만 오니 넉넉하다. */
+export const PROJECT_ID_LIST_MAX = 64;
+
+/** 비어 있지 않은 폴더 id 배열. 상한을 넘거나 문자열이 아닌 항목이 있으면 거부한다. */
+export function projectIdList(value: unknown, label: string): string[] {
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`);
+  if (value.length > PROJECT_ID_LIST_MAX) throw new Error(`${label} must have at most ${PROJECT_ID_LIST_MAX} entries`);
+  return value.map((entry, index) => nonEmptyString(entry, `${label}[${index}]`));
+}
+
 /** A cross-PC host or session id as it names a Drive path segment — never anything outside the pattern. */
 export function crossPcId(value: unknown, label: string): string {
   if (typeof value !== "string" || !CROSS_PC_ID_PATTERN.test(value)) throw new Error(`${label} is invalid`);

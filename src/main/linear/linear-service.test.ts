@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { FetchLike } from "./linear-client";
 import type { LinearKeyStore } from "./linear-key-store";
-import { createLinearService } from "./linear-service";
+import { LINEAR_FLOW_PRJ_LIMIT, createLinearService } from "./linear-service";
 
 function memoryStore(initial: string | null = null): LinearKeyStore & { written: string[] } {
   let key = initial;
@@ -97,5 +97,42 @@ describe("LinearService", () => {
     await service.clearKey();
     await expect(service.briefSection(input)).resolves.toBeNull();
     expect((await service.status()).configured).toBe(false);
+  });
+  it("flowSummary reports an unconfigured key without calling fetch", async () => {
+    const fetch = vi.fn<FetchLike>(async () => okResponse());
+    const service = createLinearService(memoryStore(), { fetch });
+    await expect(service.flowSummary({ folder: "PRJ-0017" })).resolves.toEqual({
+      configured: false,
+      lastError: null,
+      prjKeyByProject: { folder: "PRJ-0017" },
+      projects: [],
+    });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("flowSummary asks once per PRJ key and shares the brief cache", async () => {
+    const fetch = vi.fn<FetchLike>(async () => okResponse());
+    const service = createLinearService(memoryStore("lin_api_x"), { fetch });
+    await service.briefSection(input);
+    const summary = await service.flowSummary({ a: "PRJ-0017", b: "PRJ-0017" });
+    expect(directoryCalls(fetch)).toBe(1);
+    expect(summary.configured).toBe(true);
+    expect(summary.projects).toHaveLength(1);
+    expect(summary.projects[0]).toMatchObject({ prjKey: "PRJ-0017", name: "세컨드브레인", openCount: 1, capped: false });
+  });
+
+  it("flowSummary caps the number of PRJ keys it asks about", async () => {
+    const fetch = vi.fn<FetchLike>(async () => okResponse());
+    const service = createLinearService(memoryStore("lin_api_x"), { fetch });
+    const many = Object.fromEntries(Array.from({ length: 20 }, (_, index) => [`f${index}`, `PRJ-${String(index).padStart(4, "0")}`]));
+    await service.flowSummary(many);
+    expect(directoryCalls(fetch)).toBe(LINEAR_FLOW_PRJ_LIMIT);
+  });
+
+  it("flowSummary drops a PRJ that misses the deadline", async () => {
+    const fetch = vi.fn<FetchLike>(() => new Promise<Response>(() => undefined));
+    const service = createLinearService(memoryStore("lin_api_x"), { fetch, flowDeadlineMs: 50 });
+    const summary = await service.flowSummary({ a: "PRJ-0017" });
+    expect(summary).toMatchObject({ configured: true, projects: [] });
   });
 });

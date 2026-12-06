@@ -2753,6 +2753,8 @@ export function App() {
               activityLog={activityLog}
               pendingAction={pendingAction}
               disabledReasonFor={newSessionDisabledReason}
+              excludedWorkProjects={appSettings.handoff.excludedWorkProjects}
+              reduceMotion={appSettings.general.reduceMotion}
               onSelectSession={selectSession}
               onSelectWorkProject={selectWorkProject}
               onStartSession={(project, kind) => void startSession(project, kind)}

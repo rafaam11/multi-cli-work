@@ -39,7 +39,7 @@ import type { DriveKind } from "./drive-kind";
 import type { PcRootsInfo } from "./pc-roots-types";
 import type { ProfileExportResult, ProfileImportPreview, ProfileImportResult } from "./profile-types";
 import type { DriveCreateOptions, DriveOverview, DriveProjectStatus } from "./drive-types";
-import type { LinearKeyStatus } from "./linear-types";
+import type { LinearFlowSummary, LinearKeyStatus } from "./linear-types";
 import type {
   RemoteAccessStatus,
   RemoteDeviceInfo,
@@ -699,6 +699,11 @@ export interface MultiCliWorkApi {
     /** 저장 전에 Linear가 키를 받아주는지 확인한다 — 거절되면 저장하지 않고 거부한다. */
     setKey(key: string): Promise<LinearKeyStatus>;
     clearKey(): Promise<LinearKeyStatus>;
+    /**
+     * 홈 흐름 보기: 폴더들이 속한 PRJ의 열린 이슈 수와 상위 이슈. 키가 없으면 Linear에 묻지 않고
+     * `configured: false`다. 같은 PRJ는 5분 동안 캐시에서 답한다.
+     */
+    flowSummary(projectIds: string[]): Promise<LinearFlowSummary>;
   };
   remote: {
     status(): Promise<RemoteAccessStatus>;

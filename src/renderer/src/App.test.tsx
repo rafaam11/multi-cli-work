@@ -440,6 +440,7 @@ function createApi(options?: {
       status: vi.fn().mockResolvedValue({ configured: false, encryptionAvailable: true, lastError: null }),
       setKey: vi.fn().mockResolvedValue({ configured: true, encryptionAvailable: true, lastError: null }),
       clearKey: vi.fn().mockResolvedValue({ configured: false, encryptionAvailable: true, lastError: null }),
+      flowSummary: vi.fn().mockResolvedValue({ configured: false, lastError: null, prjKeyByProject: {}, projects: [] }),
     },
     remote: {
       status: vi.fn().mockResolvedValue({ state: "off", url: null, port: 47821, message: null }),

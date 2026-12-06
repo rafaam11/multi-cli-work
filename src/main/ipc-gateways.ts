@@ -39,7 +39,7 @@ import type {
   PullRequestReviewAnnotation, PullRequestReviewAnnotationInput, PullRequestReviewAnnotationSendResult,
   PullRequestReviewAnnotationSnapshot, PullRequestReviewFinishRequest, PullRequestReviewFinishResult, PullRequestReviewStartResult,
 } from "../shared/github-types";
-import type { LinearKeyStatus } from "../shared/linear-types";
+import type { LinearFlowSummary, LinearKeyStatus } from "../shared/linear-types";
 import type {
   RemoteAccessStatus,
   RemoteDeviceInfo,
@@ -309,6 +309,8 @@ export interface LinearGateway {
   status(): Promise<LinearKeyStatus>;
   setKey(key: string): Promise<LinearKeyStatus>;
   clearKey(): Promise<LinearKeyStatus>;
+  /** 홈 흐름 보기: 폴더들이 속한 PRJ의 열린 이슈 요약. */
+  flowSummary(projectIds: string[]): Promise<LinearFlowSummary>;
 }
 
 /**

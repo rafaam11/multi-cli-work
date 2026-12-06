@@ -6,9 +6,12 @@ import { DEFAULT_PROJECT_CATEGORIES } from "@shared/settings-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HomeDashboard, type ActivityEntry } from "./HomeDashboard";
+import { HOME_VIEW_KEY, HomeDashboard, type ActivityEntry } from "./HomeDashboard";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
 /** The three built-ins, with Codex missing from PATH — the same shape the old availability map had. */
 function agentFixture(id: string, label: string, available: boolean): AgentView {
@@ -139,6 +142,34 @@ function baseProps() {
 }
 
 describe("HomeDashboard", () => {
+  it("opens on the cards and switches to the live flow view, remembering the choice", () => {
+    installUpdatesApi();
+    const working = makeSession({ id: "s-working", status: "working", name: "Builder" });
+    const first = render(<HomeDashboard {...baseProps()} sessions={[working]} />);
+    const cards = screen.getByRole("button", { name: "카드" });
+    const flow = screen.getByRole("button", { name: "흐름" });
+    expect(cards).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("region", { name: "세션 모니터" })).toBeInTheDocument();
+
+    fireEvent.click(flow);
+    expect(flow).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("region", { name: "세션 모니터" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "실시간 흐름" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Builder, 작업 중" })).toBeInTheDocument();
+    expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("flow");
+
+    first.unmount();
+    render(<HomeDashboard {...baseProps()} sessions={[working]} />);
+    expect(screen.getByRole("region", { name: "실시간 흐름" })).toBeInTheDocument();
+  });
+
+  it("keeps the flow view still when the app reduces motion", () => {
+    installUpdatesApi();
+    localStorage.setItem(HOME_VIEW_KEY, "flow");
+    const { container } = render(<HomeDashboard {...baseProps()} reduceMotion />);
+    expect(container.querySelector(".flow-canvas")).toHaveAttribute("data-animate", "off");
+  });
+
   it("colours a card by the settings list and leaves an unlisted 구분 grey", () => {
     installUpdatesApi();
     render(
