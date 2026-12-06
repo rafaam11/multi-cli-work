@@ -22,6 +22,10 @@
   overflow-x: hidden;
 }
 .sl-rows, .sl-group, .sl-path, .sl-item { margin: 0; padding: 0; list-style: none; }
+/* base.css의 전역 button(손가락 크기 40px·둥근 모서리)을 이 목록의 한 줄 높이로 되돌린다. */
+.sl-head, .sl-row, .sl-shelf { min-height: 0; border-radius: 0; }
+/* 에이전트 아이콘은 이름이 길어도 줄지 않는다. */
+.sl-row > svg { flex: 0 0 auto; }
 
 .sl-head {
   display: flex;
@@ -94,5 +98,10 @@
   cursor: pointer;
 }
 .sl-shelf:hover { color: var(--text); background: var(--surface-hover); }
+/* 데스크(마우스): 숨기기 버튼은 행에 올렸을 때만 행 끝에 겹쳐 보인다 — 220px 목록에서 이름 자리를 늘 먹지 않게. */
+.sl-desk .sl-item { position: relative; }
+.sl-desk .sl-shelf { position: absolute; top: 0; right: 0; opacity: 0; background: var(--surface-hover); }
+.sl-desk .sl-item:hover .sl-shelf, .sl-desk .sl-shelf:focus-visible { opacity: 1; }
+.sl-desk .sl-item:hover .sl-row { background: var(--surface-hover); }
 .sl-hidden { border-top: 1px solid var(--line); }
 .sl-empty { padding: 12px 8px; color: var(--quiet); font-size: 11px; list-style: none; }

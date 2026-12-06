@@ -4,10 +4,17 @@
  * 열이 넘친다(메인 창 index.css의 같은 주석). 상자 크기는 내용과 무관하므로 PTY가 커져도 측정이 흔들리지 않는다.
  */
 .t-view { position: relative; width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
-/* 양보(.t-yielded)한 동안은 PTY 크기로 그리고, 이 기본 규칙대로 넘치는 부분을 자른다. */
 .t-host { position: absolute; inset: 2px 0 0 4px; overflow: hidden; }
-/* 호스트 크기 유지: PTY 크기로 그리고 가로로 스크롤한다. */
-.t-pinned .t-host { overflow-x: auto; }
+/*
+ * 양보(.t-yielded)한 동안은 PTY 크기로 그리고 넘치는 부분을 자른다. PTY가 칸보다 높으면 위를 잘라
+ * 아래 줄(프롬프트·커서)이 보이게 하고, 낮으면 위에 붙인다 — 뒤의 빈 칸(::after)이 남는 높이를 먹고,
+ * 넘칠 때는 남는 높이가 없어 flex-end가 터미널 아래를 칸 아래에 맞춘다.
+ */
+.t-yielded .t-host { display: flex; flex-direction: column; justify-content: flex-end; }
+.t-yielded .t-host > .xterm { flex: 0 0 auto; }
+.t-yielded .t-host::after { flex: 1 1 0; content: ""; }
+/* 호스트 크기 유지: PTY 크기로 그리고 양방향으로 스크롤한다 — 호스트가 이 창보다 높아도 닿는다. */
+.t-pinned .t-host { overflow: auto; }
 /* 측정을 얼린 동안(입력 패널·키보드): 최근 줄이 보이게 아래에 맞춰 자른다. */
 .t-frozen .t-host { display: flex; flex-direction: column; justify-content: flex-end; }
 .t-frozen .t-host > .xterm { flex: 0 0 auto; }

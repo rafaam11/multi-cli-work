@@ -1,0 +1,269 @@
+/*
+ * 원격 PC 창(DeskApp). 머리줄 28px · 목록 220px(접으면 0) · 칸 머리줄 24px · 터미널 하나.
+ * 배치는 grid 영역으로만 바꾼다 — 목록을 접어도 터미널은 같은 자리에 남는다.
+ * base.css의 전역 button은 손가락 크기(40px)라, 이 화면의 버튼은 클래스마다 높이를 다시 정한다.
+ */
+.d-app {
+  --d-head: 28px;
+  --d-pane-head: 24px;
+  --d-list: 220px;
+  display: grid;
+  grid-template-areas:
+    "head head"
+    "list main";
+  grid-template-columns: var(--d-list) minmax(0, 1fr);
+  grid-template-rows: var(--d-head) minmax(0, 1fr);
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 12px/16px var(--m-font);
+}
+.d-app.d-list-collapsed { grid-template-columns: 0 minmax(0, 1fr); }
+
+/* ── 작은 아이콘 버튼 ─────────────────────────────────────── */
+.d-icon {
+  display: inline-grid;
+  flex: 0 0 auto;
+  place-items: center;
+  width: 24px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+}
+.d-icon:hover:not(:disabled) { background: var(--surface-hover); color: var(--text); }
+.d-icon[aria-expanded="true"] { background: var(--surface-selected); color: var(--text); }
+
+/* ── 머리줄 ─────────────────────────────────────────────── */
+.d-head {
+  grid-area: head;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 4px 0 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--header-bg);
+}
+.d-host {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: 600 12px/16px var(--m-font);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.d-conn-text { flex: 0 0 auto; color: var(--quiet); font-size: 11px; white-space: nowrap; }
+.d-conn-warn { color: var(--warning-text); }
+.d-waiting {
+  flex: 0 0 auto;
+  height: 18px;
+  min-height: 0;
+  padding: 0 7px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--amber);
+  color: var(--on-warning);
+  font: 600 11px/18px var(--m-font);
+}
+.d-waiting:hover:not(:disabled) { background: color-mix(in srgb, var(--amber) 85%, var(--text)); }
+.d-head-tools { display: flex; align-items: center; gap: 2px; margin-left: auto; }
+
+/* ── 목록 ───────────────────────────────────────────────── */
+.d-list { grid-area: list; min-width: 0; min-height: 0; overflow: hidden; border-right: 1px solid var(--line); }
+.d-list[hidden] { display: none; }
+
+/* ── 터미널 칸 ──────────────────────────────────────────── */
+.d-main { grid-area: main; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.d-pane-head {
+  display: flex;
+  flex: 0 0 var(--d-pane-head);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: var(--d-pane-head);
+  padding: 0 2px 0 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.d-pane-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: text;
+}
+.d-pane-place {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--quiet);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.d-pane-branch { display: inline-flex; align-items: center; gap: 2px; }
+.d-pane-status { font-size: 11px; }
+.d-pane-fill { flex: 1 1 auto; }
+.d-rename { flex: 0 1 240px; min-width: 80px; }
+.d-rename input { height: 18px; padding: 0 4px; border-radius: 3px; font-size: 12px; }
+/* 크기 안내: 누르면 이 창이 크기를 가져온다. */
+.d-size-notice {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 18px;
+  min-height: 0;
+  padding: 0 8px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--amber) calc(14% * var(--tint-scale)), transparent);
+  color: var(--warning-text);
+  font: 11px/16px var(--m-font);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.d-size-notice:hover:not(:disabled) { background: color-mix(in srgb, var(--amber) calc(24% * var(--tint-scale)), transparent); }
+.d-pin-note {
+  flex: 0 0 auto;
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+/* 터미널 자리. TerminalView는 받은 상자를 다 채운다. */
+.d-terminal { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--bg); }
+.d-terminal > .t-view { position: absolute; inset: 0; width: auto; height: auto; }
+.d-empty { margin: auto; padding: 24px; color: var(--quiet); font-size: 12px; }
+
+/* ── 찾기 줄: 터미널 위에 떠서 터미널 자리를 줄이지 않는다 ─── */
+.d-search {
+  position: absolute;
+  z-index: 6;
+  top: calc(var(--d-pane-head) + 4px);
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+}
+.d-search input { width: 200px; height: 22px; padding: 0 6px; border-radius: 4px; font-size: 12px; }
+.d-search-miss { padding: 0 4px; color: var(--danger-text); font-size: 11px; }
+
+/* ── ⋯ 메뉴 ─────────────────────────────────────────────── */
+.d-menu-wrap { position: relative; display: inline-flex; }
+.d-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 2px);
+  right: 0;
+  min-width: 180px;
+  padding: 4px 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+}
+.d-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 26px;
+  min-height: 0;
+  padding: 0 12px 0 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font: 12px/16px var(--m-font);
+  text-align: left;
+  white-space: nowrap;
+}
+.d-menu-item:hover:not(:disabled), .d-menu-item:focus { background: var(--surface-hover); outline: none; }
+.d-menu-check { display: inline-grid; flex: 0 0 14px; place-items: center; color: var(--accent); }
+.d-menu-label { flex: 1 1 auto; }
+.d-menu-note { color: var(--quiet); font-size: 11px; }
+.d-menu-item.d-danger { color: var(--danger-text); }
+.d-menu-sep { display: block; height: 1px; margin: 4px 0; background: var(--line); }
+.d-menu-confirm { display: flex; border-top: 1px solid var(--line); }
+.d-menu-confirm .d-menu-item { flex: 1 1 0; justify-content: center; padding: 0 8px; }
+.d-menu-confirm .d-menu-check { display: none; }
+.d-menu-confirm .d-menu-label { flex: 0 0 auto; }
+
+/* ── 거절 알림 ──────────────────────────────────────────── */
+.d-toast {
+  position: fixed;
+  z-index: 40;
+  bottom: 14px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(560px, calc(100% - 32px));
+  padding: 5px 5px 5px 12px;
+  border: 1px solid var(--danger-line);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font-size: 12px;
+  transform: translateX(-50%);
+}
+.d-toast-text { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.d-toast-close { flex: 0 0 auto; height: 22px; min-height: 0; padding: 0 10px; border-radius: 4px; font-size: 11px; }
+
+/* ── 새 세션 대화상자 ───────────────────────────────────── */
+.d-dialog-overlay {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  align-items: start;
+  justify-items: center;
+  padding-top: 56px;
+}
+.d-dialog-backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--backdrop);
+}
+.d-dialog-backdrop:hover:not(:disabled) { background: var(--backdrop); }
+.d-dialog {
+  position: relative;
+  width: 340px;
+  max-width: calc(100% - 32px);
+  padding: 12px 14px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow);
+}
+.d-dialog-title { margin: 0 0 8px; font: 600 13px/18px var(--m-font); }
+.d-dialog .m-new-session { gap: 8px; padding: 0; border: 0; }
+.d-dialog .m-new-session label { gap: 3px; font-size: 11px; }
+.d-dialog select { height: 28px; min-height: 0; padding: 0 6px; font-size: 12px; }
+.d-dialog .m-new-session-actions { justify-content: flex-end; margin-top: 4px; }
+.d-dialog .m-new-session-actions button { flex: 0 0 auto; height: 26px; min-height: 0; padding: 0 14px; font-size: 12px; }
+.d-dialog .m-new-session-actions button[type="submit"] { border-color: transparent; background: var(--accent); color: var(--on-accent); }
