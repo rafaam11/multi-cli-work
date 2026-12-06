@@ -16,8 +16,8 @@ describe("pinchFontIndex", () => {
     expect(pinchFontIndex(2, 100, 0)).toBe(2);
   });
 
-  it("starts at 11px on the 9 to 16 steps", () => {
+  it("starts at 12px on the 9 to 16 steps", () => {
     expect(PHONE_FONT_SIZES).toEqual([9, 10, 11, 12, 13, 14, 16]);
-    expect(PHONE_FONT_SIZES[PHONE_FONT_INDEX]).toBe(11);
+    expect(PHONE_FONT_SIZES[PHONE_FONT_INDEX]).toBe(12);
   });
 });

@@ -27,7 +27,7 @@ import "./phone.css";
  * 폰 앱이 따로 갖는다 — wide-layout의 미디어 쿼리는 옛 화면과 함께 없어진다.
  */
 export const RAIL_QUERY = "(min-width: 600px)";
-/** 폰 터미널 줄 높이 — 옛 폰 화면과 같은 1. 글자 크기는 핀치·세션 메뉴로 바꾼다(기본 11px, pinch.ts). */
+/** 폰 터미널 줄 높이 — 옛 폰 화면과 같은 1. 글자 크기는 핀치·세션 메뉴로 바꾼다(기본 12px, pinch.ts). */
 const PHONE_LINE_HEIGHT = 1;
 /** 크기를 쥔 쪽이 호스트 메인 창이면 이 값이다(size-arbiter). */
 const HOST_OWNER = "desktop";

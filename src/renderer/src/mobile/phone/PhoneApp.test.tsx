@@ -270,8 +270,8 @@ describe("PhoneApp", () => {
     expect([...main().children].map((child) => child.className)).toEqual(["p-terminal", "p-bar"]);
     expect(within(main()).queryByRole("banner")).toBeNull();
     expect(within(bar()).getByText("리팩터")).toBeInTheDocument();
-    // 폰 글자는 옛 폰 화면과 같은 11px·줄 높이 1이다.
-    expect(terminals[0]!.options.fontSize).toBe(11);
+    // 폰 글자는 옛 폰 화면과 같은 12px·줄 높이 1이다.
+    expect(terminals[0]!.options.fontSize).toBe(12);
     expect(terminals[0]!.options.lineHeight).toBe(1);
   });
 
@@ -554,15 +554,15 @@ describe("PhoneApp", () => {
     const view = document.querySelector(".t-view")!;
     const slot = () => document.querySelector<HTMLElement>(".p-terminal")!;
     // 안내 줄은 터미널 한 줄 높이다.
-    expect(slot().style.getPropertyValue("--p-row")).toBe("11px");
+    expect(slot().style.getPropertyValue("--p-row")).toBe("12px");
     const host = document.querySelector(".t-host")!;
     touch(host, "touchstart", [[0, 0], [0, 100]]);
     expect(view).toHaveClass("t-frozen");
     // 단계마다 글자는 바로 커지고 같은 자리에 드는 격자도 줄지만, 핀치 중에는 PTY 크기를 바꾸지 않는다.
     const steps: Array<[number, number, { cols: number; rows: number }]> = [
-      [116, 12, { cols: 91, rows: 27 }],
-      [132, 13, { cols: 84, rows: 25 }],
-      [150, 14, { cols: 78, rows: 23 }],
+      [116, 13, { cols: 91, rows: 27 }],
+      [132, 14, { cols: 84, rows: 25 }],
+      [150, 16, { cols: 78, rows: 23 }],
     ];
     for (const [distance, fontSize, grid] of steps) {
       fitHarness.proposal = grid;
@@ -576,19 +576,19 @@ describe("PhoneApp", () => {
     await settle();
     expect(view).not.toHaveClass("t-frozen");
     expect(sentOf("resize").slice(1)).toEqual([{ type: "resize", sessionId: "s1", cols: 78, rows: 23 }]);
-    expect(terminals[0]!.options.fontSize).toBe(14);
+    expect(terminals[0]!.options.fontSize).toBe(16);
     expect(terminals).toHaveLength(1);
-    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("5");
-    expect(slot().style.getPropertyValue("--p-row")).toBe("14px");
+    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("6");
+    expect(slot().style.getPropertyValue("--p-row")).toBe("16px");
 
     // 세션 메뉴의 글자 크기도 같은 값이다.
     fireEvent.click(screen.getByRole("button", { name: "세션 메뉴" }));
     const menu = within(screen.getByRole("dialog", { name: "세션 메뉴" }));
-    expect(menu.getByText("14px")).toBeInTheDocument();
+    expect(menu.getByText("16px")).toBeInTheDocument();
     fireEvent.click(menu.getByRole("button", { name: "글자 작게" }));
-    expect(menu.getByText("13px")).toBeInTheDocument();
-    expect(terminals[0]!.options.fontSize).toBe(13);
-    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("4");
+    expect(menu.getByText("14px")).toBeInTheDocument();
+    expect(terminals[0]!.options.fontSize).toBe(14);
+    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("5");
 
     first.unmount();
     window.localStorage.setItem("mcw.remote.fontIndex.v1", "6");
@@ -701,8 +701,8 @@ describe("PhoneApp", () => {
       fireEvent.click(sheet.getByRole("radio", { name: "Codex" }));
       fireEvent.click(sheet.getByRole("button", { name: "시작" }));
     };
-    // 11px·줄 높이 1의 어림: 471 / 6.6 → 71열, 459 / 11 → 41줄.
-    const NARROW = { type: "create", projectId: "p", kind: "codex", cols: 71, rows: 41 };
+    // 12px·줄 높이 1의 어림: 471 / 7.2 → 65열, 459 / 12 → 38줄.
+    const NARROW = { type: "create", projectId: "p", kind: "codex", cols: 65, rows: 38 };
 
     // 레일에서 113열을 잰 뒤 세션을 닫고 접는다.
     media.rail = true;

@@ -1,6 +1,6 @@
-/** 폰 터미널 글자 크기 단계. 처음은 11px(PHONE_FONT_INDEX)이고 핀치와 세션 메뉴가 같은 단계를 오간다. */
+/** 폰 터미널 글자 크기 단계. 처음은 12px(PHONE_FONT_INDEX)이고 핀치와 세션 메뉴가 같은 단계를 오간다. */
 export const PHONE_FONT_SIZES = [9, 10, 11, 12, 13, 14, 16] as const;
-export const PHONE_FONT_INDEX = 2;
+export const PHONE_FONT_INDEX = 3;
 
 /** 두 손가락 사이가 이 비율만큼 벌어지거나 좁아질 때마다 한 단계. */
 const STEP_RATIO = 1.15;

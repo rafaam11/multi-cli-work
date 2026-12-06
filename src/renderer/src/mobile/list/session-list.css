@@ -70,7 +70,8 @@
 .sl-waiting { border-left-color: var(--amber); }
 .sl-name {
   flex: 1 1 auto;
-  min-width: 0;
+  /* 이름이 먼저다 — 브랜치·상태·시간이 비집어도 8자 자리는 남긴다. */
+  min-width: 8ch;
   font-size: var(--sl-name);
   white-space: nowrap;
   overflow: hidden;
@@ -82,8 +83,16 @@
   align-items: center;
   gap: 2px;
   max-width: 40%;
+  /* 자리가 모자라면 브랜치가 먼저, 0까지 줄어든다(말줄임). 이름은 거의 줄지 않는다. */
+  flex: 0 1000 auto;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* 레일처럼 좁은 목록(행 폭 200px 미만)에서는 0폭 껍데기와 간격이 남지 않게 브랜치를 접는다. 전체 이름은 title로 본다. */
+.sl-item { container-type: inline-size; }
+@container (max-width: 200px) {
+  .sl-branch { display: none; }
 }
 .sl-time { min-width: 2.2em; text-align: right; }
 .sl-shelf {
