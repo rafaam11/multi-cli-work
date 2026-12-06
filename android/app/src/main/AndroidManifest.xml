@@ -41,7 +41,7 @@
             android:exported="false"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|keyboardHidden" />
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden" />
         <receiver android:name=".update.InstallResultReceiver" android:exported="false" />
         <service
             android:name=".notify.StatusService"
