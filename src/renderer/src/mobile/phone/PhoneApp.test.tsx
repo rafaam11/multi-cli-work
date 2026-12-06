@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemoteSessionSummary } from "@shared/remote-types";
-import { resetFakes, terminals } from "../core/test-fakes";
+import { fitHarness, resetFakes, terminals } from "../core/test-fakes";
 import PhoneApp from "./PhoneApp";
 
 vi.mock("@xterm/xterm", () => import("../core/test-fakes").then((m) => m.xtermModule));
@@ -91,6 +91,41 @@ function start(hash = "", sessions = SESSIONS) {
   const view = render(<PhoneApp />);
   connect(sessions);
   return view;
+}
+
+/** 막대의 ⌨. 이름 "입력"은 입력창과 같지만 역할이 다르다. */
+const composerButton = () => within(bar()).getByRole("button", { name: "입력" });
+
+/** 손가락 터치. jsdom의 TouchEvent는 Touch를 만들 수 없어서 touches를 얹은 Event를 쓴다. */
+function touch(target: Element, type: string, points: Array<[number, number]>) {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "touches", { value: points.map(([x, y]) => ({ clientX: x, clientY: y })) });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+}
+
+/**
+ * 터미널 자리의 ResizeObserver를 가로챈다. 돌려준 함수는 자리 크기가 바뀐 것처럼 알리고, 한 묶음
+ * (다음 프레임 + 40ms)이 돌 때까지 기다린다.
+ */
+function stubResizeObserver() {
+  const observers: Array<() => void> = [];
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(callback: () => void) {
+        observers.push(() => callback());
+      }
+      observe(): void {}
+      disconnect(): void {}
+    },
+  );
+  return () =>
+    act(async () => {
+      observers.forEach((notify) => notify());
+      await new Promise((resolve) => setTimeout(resolve, 120));
+    });
 }
 
 const list = () => screen.getByRole("list", { name: "세션 목록" });
@@ -412,16 +447,218 @@ describe("PhoneApp", () => {
     expect(window.history.state).toEqual({ mcw: "session" });
   });
 
-  it("toggles the keyboard panel state from ⌨", async () => {
+  it("opens the composer above the bar from ⌨ and sends through the terminal handle", async () => {
     start("#session=s1");
-    const keyboard = screen.getByRole("button", { name: "키보드" });
+    attached("s1");
+    receive({ type: "size", sessionId: "s1", cols: 160, rows: 50, sizeOwner: "desktop" });
+    const keyboard = composerButton();
     expect(keyboard).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByRole("textbox", { name: "입력" })).toBeNull();
     fireEvent.click(keyboard);
     expect(keyboard).toHaveAttribute("aria-pressed", "true");
     expect(window.history.state).toEqual({ mcw: "composer" });
+    // 막대 바로 위: 터미널 자리 → 패널 → 막대.
+    expect([...main().children].map((child) => child.className)).toEqual(["p-terminal", "p-composer", "p-bar"]);
+    // 입력창 이름은 하나다 — ⌨의 이름 "입력"은 aria-label이 아니라서 getByLabel("입력")이 겹치지 않는다.
+    expect(screen.getAllByLabelText("입력")).toEqual([screen.getByRole("textbox", { name: "입력" })]);
+
+    // 양보한 채로 보내면 크기를 먼저 가져온다.
+    const from = socket().sent.length;
+    const input = screen.getByRole("textbox", { name: "입력" });
+    fireEvent.change(input, { target: { value: "ls" } });
+    fireEvent.click(screen.getByRole("button", { name: "전송" }));
+    expect(socket().sent.slice(from)).toEqual([
+      { type: "resize", sessionId: "s1", cols: 100, rows: 30 },
+      { type: "write", sessionId: "s1", data: "ls\r" },
+    ]);
+    fireEvent.click(within(screen.getByRole("group", { name: "빠른 키" })).getByRole("button", { name: "Ctrl+C" }));
+    expect(socket().sent.at(-1)).toEqual({ type: "write", sessionId: "s1", data: "\x03" });
+
     fireEvent.click(keyboard);
     await waitFor(() => expect(keyboard).toHaveAttribute("aria-pressed", "false"));
     expect(window.history.state).toEqual({ mcw: "session" });
+    expect(screen.queryByRole("textbox", { name: "입력" })).toBeNull();
+  });
+
+  it("closes the composer with Back", async () => {
+    start("#session=s1");
+    fireEvent.click(composerButton());
+    expect(screen.getByRole("textbox", { name: "입력" })).toBeInTheDocument();
+    expect(document.querySelector(".t-view")).toHaveClass("t-frozen");
+
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "입력" })).toBeNull());
+    expect(composerButton()).toHaveAttribute("aria-pressed", "false");
+    expect(window.history.state).toEqual({ mcw: "session" });
+    expect(window.location.hash).toBe("#session=s1");
+    expect(document.querySelector(".t-view")).not.toHaveClass("t-frozen");
+    expect(terminals).toHaveLength(1);
+  });
+
+  it("freezes the terminal size while the composer is open", async () => {
+    const signal = stubResizeObserver();
+    start("#session=s1");
+    attached("s1");
+    expect(sentOf("resize")).toHaveLength(1);
+    const view = document.querySelector(".t-view")!;
+
+    fireEvent.click(composerButton());
+    expect(view).toHaveClass("t-frozen");
+    // 패널(과 키보드)이 자리를 먹어 터미널 자리가 줄었다 — 재는 신호가 와도 크기를 보내지 않는다.
+    fitHarness.proposal = { cols: 90, rows: 16 };
+    await signal();
+    expect(sentOf("resize")).toHaveLength(1);
+
+    // 닫으면 한 번 보낸다(그사이 폴드를 폈다 접어 자리가 정말 달라졌다면).
+    fitHarness.proposal = { cols: 90, rows: 28 };
+    fireEvent.click(composerButton());
+    await waitFor(() => expect(view).not.toHaveClass("t-frozen"));
+    await signal();
+    expect(sentOf("resize")).toEqual([
+      { type: "resize", sessionId: "s1", cols: 100, rows: 30 },
+      { type: "resize", sessionId: "s1", cols: 90, rows: 28 },
+    ]);
+  });
+
+  it("freezes the terminal size while the soft keyboard is up", () => {
+    const viewport = Object.assign(new EventTarget(), { width: 475, height: 489 });
+    vi.stubGlobal("visualViewport", viewport);
+    start("#session=s1");
+    const view = document.querySelector(".t-view")!;
+    expect(view).not.toHaveClass("t-frozen");
+    act(() => {
+      viewport.height = 260;
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    expect(view).toHaveClass("t-frozen");
+    act(() => {
+      viewport.height = 489;
+      viewport.dispatchEvent(new Event("resize"));
+    });
+    expect(view).not.toHaveClass("t-frozen");
+  });
+
+  it("changes the font with a pinch and remembers it", () => {
+    const first = start("#session=s1");
+    attached("s1");
+    const slot = () => document.querySelector<HTMLElement>(".p-terminal")!;
+    // 안내 줄은 터미널 한 줄 높이다.
+    expect(slot().style.getPropertyValue("--p-row")).toBe("11px");
+    const host = document.querySelector(".t-host")!;
+    touch(host, "touchstart", [[0, 0], [0, 100]]);
+    touch(host, "touchmove", [[0, 0], [0, 132]]);
+    touch(host, "touchend", []);
+    expect(terminals[0]!.options.fontSize).toBe(13);
+    expect(terminals).toHaveLength(1);
+    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("4");
+    expect(slot().style.getPropertyValue("--p-row")).toBe("13px");
+
+    // 세션 메뉴의 글자 크기도 같은 값이다.
+    fireEvent.click(screen.getByRole("button", { name: "세션 메뉴" }));
+    const menu = within(screen.getByRole("dialog", { name: "세션 메뉴" }));
+    expect(menu.getByText("13px")).toBeInTheDocument();
+    fireEvent.click(menu.getByRole("button", { name: "글자 작게" }));
+    expect(menu.getByText("12px")).toBeInTheDocument();
+    expect(terminals[0]!.options.fontSize).toBe(12);
+    expect(window.localStorage.getItem("mcw.remote.fontIndex.v1")).toBe("3");
+
+    first.unmount();
+    window.localStorage.setItem("mcw.remote.fontIndex.v1", "6");
+    start("#session=s1");
+    expect(terminals.at(-1)!.options.fontSize).toBe(16);
+    fireEvent.click(screen.getByRole("button", { name: "세션 메뉴" }));
+    expect(within(screen.getByRole("dialog", { name: "세션 메뉴" })).getByRole("button", { name: "글자 크게" })).toBeDisabled();
+  });
+
+  it("closes the host menu or the new-session sheet before leaving a removed session", async () => {
+    start();
+    fireEvent.click(row("리팩터"));
+    fireEvent.click(screen.getByRole("button", { name: "목록 열기" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "세션 서랍" })).getByRole("button", { name: "호스트 메뉴" }));
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "호스트 메뉴" })).toBeInTheDocument());
+    expect(window.history.state).toEqual({ mcw: "host-menu" });
+    receive({ type: "removed", sessionId: "s1" });
+    // 메뉴 항목을 걷고 세션 항목으로 뒤로 간다 — 지워진 세션 항목이 아래에 남지 않는다.
+    await waitFor(() => expect(window.history.state).toBeNull());
+    expect(window.location.hash).toBe("");
+    expect(screen.queryByRole("dialog", { name: "호스트 메뉴" })).toBeNull();
+    expect(list()).toBeInTheDocument();
+
+    // 레일: 새 세션 시트를 연 채로 세션이 지워진다.
+    fold(true);
+    fireEvent.click(row("테스트"));
+    fireEvent.click(screen.getByRole("button", { name: "새 세션" }));
+    expect(window.history.state).toEqual({ mcw: "new-session" });
+    receive({ type: "removed", sessionId: "s2" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "새 세션" })).toBeNull());
+    await waitFor(() => expect(window.location.hash).toBe(""));
+    expect(window.history.state).toBeNull();
+  });
+
+  it("starts a new session at the slot it will fill, not at a size measured in another layout", async () => {
+    // 터미널 상자 크기: 접은 폴드면 471×459, 편 폴드(레일 옆)면 737×459.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const narrow = this.closest('.p-app[data-layout="narrow"]') !== null;
+      const width = !this.classList.contains("t-host") ? 0 : narrow ? 471 : 737;
+      const height = width ? 459 : 0;
+      return { x: 0, y: 0, top: 0, left: 0, right: width, bottom: height, width, height, toJSON: () => ({}) } as DOMRect;
+    });
+    const startFromSheet = async (button: HTMLElement) => {
+      fireEvent.click(button);
+      await waitFor(() => expect(screen.getByRole("dialog", { name: "새 세션" })).toBeInTheDocument());
+      receive({ type: "catalog", projects: [{ id: "p", name: "A", worktrees: [] }], agents: [{ id: "codex", label: "Codex" }] });
+      const sheet = within(screen.getByRole("dialog", { name: "새 세션" }));
+      fireEvent.click(sheet.getByRole("radio", { name: "Codex" }));
+      fireEvent.click(sheet.getByRole("button", { name: "시작" }));
+    };
+    // 11px·줄 높이 1의 어림: 471 / 6.6 → 71열, 459 / 11 → 41줄.
+    const NARROW = { type: "create", projectId: "p", kind: "codex", cols: 71, rows: 41 };
+
+    // 레일에서 113열을 잰 뒤 세션을 닫고 접는다.
+    media.rail = true;
+    fitHarness.proposal = { cols: 113, rows: 40 };
+    start("#session=s1");
+    receive({ type: "removed", sessionId: "s1" });
+    await waitFor(() => expect(terminals[0]!.disposed).toBe(true));
+    fold(false);
+    await startFromSheet(screen.getByRole("button", { name: "새 세션" }));
+    await waitFor(() => expect(sentOf("create")).toEqual([NARROW]));
+
+    // 레일에서 잰 터미널을 연 채로 접어도 레일의 열 수를 쓰지 않는다.
+    fold(true);
+    fireEvent.click(row("테스트"));
+    fold(false);
+    fireEvent.click(screen.getByRole("button", { name: "목록 열기" }));
+    await startFromSheet(within(screen.getByRole("dialog", { name: "세션 서랍" })).getByRole("button", { name: "새 세션" }));
+    await waitFor(() => expect(sentOf("create")).toEqual([NARROW, NARROW]));
+  });
+
+  it("keeps room for the host name in the rail head", () => {
+    media.rail = true;
+    setHash("");
+    render(<PhoneApp />);
+    const head = document.querySelector<HTMLElement>(".p-list-head")!;
+    // 레일(190px)에서는 연결 상태가 글자 대신 점과 title이다.
+    expect(within(head).queryByText("연결 중…")).toBeNull();
+    expect(head.querySelector(".m-conn")).toHaveAttribute("title", "연결 중…");
+    connect([SESSIONS[0]!, { ...SESSIONS[1]!, status: "awaiting-input" }, SESSIONS[2]!]);
+    expect(head.querySelector(".m-conn")).toHaveAttribute("title", "연결됨");
+    // "대기 N"은 숫자만 남긴다. 이름과 설명은 그대로다.
+    const waiting = within(head).getByRole("button", { name: "대기 1개만 보기" });
+    expect(waiting).toHaveTextContent(/^1$/);
+    expect(waiting).toHaveAttribute("title", "대기 1");
+  });
+
+  it("announces the connection in one live region", () => {
+    media.rail = true;
+    start("#session=s1");
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    act(() => socket().onclose?.({ code: 1006 }));
+    const statuses = screen.getAllByRole("status");
+    expect(statuses).toHaveLength(1);
+    expect(statuses[0]).toHaveTextContent("다시 연결하는 중…");
+    // 보이는 곳은 터미널 위의 얇은 줄이다.
+    expect(document.querySelector(".p-conn-line")).toHaveTextContent("다시 연결하는 중…");
   });
 
   it("acknowledges a session only after its own terminal has drawn, and not under the drawer", async () => {

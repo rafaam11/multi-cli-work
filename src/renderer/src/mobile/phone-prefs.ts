@@ -28,3 +28,29 @@ export function savePhonePref(name: PhonePref, value: boolean): void {
     /* unavailable storage */
   }
 }
+
+/** 숫자 취향. 값의 범위는 쓰는 쪽이 맞춘다. */
+export const PHONE_NUMBERS = {
+  /** 폰 터미널 글자 크기 단계(phone/pinch의 PHONE_FONT_SIZES 인덱스). 핀치와 세션 메뉴가 바꾼다. */
+  fontIndex: "mcw.remote.fontIndex.v1",
+} as const;
+
+export type PhoneNumber = keyof typeof PHONE_NUMBERS;
+
+export function loadPhoneNumber(name: PhoneNumber, fallback: number): number {
+  try {
+    const raw = window.localStorage.getItem(PHONE_NUMBERS[name]);
+    const value = raw === null || raw.trim() === "" ? Number.NaN : Number(raw);
+    return Number.isFinite(value) ? value : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function savePhoneNumber(name: PhoneNumber, value: number): void {
+  try {
+    window.localStorage.setItem(PHONE_NUMBERS[name], String(value));
+  } catch {
+    /* unavailable storage */
+  }
+}

@@ -67,7 +67,8 @@ export function BottomBar({
               대기 {waiting}
             </button>
           ) : null}
-          <button type="button" className="p-bar-icon" aria-label="키보드" aria-pressed={composerOpen} onClick={onToggleComposer}>
+          {/* 이름 "입력"은 title로 준다 — aria-label이면 입력 패널의 입력창(aria-label "입력")과 getByLabel이 겹친다. */}
+          <button type="button" className="p-bar-icon" title="입력" aria-pressed={composerOpen} onClick={onToggleComposer}>
             <Keyboard size={16} aria-hidden="true" />
           </button>
         </>

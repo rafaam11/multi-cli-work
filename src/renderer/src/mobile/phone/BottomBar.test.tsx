@@ -49,7 +49,9 @@ describe("BottomBar", () => {
     expect(given.onDrawer).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "대기 2" }));
     expect(given.onJumpWaiting).toHaveBeenCalledTimes(1);
-    const keyboard = screen.getByRole("button", { name: "키보드" });
+    // ⌨의 이름 "입력"은 title에서 온다 — aria-label이면 입력 패널의 입력창과 getByLabel("입력")이 겹친다.
+    const keyboard = screen.getByRole("button", { name: "입력" });
+    expect(keyboard).not.toHaveAttribute("aria-label");
     expect(keyboard).toHaveAttribute("aria-pressed", "false");
     fireEvent.click(keyboard);
     expect(given.onToggleComposer).toHaveBeenCalledTimes(1);
@@ -59,7 +61,7 @@ describe("BottomBar", () => {
     // 기다리는 세션이 없으면 "대기"는 없고, 입력 패널이 열려 있으면 ⌨가 눌린 상태다.
     rerender(<BottomBar {...given} waiting={0} composerOpen />);
     expect(screen.queryByRole("button", { name: /^대기/ })).toBeNull();
-    expect(screen.getByRole("button", { name: "키보드" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "입력" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("turns into 1 2 3 Esc ⏎ while awaiting approval, at the same height", () => {
@@ -82,7 +84,7 @@ describe("BottomBar", () => {
     // 이름·대기·⌨ 자리를 키가 쓴다. ☰와 ⋯는 그대로다.
     expect(within(bar).queryByText("claude-2")).toBeNull();
     expect(screen.queryByRole("button", { name: "대기 2" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "키보드" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "입력" })).toBeNull();
     expect(screen.getByRole("button", { name: "목록 열기" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "세션 메뉴" })).toBeInTheDocument();
 

@@ -103,6 +103,13 @@
 .p-waiting:hover:not(:disabled) { background: color-mix(in srgb, var(--amber) calc(18% * var(--tint-scale)), transparent); }
 .p-waiting[aria-pressed="true"]:hover:not(:disabled),
 .p-bar-waiting:hover:not(:disabled) { background: color-mix(in srgb, var(--amber) 85%, var(--text)); }
+/*
+ * 레일 머리줄(190px)은 호스트 이름 자리를 남긴다: 아이콘 24px, 틈 2px, "대기 N"은 숫자만(PhoneApp),
+ * 연결 상태는 점과 title만(PhoneApp). 이름 몫은 "대기 N"이 있으면 72px, 없으면 92px이다(전에는 15px).
+ */
+.p-app[data-layout="rail"]:not(.p-list-collapsed) .p-list-head { gap: 2px; padding-left: 8px; }
+.p-app[data-layout="rail"] .p-list-head .p-icon { width: 24px; }
+.p-app[data-layout="rail"] .p-waiting { min-width: 18px; padding: 0 4px; text-align: center; }
 
 /* 서랍: 같은 목록이 왼쪽에서 덮어 온다. 나머지 폭은 뒤를 어둡게 덮는 닫기 단추다. */
 .p-app[data-drawer] > .p-list { position: fixed; z-index: 20; inset: 0; }
@@ -148,7 +155,8 @@
 .p-empty { margin: 0; padding: 24px 16px; color: var(--quiet); font-size: 12px; text-align: center; }
 /*
  * 터미널 위의 얇은 한 줄(크기 안내·연결 상태). 자리를 차지하면 터미널 높이가 바뀌어 측정이 또 돌므로
- * 위에 떠 있다. 양보한 동안 터미널은 아래 맞춤이라 가리는 것은 맨 윗줄뿐이다.
+ * 위에 떠 있다. 높이는 터미널 한 줄(--p-row, PhoneApp이 글자 크기 × 줄 높이로 준다)이고, 양보한 동안
+ * 터미널은 아래 맞춤이라 가리는 것은 맨 윗줄 하나뿐이다.
  */
 .p-line {
   position: absolute;
@@ -156,7 +164,7 @@
   top: 0;
   right: 0;
   left: 0;
-  height: 18px;
+  height: var(--p-row, 11px);
   min-height: 0;
   margin: 0;
   padding: 0 8px;
@@ -166,12 +174,93 @@
   border-radius: 0;
   background: color-mix(in srgb, var(--amber) calc(16% * var(--tint-scale)), var(--surface-raised));
   color: var(--warning-text);
-  font: 11px/17px var(--m-font);
+  font-family: var(--m-font);
+  font-size: min(11px, calc(var(--p-row, 11px) - 1px));
+  line-height: calc(var(--p-row, 11px) - 1px);
   text-align: left;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 .p-size-notice:hover:not(:disabled) { background: color-mix(in srgb, var(--amber) calc(26% * var(--tint-scale)), var(--surface-raised)); }
+
+/* 새 세션 크기를 어림할 때 잠깐 놓는 보이지 않는 세션 화면 틀(PhoneApp measureTerminalSlot). */
+.p-probe { visibility: hidden; pointer-events: none; }
+/* 화면에는 없고 읽어 주기만 하는 글(연결 상태 알림). */
+.p-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ── 입력 패널(⌨): 막대 바로 위에 키 줄, 그 아래 입력창 ───── */
+.p-composer {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  gap: 4px;
+  padding: 4px 6px;
+  border-top: 1px solid var(--line);
+  background: var(--header-bg);
+}
+.p-keys {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 16px), transparent);
+}
+.p-keys::-webkit-scrollbar { display: none; }
+.p-quick {
+  flex: 0 0 auto;
+  min-width: 34px;
+  height: 26px;
+  min-height: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font: 12px/26px var(--m-mono);
+}
+.p-quick:hover:not(:disabled), .p-quick:active { background: var(--surface-hover); }
+.p-compose { display: flex; align-items: flex-end; gap: 4px; }
+.p-compose textarea {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  max-height: 84px;
+  padding: 5px 10px;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+  background: var(--surface);
+  color: var(--text);
+  font: 14px/18px var(--m-font);
+  resize: none;
+}
+.p-compose textarea:focus { border-color: var(--accent); }
+.p-compose textarea::placeholder { color: var(--quiet); }
+.p-send {
+  flex: 0 0 auto;
+  height: 30px;
+  min-height: 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 700 12px/30px var(--m-font);
+}
+.p-send:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, var(--text)); }
 
 /* 아래 막대: 높이는 승인 모드에서도 같다(테두리·제스처 막대 여유 포함 28px). */
 .p-bar {

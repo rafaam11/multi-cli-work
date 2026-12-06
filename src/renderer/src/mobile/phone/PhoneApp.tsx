@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Ellipsis, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
 import type { RemoteSessionSummary, RemoteShelf, SizeOwner } from "@shared/remote-types";
 import { BottomSheet } from "../BottomSheet";
@@ -9,14 +9,17 @@ import { TerminalView, type TerminalViewHandle } from "../core/TerminalView";
 import { CONNECTION_LABEL, HostMenu } from "../HostMenu";
 import { listOrder, SessionList } from "../list/SessionList";
 import { NewSessionForm } from "../NewSessionForm";
-import { loadPhonePref, savePhonePref } from "../phone-prefs";
+import { loadPhoneNumber, loadPhonePref, savePhoneNumber, savePhonePref } from "../phone-prefs";
 import { awaitingCount, nextAwaiting } from "../session-list-model";
 import { SessionMenu } from "../SessionMenu";
 import { useModalFocus } from "../use-modal-focus";
 import { useOverlayEntry } from "../use-session-drawer";
 import { useSessionViewing } from "../use-session-viewing";
 import { BottomBar } from "./BottomBar";
+import { ComposerPanel } from "./ComposerPanel";
 import { usePhoneHistory } from "./phone-history";
+import { clampFontIndex, PHONE_FONT_INDEX, PHONE_FONT_SIZES, pinchFontIndex } from "./pinch";
+import { useKeyboardOpen } from "./use-keyboard-open";
 import "./phone.css";
 
 /**
@@ -24,13 +27,8 @@ import "./phone.css";
  * 폰 앱이 따로 갖는다 — wide-layout의 미디어 쿼리는 옛 화면과 함께 없어진다.
  */
 export const RAIL_QUERY = "(min-width: 600px)";
-/** 폰 터미널 글자 — 옛 폰 화면과 같은 11px·줄 높이 1. */
-const PHONE_FONT_SIZE = 11;
+/** 폰 터미널 줄 높이 — 옛 폰 화면과 같은 1. 글자 크기는 핀치·세션 메뉴로 바꾼다(기본 11px, pinch.ts). */
 const PHONE_LINE_HEIGHT = 1;
-/** 아래 막대 높이(phone.css --phone-bar)와 터미널 상자의 위·왼쪽 여백(terminal-view.css .t-host). 새 세션 어림에 쓴다. */
-const BAR_PX = 28;
-const HOST_INSET_TOP = 2;
-const HOST_INSET_LEFT = 4;
 /** 크기를 쥔 쪽이 호스트 메인 창이면 이 값이다(size-arbiter). */
 const HOST_OWNER = "desktop";
 /** 목록의 "5분" 같은 마지막 활동 시각을 이 간격으로 다시 센다. */
@@ -39,6 +37,28 @@ const CLOCK_MS = 30_000;
 /** 폰 앱: 아래 막대 하나, 목록 하나(첫 화면·서랍·레일), 터미널 하나. */
 export default function PhoneApp() {
   return <RemoteRoot>{(connection) => <Phone connection={connection} />}</RemoteRoot>;
+}
+
+/**
+ * 새 세션 터미널이 설 자리. 세션 화면과 같은 틀(본문 → 터미널 자리 → 터미널 상자, 아래 막대)을 보이지 않게
+ * 앱에 잠깐 놓고 터미널 상자를 잰다. phone.css가 본문을 좁은 화면이면 목록과 같은 칸에, 레일이면 본문 칸에
+ * 세우므로 그 상자가 곧 새 터미널의 자리다 — 막대 높이나 여백을 숫자로 따로 두지 않는다.
+ */
+function measureTerminalSlot(app: HTMLElement): { width: number; height: number } | null {
+  const probe = document.createElement("div");
+  probe.className = "p-main p-probe";
+  probe.setAttribute("aria-hidden", "true");
+  const slot = probe.appendChild(document.createElement("div"));
+  slot.className = "p-terminal";
+  const view = slot.appendChild(document.createElement("div"));
+  view.className = "t-view t-phone";
+  const host = view.appendChild(document.createElement("div"));
+  host.className = "t-host";
+  probe.appendChild(document.createElement("div")).className = "p-bar";
+  app.appendChild(probe);
+  const box = host.getBoundingClientRect();
+  probe.remove();
+  return box.width > 0 && box.height > 0 ? { width: box.width, height: box.height } : null;
 }
 
 function useMediaMatch(query: string): boolean {
@@ -72,6 +92,9 @@ function Phone({ connection }: { connection: RemoteConnection }) {
   const newSheet = useOverlayEntry("new-session");
   const [railCollapsed, setRailCollapsed] = useState(() => loadPhonePref("railCollapsed"));
   const [pinned, setPinned] = useState(() => loadPhonePref("keepHostSize"));
+  const [fontIndex, setFontIndex] = useState(() => clampFontIndex(loadPhoneNumber("fontIndex", PHONE_FONT_INDEX)));
+  const fontSize = PHONE_FONT_SIZES[fontIndex];
+  const keyboardOpen = useKeyboardOpen();
   const [waitingOnly, setWaitingOnly] = useState(false);
   // 크기 상태와 "그렸음"은 그 값을 알린 세션의 것이다 — 세션을 바꾼 첫 화면에서 앞 세션의 값을 쓰지 않게.
   const [size, setSize] = useState<{ sessionId: string; mode: SizeMode; owner: SizeOwner | null } | null>(null);
@@ -83,6 +106,8 @@ function Phone({ connection }: { connection: RemoteConnection }) {
   const mainRef = useRef<HTMLElement>(null);
   /** 지금 터미널이 마지막으로 잰 격자. 새 세션을 이 화면에 맞는 크기로 띄운다. */
   const measuredRef = useRef<TerminalGrid | null>(null);
+  /** 핀치를 시작할 때의 글자 단계와 손가락 사이 거리. */
+  const pinchRef = useRef<{ index: number; distance: number } | null>(null);
 
   const openSession = sessions.find((session) => session.id === openId) ?? null;
   // "대기 N"은 목록에 보이는 순서를 따른다(숨김 제외).
@@ -96,14 +121,18 @@ function Phone({ connection }: { connection: RemoteConnection }) {
   /** 좁은 화면에서 세션 위로 덮는 목록. 세션이 없으면 목록이 첫 화면이라 서랍이 아니다. */
   const drawerShown = narrow && drawer.isOpen && openSession !== null;
   const collapsed = rail && railCollapsed;
+  /** 입력 패널이나 키보드가 떠 있는 동안 터미널은 재지 않는다 — 가린 높이로 PTY를 줄이지 않게. */
+  const frozen = composer.isOpen || keyboardOpen;
+  const openKey = openSession?.id ?? null;
 
   useSessionViewing(client, bridge, openSession, state === "open" && openId !== null && readyId === openId, drawerShown, connection.seenCapable);
 
   /**
-   * 세션 항목을 바꾸거나 떠나기 전에 그 위에 쌓인 서랍·입력 패널·세션 메뉴 항목부터 걷는다 — 남겨 두면
-   * 해시가 위 항목에만 바뀌어, 다음 뒤로가기가 앞 세션으로 돌아간다.
+   * 세션 항목을 바꾸거나 떠나기 전에 그 위에 쌓인 서랍·입력 패널·세션 메뉴·호스트 메뉴·새 세션 시트 항목부터
+   * 걷는다 — 남겨 두면 해시가 위 항목에만 바뀌어, 다음 뒤로가기가 앞(지워진) 세션으로 돌아간다.
    */
-  const afterOverlays = (next: () => void) => drawer.close(() => composer.close(() => menu.close(next)));
+  const afterOverlays = (next: () => void) =>
+    drawer.close(() => composer.close(() => menu.close(() => hostMenu.close(() => newSheet.close(next)))));
   const open = (sessionId: string) => {
     if (sessionId !== openId) afterOverlays(() => showSession(sessionId));
     else drawer.close();
@@ -138,6 +167,15 @@ function Phone({ connection }: { connection: RemoteConnection }) {
     if (rail && drawer.isOpen) drawer.close();
   }, [rail, drawer.isOpen, drawer.close]);
 
+  // 잰 격자는 그것을 잰 터미널과 배치에서만 맞다 — 터미널이 닫히거나(세션을 바꾸거나 떠남) 접고 펴면 버린다.
+  // 남은 터미널은 새 자리에서 다시 재어 알린다. 정리(cleanup)는 새 터미널이 처음 재기 전에 돈다.
+  useEffect(
+    () => () => {
+      measuredRef.current = null;
+    },
+    [openKey, rail],
+  );
+
   // 서랍이 덮은 동안 뒤의 세션 화면은 누를 수도, 포커스를 받을 수도 없다.
   useEffect(() => {
     if (mainRef.current) mainRef.current.inert = drawerShown;
@@ -155,15 +193,11 @@ function Phone({ connection }: { connection: RemoteConnection }) {
       connection.requestCatalog();
       newSheet.open();
     });
-  /** 새 세션 터미널이 들어갈 자리: 본문에서 아래 막대를 뺀 곳. 목록만 보이는 좁은 화면은 앱 전체에서 막대를 뺀다. */
-  const startArea = () => {
-    const mainBox = mainRef.current?.getBoundingClientRect();
-    const box = mainBox && mainBox.width > 0 ? mainBox : appRef.current?.getBoundingClientRect();
-    if (!box || box.width <= HOST_INSET_LEFT || box.height <= BAR_PX + HOST_INSET_TOP) return null;
-    return { width: box.width - HOST_INSET_LEFT, height: box.height - BAR_PX - HOST_INSET_TOP };
-  };
   const startNewSession = (projectId: string, kind: string, worktreeId: string | null) => {
-    const grid = startSize({ measured: measuredRef.current, area: startArea(), fontSize: PHONE_FONT_SIZE, lineHeight: PHONE_LINE_HEIGHT });
+    // 보이는 터미널이 잰 격자가 있으면 그것을, 없으면 새 터미널이 설 자리를 DOM에서 재어 어림한다.
+    const measured = measuredRef.current;
+    const area = measured || !appRef.current ? null : measureTerminalSlot(appRef.current);
+    const grid = startSize({ measured, area, fontSize, lineHeight: PHONE_LINE_HEIGHT });
     // 시트를 먼저 닫는다 — 닫는 뒤로가기가 새 세션 화면 항목을 지우지 않게.
     newSheet.close(() => client.send({ type: "create", projectId, kind, ...(worktreeId ? { worktreeId } : {}), ...(grid ?? {}) }));
   };
@@ -178,6 +212,27 @@ function Phone({ connection }: { connection: RemoteConnection }) {
   const keepHost = (on: boolean) => {
     savePhonePref("keepHostSize", on);
     setPinned(on);
+  };
+  const changeFont = (index: number) => {
+    const next = clampFontIndex(index);
+    savePhoneNumber("fontIndex", next);
+    setFontIndex(next);
+  };
+  /** 두 손가락 핀치: 움직이는 동안 글자 크기를 바로 바꿔 보여 주고, 손가락을 떼면 기억한다. */
+  const pinchFont = (phase: "start" | "move" | "end", distance: number) => {
+    if (phase === "start") {
+      pinchRef.current = { index: fontIndex, distance };
+      return;
+    }
+    const start = pinchRef.current;
+    if (!start) return;
+    const next = pinchFontIndex(start.index, start.distance, distance);
+    if (phase === "move") {
+      setFontIndex(next);
+      return;
+    }
+    pinchRef.current = null;
+    changeFont(next);
   };
 
   const connectionText = CONNECTION_LABEL[state];
@@ -204,25 +259,23 @@ function Phone({ connection }: { connection: RemoteConnection }) {
             aria-modal={drawerShown ? true : undefined}
             aria-label={drawerShown ? "세션 서랍" : undefined}
           >
+            {/* 레일(190px)에서는 호스트 이름 자리를 남긴다: 연결 상태는 점(title)만, "대기 N"은 숫자만, 아이콘은 좁게. */}
             <header className="p-list-head">
-              <span className={`m-conn m-conn-${state}`} aria-hidden="true" />
+              <span className={`m-conn m-conn-${state}`} title={connectionText ?? "연결됨"} aria-hidden="true" />
               <h1 className="p-host" title={connection.pairing.hostName}>
                 {connection.pairing.hostName}
               </h1>
-              {connectionText ? (
-                <span className="p-conn-text" role="status">
-                  {connectionText}
-                </span>
-              ) : null}
+              {connectionText && !rail ? <span className="p-conn-text">{connectionText}</span> : null}
               {waitingAll > 0 || waitingOnly ? (
                 <button
                   type="button"
                   className="p-waiting"
                   aria-label={`대기 ${waitingAll}개만 보기`}
                   aria-pressed={waitingOnly}
+                  title={rail ? `대기 ${waitingAll}` : undefined}
                   onClick={() => setWaitingOnly(!waitingOnly)}
                 >
-                  대기 {waitingAll}
+                  {rail ? waitingAll : `대기 ${waitingAll}`}
                 </button>
               ) : null}
               <button
@@ -269,7 +322,8 @@ function Phone({ connection }: { connection: RemoteConnection }) {
         </aside>
         <main className="p-main" ref={mainRef} hidden={narrow && openSession === null}>
           {/* 터미널은 이 한 자리에만 둔다 — 접기·펴기·서랍·레일 접기로는 다시 만들지 않는다. */}
-          <div className="p-terminal">
+          {/* --p-row: 터미널 한 줄 높이 — 위에 뜨는 안내 줄이 그보다 많이 가리지 않게. */}
+          <div className="p-terminal" style={{ "--p-row": `${fontSize * PHONE_LINE_HEIGHT}px` } as CSSProperties}>
             {openSession ? (
               <TerminalView
                 key={openSession.id}
@@ -278,9 +332,11 @@ function Phone({ connection }: { connection: RemoteConnection }) {
                 session={openSession}
                 deviceId={connection.pairing.deviceId}
                 variant="phone"
-                fontSize={PHONE_FONT_SIZE}
+                fontSize={fontSize}
                 lineHeight={PHONE_LINE_HEIGHT}
                 pinned={pinned}
+                frozen={frozen}
+                onPinch={pinchFont}
                 onMode={(mode, owner) => setSize({ sessionId: openSession.id, mode, owner })}
                 onMeasured={(grid) => {
                   measuredRef.current = grid;
@@ -299,16 +355,18 @@ function Phone({ connection }: { connection: RemoteConnection }) {
                     : "왼쪽 목록에서 세션을 고르세요"}
               </p>
             )}
-            {openSession && connectionText ? (
-              <p className="p-line p-conn-line" role="status">
-                {connectionText}
-              </p>
+            {/* 좁은 화면에서 세션이 없으면 본문이 숨으니, 이 줄은 세션 화면과 레일에서 보인다. */}
+            {connectionText ? (
+              <p className="p-line p-conn-line">{connectionText}</p>
             ) : sizeNotice ? (
               <button type="button" className="p-line p-size-notice" onClick={() => terminalRef.current?.claim()}>
                 {sizeNotice}
               </button>
             ) : null}
           </div>
+          {openSession && composer.isOpen ? (
+            <ComposerPanel onSend={(data) => terminalRef.current?.send(data)} onClose={() => composer.close()} />
+          ) : null}
           {openSession ? (
             <BottomBar
               session={openSession}
@@ -325,6 +383,10 @@ function Phone({ connection }: { connection: RemoteConnection }) {
           ) : null}
         </main>
       </div>
+      {/* 연결 상태를 알리는 곳은 이 하나다 — 보이는 글은 목록 머리(좁은 화면)와 터미널 위 얇은 줄이 맡는다. */}
+      <p className="p-sr" role="status">
+        {connectionText}
+      </p>
       {connection.refusal ? (
         <div className="p-toast" role="alert">
           <span className="p-toast-text">{connection.refusal}</span>
@@ -338,10 +400,10 @@ function Phone({ connection }: { connection: RemoteConnection }) {
           session={openSession}
           mode={sizeNow.mode}
           onKeepHost={keepHost}
-          fontSize={PHONE_FONT_SIZE}
-          onFont={() => undefined}
-          canShrink={false}
-          canGrow={false}
+          fontSize={fontSize}
+          onFont={(step) => changeFont(fontIndex + step)}
+          canShrink={fontIndex > 0}
+          canGrow={fontIndex < PHONE_FONT_SIZES.length - 1}
           onRename={(name) => client.send({ type: "rename", sessionId: openSession.id, name })}
           onStop={() => menu.close(() => client.send({ type: "stop", sessionId: openSession.id }))}
           onResume={() => menu.close(() => client.send({ type: "resume", sessionId: openSession.id }))}

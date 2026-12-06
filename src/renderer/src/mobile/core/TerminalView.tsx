@@ -42,6 +42,8 @@ export interface TerminalViewProps {
   /** 이 자리에 들어가는 격자를 잴 때마다 — 새 세션을 그 크기로 띄우려고. */
   onMeasured?(size: TerminalGrid): void;
   onReady?(ready: boolean): void;
+  /** 폰: 두 손가락 핀치(손가락 사이 거리, px). 이 동안은 스크롤하지 않는다. 단계 계산은 쓰는 쪽이 한다. */
+  onPinch?(phase: "start" | "move" | "end", distance: number): void;
 }
 
 const FONT_FAMILY = 'ui-monospace, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace';
@@ -59,7 +61,7 @@ const TAP_SLOP_PX = 6;
  * 누르기, PC 창 크기 변경, handle.claim·send다. 측정 신호는 terminal-fit 한 줄로 모은다.
  */
 export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(function TerminalView(
-  { client, session, deviceId, variant, fontSize, lineHeight, pinned, frozen = false, autoFocus = false, onMode, onMeasured, onReady },
+  { client, session, deviceId, variant, fontSize, lineHeight, pinned, frozen = false, autoFocus = false, onMode, onMeasured, onReady, onPinch },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -70,8 +72,8 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
   const reattachRef = useRef<(() => void) | null>(null);
   // 터미널을 만드는 effect는 아래 값을 의존성으로 두지 않는다 — 바뀔 때 터미널을 다시 만들지 않으려고.
   // 콜백과 처음 값은 여기서 최신으로 읽고, 바뀐 값은 따로 둔 effect가 터미널·정책에 반영한다.
-  const latest = useRef({ fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady });
-  latest.current = { fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady };
+  const latest = useRef({ fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady, onPinch });
+  latest.current = { fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady, onPinch };
   const [mode, setMode] = useState<SizeMode>(pinned ? "pinned" : "own");
   const resolvedTheme = useResolvedTheme();
   const running = session.status !== "exited" && session.status !== "error";
@@ -314,14 +316,23 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     if (initial.autoFocus) terminal.focus();
 
     // 폰: xterm은 손가락 드래그를 스크롤백 이동으로 바꾸지 않는다. 세로 드래그는 여기서 받아, 넘친 틀과
-    // 스크롤백 사이에 나눠 쓴다. 가로 드래그는 틀의 기본 스크롤에 맡긴다. 손가락 두 개면 스크롤하지 않는다.
+    // 스크롤백 사이에 나눠 쓴다. 가로 드래그는 틀의 기본 스크롤에 맡긴다. 손가락 두 개면 스크롤하지 않고
+    // 핀치로 넘긴다 — 손가락을 다 떼기 전에는 한 손가락이 남아도 스크롤로 돌아가지 않는다.
     let touchStart: { x: number; y: number } | null = null;
     let touchAxis: "x" | "y" | null = null;
     let lastTouchY = 0;
     let touchCarry = 0;
+    /** 핀치 중이면 두 손가락 사이의 마지막 거리. */
+    let pinch: number | null = null;
+    const spread = (touches: TouchList) =>
+      Math.hypot(touches[0]!.clientX - touches[1]!.clientX, touches[0]!.clientY - touches[1]!.clientY);
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) {
         touchStart = null;
+        if (event.touches.length === 2 && pinch === null && latest.current.onPinch) {
+          pinch = spread(event.touches);
+          latest.current.onPinch("start", pinch);
+        }
         return;
       }
       const touch = event.touches[0]!;
@@ -331,6 +342,13 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
       touchCarry = 0;
     };
     const onTouchMove = (event: TouchEvent) => {
+      if (pinch !== null && event.touches.length >= 2) {
+        // 브라우저 확대·스크롤 대신 글자 크기다.
+        event.preventDefault();
+        pinch = spread(event.touches);
+        latest.current.onPinch?.("move", pinch);
+        return;
+      }
       if (!touchStart || event.touches.length !== 1) return;
       const touch = event.touches[0]!;
       if (touchAxis === null) {
@@ -383,8 +401,13 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
         );
       }
     };
-    const onTouchEnd = () => {
+    const onTouchEnd = (event: TouchEvent) => {
       touchStart = null;
+      if (pinch !== null && event.touches.length < 2) {
+        const distance = pinch;
+        pinch = null;
+        latest.current.onPinch?.("end", distance);
+      }
     };
     if (!desk) {
       host.addEventListener("touchstart", onTouchStart, { passive: true });

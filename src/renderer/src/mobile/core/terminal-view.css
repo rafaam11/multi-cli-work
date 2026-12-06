@@ -15,6 +15,8 @@
 .t-yielded .t-host::after { flex: 1 1 0; content: ""; }
 /* 호스트 크기 유지: PTY 크기로 그리고 양방향으로 스크롤한다 — 호스트가 이 창보다 높아도 닿는다. */
 .t-pinned .t-host { overflow: auto; }
+/* 폰: 두 손가락은 글자 크기 핀치다(TerminalView onPinch) — 브라우저가 페이지를 확대하지 않게. */
+.t-phone .t-host { touch-action: pan-x pan-y; }
 /* 측정을 얼린 동안(입력 패널·키보드): 최근 줄이 보이게 아래에 맞춰 자른다. */
 .t-frozen .t-host { display: flex; flex-direction: column; justify-content: flex-end; }
 .t-frozen .t-host > .xterm { flex: 0 0 auto; }

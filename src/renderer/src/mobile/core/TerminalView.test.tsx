@@ -71,6 +71,16 @@ function press(target: Element, from: { x: number; y: number }, to = from) {
   fire("pointerup", to);
 }
 
+/** 손가락 터치. jsdom의 TouchEvent는 Touch를 만들 수 없어서 touches를 얹은 Event를 쓴다. */
+function touch(target: Element, type: string, points: Array<[number, number]>): Event {
+  const event = new Event(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "touches", { value: points.map(([x, y]) => ({ clientX: x, clientY: y })) });
+  act(() => {
+    target.dispatchEvent(event);
+  });
+  return event;
+}
+
 beforeEach(() => resetFakes());
 afterEach(cleanup);
 
@@ -185,6 +195,52 @@ describe("TerminalView", () => {
 
     press(element, { x: 10, y: 10 });
     expect(sentOf("resize")).toHaveLength(2);
+  });
+
+  it("hands a two-finger touch to onPinch instead of scrolling, and still scrolls with one finger", () => {
+    const { client } = fakeClient();
+    const onPinch = vi.fn();
+    const { container } = render(view({ client, onPinch }));
+    const host = container.querySelector(".t-host")!;
+    const terminal = terminals.at(-1)!;
+    terminal.buffer.active.viewportY = 50;
+    terminal.buffer.active.baseY = 50;
+    const scrollLines = vi.spyOn(terminal, "scrollLines");
+
+    // 한 손가락 세로 끌기는 전과 같이 스크롤백을 움직인다.
+    touch(host, "touchstart", [[10, 10]]);
+    const drag = touch(host, "touchmove", [[10, 50]]);
+    touch(host, "touchend", []);
+    expect(drag.defaultPrevented).toBe(true);
+    expect(scrollLines).toHaveBeenCalledWith(-2);
+    expect(onPinch).not.toHaveBeenCalled();
+    scrollLines.mockClear();
+
+    // 두 손가락은 벌린 거리만 넘긴다 — 스크롤하지도, 브라우저가 확대하지도 않는다.
+    touch(host, "touchstart", [[0, 0], [60, 80]]);
+    const spread = touch(host, "touchmove", [[0, 0], [0, 132]]);
+    touch(host, "touchend", []);
+    expect(spread.defaultPrevented).toBe(true);
+    expect(onPinch.mock.calls).toEqual([
+      ["start", 100],
+      ["move", 132],
+      ["end", 132],
+    ]);
+    expect(scrollLines).not.toHaveBeenCalled();
+
+    // 한 손가락으로 끌다가 두 번째 손가락을 얹으면 핀치이고, 한 손가락이 남아도 스크롤로 돌아가지 않는다.
+    onPinch.mockClear();
+    touch(host, "touchstart", [[10, 10]]);
+    touch(host, "touchstart", [[10, 10], [10, 110]]);
+    touch(host, "touchmove", [[10, 10], [10, 96]]);
+    touch(host, "touchend", [[10, 10]]);
+    touch(host, "touchmove", [[10, 60]]);
+    expect(onPinch.mock.calls).toEqual([
+      ["start", 100],
+      ["move", 86],
+      ["end", 86],
+    ]);
+    expect(scrollLines).not.toHaveBeenCalled();
   });
 
   it("sends input through the handle, claiming first only when yielded", () => {
