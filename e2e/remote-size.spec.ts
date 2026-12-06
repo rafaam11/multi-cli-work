@@ -318,10 +318,14 @@ test.describe.serial("Remote PC window sizing", () => {
     const resized = await hostFollows("content 1000×650", opened);
 
     await window.evaluate((target: BrowserWindow) => target.maximize());
-    const maximizes = await expect
-      .poll(() => window.evaluate((target: BrowserWindow) => target.isMaximized()), { timeout: 3_000 })
-      .toBe(true)
-      .then(() => true, () => false);
+    let maximizes = true;
+    try {
+      await expect.poll(() => window.evaluate((target: BrowserWindow) => target.isMaximized()), { timeout: 3_000 }).toBe(true);
+    } catch (error) {
+      // 창 관리자가 없는 X 서버(CI의 Xvfb)만 최대화 요청을 받아 줄 곳이 없다. 다른 플랫폼에서는 실패다.
+      if (process.platform !== "linux") throw error;
+      maximizes = false;
+    }
     if (maximizes) {
       const maximized = await hostFollows("maximize", resized);
       expect(maximized.cols).toBeGreaterThan(resized.cols);
@@ -329,8 +333,7 @@ test.describe.serial("Remote PC window sizing", () => {
       await window.evaluate((target: BrowserWindow) => target.unmaximize());
       expect(await hostFollows("restore", maximized)).toEqual(resized);
     } else {
-      // 창 관리자가 없는 X 서버(CI의 Xvfb)는 최대화 요청을 받아 줄 곳이 없다.
-      test.info().annotations.push({ type: "note", description: "이 환경은 창 최대화를 지원하지 않아 최대화·복원 단계를 건너뛰었다" });
+      test.info().annotations.push({ type: "note", description: "이 Linux 환경은 창 최대화를 지원하지 않아 최대화·복원 단계를 건너뛰었다" });
     }
     // 크기만 바뀌었다 — 연결을 다시 열지도, 다시 붙지도 않았다.
     expect(sockets).toBe(1);
@@ -383,9 +386,15 @@ test.describe.serial("Remote PC window sizing", () => {
   });
 
   test("reopens the remote window where it was", async () => {
-    const wanted = { x: 120, y: 80, width: 1100, height: 700 };
+    // 1024×768 화면(CI의 windows-2022)에도 들어가고 최소 크기(800×500)를 지키는 자리. OS가 실제로 준 자리를
+    // 기준으로 삼는다 — 화면이 좁으면 요청한 크기가 줄 수 있다.
     const window = await browserWindow(remote);
-    await window.evaluate((target, bounds) => target.setBounds(bounds), wanted);
+    const wanted = await window.evaluate((target) => {
+      target.setBounds({ x: 40, y: 30, width: 900, height: 600 });
+      return target.getBounds();
+    });
+    // 기본 크기(1200×800)와 달라야 복원된 것인지 새로 연 것인지 가려진다.
+    expect([wanted.width, wanted.height]).not.toEqual([1200, 800]);
     const closed = remote.waitForEvent("close");
     await window.evaluate((target) => target.close());
     await closed;
