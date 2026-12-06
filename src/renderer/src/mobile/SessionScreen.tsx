@@ -624,7 +624,7 @@ export function SessionScreen({
         {menu.isOpen ? (
           <SessionMenu
             session={session}
-            fitState={fitState}
+            mode={fitState === "host" ? "pinned" : fitState === "paused" ? "yielded" : "own"}
             onKeepHost={(on) => {
               savePhonePref("keepHostSize", on);
               autoFitRef.current?.keepHost(on);

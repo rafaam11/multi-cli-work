@@ -2,14 +2,14 @@ import { useState } from "react";
 import { CircleStop, Copy, Monitor, Pencil, RotateCcw, Trash2, Type } from "lucide-react";
 import { REMOTE_SESSION_NAME_MAX, type RemoteSessionSummary } from "@shared/remote-types";
 import { statusLabels } from "../session-labels";
-import type { AutoFitState } from "./auto-fit";
 import { BottomSheet } from "./BottomSheet";
 import { copyText } from "./copy-text";
+import type { SizeMode } from "./core/size-policy";
 
 interface SessionMenuProps {
   session: RemoteSessionSummary;
-  /** 터미널 크기 맞춤 상태 — host면 "PC 크기 유지"가 켜져 있다. */
-  fitState: AutoFitState;
+  /** 터미널 크기 상태 — pinned면 "호스트 크기 유지"가 켜져 있다. */
+  mode: SizeMode;
   onKeepHost(on: boolean): void;
   fontSize: number;
   onFont(step: -1 | 1): void;
@@ -28,7 +28,7 @@ interface SessionMenuProps {
  */
 export function SessionMenu({
   session,
-  fitState,
+  mode,
   onKeepHost,
   fontSize,
   onFont,
@@ -41,7 +41,7 @@ export function SessionMenu({
   onClose,
 }: SessionMenuProps) {
   const running = session.status !== "exited" && session.status !== "error";
-  const keepHost = fitState === "host";
+  const keepHost = mode === "pinned";
   const [renaming, setRenaming] = useState<string | null>(null);
   const [copied, setCopied] = useState<boolean | null>(null);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
@@ -68,15 +68,15 @@ export function SessionMenu({
           aria-checked={keepHost}
           onClick={() => onKeepHost(!keepHost)}
         >
-          <Monitor size={20} aria-hidden="true" />
+          <Monitor size={18} aria-hidden="true" />
           <span className="m-sheet-item-text">
-            PC 크기 유지
-            <small>켜면 PC 열 수 그대로 그리고 옆으로 밀어 봅니다 · 끄면 이 화면에 맞춥니다</small>
+            호스트 크기 유지
+            <small>켜면 호스트 크기 그대로 그리고 밀어 봅니다 · 끄면 이 화면에 맞춥니다</small>
           </span>
           <span className={keepHost ? "m-switch on" : "m-switch"} aria-hidden="true" />
         </button>
         <div className="m-sheet-item">
-          <Type size={20} aria-hidden="true" />
+          <Type size={18} aria-hidden="true" />
           <span className="m-sheet-item-text">글자 크기</span>
           <span className="m-stepper">
             <button type="button" aria-label="글자 작게" disabled={!canShrink} onClick={() => onFont(-1)}>
@@ -95,7 +95,7 @@ export function SessionMenu({
         {onRename ? (
           renaming === null ? (
             <button type="button" className="m-sheet-item" onClick={() => setRenaming(session.label)}>
-              <Pencil size={20} aria-hidden="true" />
+              <Pencil size={18} aria-hidden="true" />
               <span className="m-sheet-item-text">이름 바꾸기</span>
             </button>
           ) : (
@@ -126,7 +126,7 @@ export function SessionMenu({
         ) : null}
         {session.cwd ? (
           <button type="button" className="m-sheet-item" onClick={() => setCopied(copyText(session.cwd!))}>
-            <Copy size={20} aria-hidden="true" />
+            <Copy size={18} aria-hidden="true" />
             <span className="m-sheet-item-text">
               경로 복사
               {copied === null ? null : <small role="status">{copied ? "복사했습니다" : "복사하지 못했습니다"}</small>}
@@ -135,12 +135,12 @@ export function SessionMenu({
         ) : null}
         {running ? (
           <button type="button" className="m-sheet-item" onClick={onStop}>
-            <CircleStop size={20} aria-hidden="true" />
+            <CircleStop size={18} aria-hidden="true" />
             <span className="m-sheet-item-text">중지</span>
           </button>
         ) : (
           <button type="button" className="m-sheet-item" onClick={onResume}>
-            <RotateCcw size={20} aria-hidden="true" />
+            <RotateCcw size={18} aria-hidden="true" />
             <span className="m-sheet-item-text">재시작</span>
           </button>
         )}
@@ -153,7 +153,7 @@ export function SessionMenu({
           aria-expanded={confirmingRemove}
           onClick={() => setConfirmingRemove(true)}
         >
-          <Trash2 size={20} aria-hidden="true" />
+          <Trash2 size={18} aria-hidden="true" />
           <span className="m-sheet-item-text">
             삭제
             <small>스크롤백까지 지웁니다</small>

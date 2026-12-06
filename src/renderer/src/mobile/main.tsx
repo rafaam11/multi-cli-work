@@ -14,8 +14,7 @@ const kind = chooseApp({
   shell: readShellBridge(window as { McwShell?: unknown }),
   pointerFine: window.matchMedia("(pointer: fine)").matches,
 });
-// Task 13에서 phone을 ./phone/PhoneApp으로 바꾼다.
-const App = kind === "desk" ? lazy(() => import("./desk/DeskApp")) : lazy(() => import("./MobileApp").then((m) => ({ default: m.MobileApp })));
+const App = kind === "desk" ? lazy(() => import("./desk/DeskApp")) : lazy(() => import("./phone/PhoneApp"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

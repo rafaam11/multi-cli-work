@@ -334,7 +334,7 @@ describe("SessionScreen on a phone", () => {
     attach(deliver);
     expect(sentOf("resize")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "세션 메뉴" }));
-    const keep = within(screen.getByRole("dialog", { name: "세션 메뉴" })).getByRole("switch", { name: /PC 크기 유지/ });
+    const keep = within(screen.getByRole("dialog", { name: "세션 메뉴" })).getByRole("switch", { name: /호스트 크기 유지/ });
     expect(keep).toHaveAttribute("aria-checked", "true");
     fireEvent.click(keep);
     expect(sentOf("resize")).toEqual([{ type: "resize", sessionId: "s1", cols: 100, rows: 30 }]);
