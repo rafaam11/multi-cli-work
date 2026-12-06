@@ -13,6 +13,9 @@ describe("isHumanTerminalInput", () => {
       "\x1b]11;rgb:1010/1212/1414\x07",
       "\x1b]10;rgb:ffff/ffff/ffff\x1b\\",
       "\x1b[?1;2c\x1b[12;40R",
+      "\x1b]12;rgb:ffff/ffff/ffff\x07",
+      "\x1b[?12;40R",
+      "\x1b[?0n",
     ]) {
       expect(isHumanTerminalInput(data), JSON.stringify(data)).toBe(false);
     }

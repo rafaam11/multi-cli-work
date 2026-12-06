@@ -6,9 +6,9 @@ const AUTOMATIC_REPLY = new RegExp(
     [
       "\\u001b\\[[IO]", // focus in/out
       "\\u001b\\[[?>][\\d;]*c", // device attributes (DA1/DA2)
-      "\\u001b\\[\\d+;\\d+R", // cursor position report (also matches modified F3, accepted)
-      "\\u001b\\[\\d+n", // device status report
-      "\\u001b\\]1[01];[^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)", // OSC 10/11 colour replies
+      "\\u001b\\[\\??\\d+;\\d+R", // cursor position report, plain or DEC-private (also matches modified F3, accepted)
+      "\\u001b\\[\\??\\d+n", // device status report, plain or DEC-private
+      "\\u001b\\]1[012];[^\\u0007\\u001b]*(?:\\u0007|\\u001b\\\\)", // OSC 10/11/12 colour replies
     ].join("|") +
     ")+$",
 );
