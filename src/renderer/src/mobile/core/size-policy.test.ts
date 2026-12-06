@@ -1,0 +1,201 @@
+import { describe, expect, it, vi } from "vitest";
+import { createSizePolicy, type SizeMode, type TerminalGrid } from "./size-policy";
+
+function setup(pinned = false) {
+  let grid: TerminalGrid | null = { cols: 100, rows: 30 };
+  const resize = vi.fn();
+  const release = vi.fn();
+  const modes: SizeMode[] = [];
+  const policy = createSizePolicy({
+    deviceId: "phone",
+    pinned,
+    measure: () => grid,
+    resize,
+    release,
+    onChange: (mode) => modes.push(mode),
+  });
+  return {
+    policy,
+    resize,
+    release,
+    modes,
+    setGrid: (next: TerminalGrid | null) => {
+      grid = next;
+    },
+  };
+}
+
+describe("createSizePolicy", () => {
+  it("starts as own and sends the measured size on the first attach even if the host owns it", () => {
+    const { policy, resize } = setup();
+    policy.attached("desktop");
+    expect(resize).toHaveBeenCalledTimes(1);
+    expect(resize).toHaveBeenCalledWith({ cols: 100, rows: 30 });
+    expect(policy.mode()).toBe("own");
+  });
+
+  it("claims on the first attach even when an owner notice arrived before it", () => {
+    const { policy, resize } = setup();
+    policy.owner("desktop");
+    expect(policy.mode()).toBe("yielded");
+    policy.attached("desktop");
+    expect(resize).toHaveBeenCalledTimes(1);
+    expect(policy.mode()).toBe("own");
+  });
+
+  it("starts pinned without sending anything when the device keeps the host size", () => {
+    const { policy, resize } = setup(true);
+    policy.attached("desktop");
+    expect(resize).not.toHaveBeenCalled();
+    expect(policy.mode()).toBe("pinned");
+  });
+
+  it("yields when another side takes the size and stops following the area", () => {
+    const { policy, resize, setGrid, modes } = setup();
+    policy.attached("phone");
+    resize.mockClear();
+    policy.owner("desktop");
+    expect(policy.mode()).toBe("yielded");
+    expect(modes).toEqual(["yielded"]);
+    setGrid({ cols: 80, rows: 20 });
+    policy.areaChanged();
+    expect(resize).not.toHaveBeenCalled();
+  });
+
+  it("claims back on a touch, even when the PTY already has this size", () => {
+    const { policy, resize } = setup();
+    policy.attached("phone");
+    policy.owner("desktop");
+    resize.mockClear();
+    policy.claim();
+    expect(resize).toHaveBeenCalledTimes(1);
+    expect(policy.mode()).toBe("own");
+  });
+
+  it("switches to own without sending when the owner is this device", () => {
+    const { policy, resize } = setup();
+    policy.attached("phone");
+    policy.owner("desktop");
+    resize.mockClear();
+    policy.owner("phone");
+    expect(policy.mode()).toBe("own");
+    expect(resize).not.toHaveBeenCalled();
+  });
+
+  it("re-sends on re-attach only while own", () => {
+    const { policy, resize } = setup();
+    policy.attached("desktop");
+    expect(resize).toHaveBeenCalledTimes(1);
+    policy.attached("desktop");
+    expect(resize).toHaveBeenCalledTimes(2);
+    policy.owner("desktop");
+    resize.mockClear();
+    policy.attached("desktop");
+    expect(resize).not.toHaveBeenCalled();
+    expect(policy.mode()).toBe("yielded");
+  });
+
+  it("takes own on re-attach when yielded but the owner is this device", () => {
+    const { policy, resize } = setup();
+    policy.attached("phone");
+    policy.owner("desktop");
+    resize.mockClear();
+    policy.attached("phone");
+    expect(policy.mode()).toBe("own");
+    expect(resize).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips an unchanged area while own", () => {
+    const { policy, resize, setGrid } = setup();
+    policy.attached("phone");
+    resize.mockClear();
+    policy.areaChanged();
+    policy.areaChanged();
+    expect(resize).not.toHaveBeenCalled();
+    setGrid({ cols: 90, rows: 25 });
+    policy.areaChanged();
+    expect(resize).toHaveBeenCalledTimes(1);
+    expect(resize).toHaveBeenCalledWith({ cols: 90, rows: 25 });
+  });
+
+  it("ignores area changes before the first attach", () => {
+    const { policy, resize } = setup();
+    policy.areaChanged();
+    expect(resize).not.toHaveBeenCalled();
+  });
+
+  it("ignores area changes while frozen and catches up when unfrozen", () => {
+    const { policy, resize, setGrid } = setup();
+    policy.attached("phone");
+    resize.mockClear();
+    policy.setFrozen(true);
+    setGrid({ cols: 100, rows: 12 });
+    policy.areaChanged();
+    expect(resize).not.toHaveBeenCalled();
+    policy.setFrozen(false);
+    expect(resize).toHaveBeenCalledTimes(1);
+    expect(resize).toHaveBeenCalledWith({ cols: 100, rows: 12 });
+  });
+
+  it("sends the pre-freeze size on claim while frozen", () => {
+    const { policy, resize, setGrid } = setup();
+    policy.attached("phone");
+    policy.owner("desktop");
+    resize.mockClear();
+    policy.setFrozen(true);
+    setGrid({ cols: 100, rows: 12 });
+    policy.claim();
+    expect(resize).toHaveBeenCalledTimes(1);
+    expect(resize).toHaveBeenCalledWith({ cols: 100, rows: 30 });
+  });
+
+  it("falls back to measuring now when frozen with nothing measured before", () => {
+    const { policy, resize } = setup();
+    policy.setFrozen(true);
+    policy.attached("desktop");
+    expect(resize).toHaveBeenCalledWith({ cols: 100, rows: 30 });
+  });
+
+  it("pins with a release and unpins with a fresh size", () => {
+    const { policy, resize, release } = setup();
+    policy.attached("phone");
+    resize.mockClear();
+    policy.pin(true);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(policy.mode()).toBe("pinned");
+    policy.pin(false);
+    expect(resize).toHaveBeenCalledTimes(1);
+    expect(policy.mode()).toBe("own");
+  });
+
+  it("keeps pinned through claim and owner notices", () => {
+    const { policy, resize } = setup(true);
+    policy.attached("desktop");
+    policy.claim();
+    policy.owner("desktop");
+    policy.owner("phone");
+    expect(resize).not.toHaveBeenCalled();
+    expect(policy.mode()).toBe("pinned");
+  });
+
+  it("fires onChange only when the mode changes", () => {
+    const { policy, modes } = setup();
+    policy.attached("phone");
+    policy.owner("desktop");
+    policy.owner("desktop");
+    policy.claim();
+    policy.claim();
+    expect(modes).toEqual(["yielded", "own"]);
+  });
+
+  it("sends nothing when the area cannot be measured", () => {
+    const { policy, resize, setGrid } = setup();
+    setGrid(null);
+    policy.claim();
+    policy.attached("desktop");
+    setGrid({ cols: 1, rows: 1 });
+    policy.claim();
+    policy.attached("desktop");
+    expect(resize).not.toHaveBeenCalled();
+  });
+});
