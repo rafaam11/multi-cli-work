@@ -10,6 +10,12 @@ const NOW = "2026-07-11T12:00:00.000Z";
 const WINDOWS = process.platform === "win32";
 const SHELL_ID = WINDOWS ? "powershell" : "bash";
 const SHELL_LABEL = WINDOWS ? "PowerShell" : "Bash";
+/** 접은 폴드(Samsung 인터넷 실측) — 목록과 세션 화면을 오간다. */
+const FOLDED = { width: 475, height: 489 };
+/** 편 폴드 — 600px 이상이라 목록이 왼쪽 레일로 늘 옆에 선다. */
+const UNFOLDED = { width: 932, height: 492 };
+/** 폰 앱의 크롬은 아래 막대 하나다. */
+const BAR_HEIGHT = 28;
 
 let tempRoot: string;
 let app: ElectronApplication;
@@ -26,6 +32,59 @@ async function freePort(): Promise<number> {
       const found = typeof address === "object" && address ? address.port : 0;
       server.close(() => resolve(found));
     });
+  });
+}
+
+interface SentFrame {
+  type?: string;
+  sessionId?: string;
+  data?: string;
+  cols?: number;
+  rows?: number;
+}
+
+/**
+ * 폰 창을 접은 폴드 크기로 연다. Electron 창은 마우스가 있는 창(pointer: fine)이라 URL의 ?ui=phone이
+ * 폰 앱을 고른다. 페이지가 연결을 열기 전부터 폰이 호스트에 보낸 프레임을 `sent`에 보낸 순서대로 적는다.
+ */
+async function openPhone(url: string, sent: SentFrame[] = []): Promise<Page> {
+  const opened = app.waitForEvent("window", {
+    predicate: (candidate) => {
+      candidate.on("websocket", (socket) => {
+        socket.on("framesent", (frame) => {
+          const text = typeof frame.payload === "string" ? frame.payload : frame.payload.toString("utf8");
+          try {
+            sent.push(JSON.parse(text) as SentFrame);
+          } catch {
+            /* JSON이 아닌 프레임은 적지 않는다. */
+          }
+        });
+      });
+      return true;
+    },
+  });
+  await app.evaluate(({ BrowserWindow }, target) => {
+    const phoneWindow = new BrowserWindow({ width: target.width, height: target.height, show: true });
+    void phoneWindow.loadURL(target.url);
+  }, { url, ...FOLDED });
+  const phone = await opened;
+  await phone.setViewportSize(FOLDED);
+  return phone;
+}
+
+/** 크롬은 아래 막대(28px) 하나뿐이고 위 막대는 없다 — 세로는 터미널 몫이다. */
+async function expectPhoneChrome(phone: Page): Promise<void> {
+  await expect(phone.locator(".p-bar")).toHaveCount(1);
+  const bar = await phone.locator(".p-bar").boundingBox();
+  expect(bar?.height).toBe(BAR_HEIGHT);
+  await expect(phone.locator(".m-topbar")).toHaveCount(0);
+}
+
+/** 터미널이 자리 폭에 맞는다 — PC 열 수 그대로 옆으로 넘치지 않는다. */
+function terminalFits(phone: Page): Promise<boolean> {
+  return phone.evaluate(() => {
+    const host = document.querySelector<HTMLElement>(".p-terminal .t-host")!;
+    return host.scrollWidth <= host.clientWidth + 1;
   });
 }
 
@@ -141,19 +200,20 @@ process.stdin.on("data", (data) => {
     const pairing = await page.evaluate(() => window.multiCliWork.remote.issuePairingCode());
     expect(pairing.url).toBe(`http://127.0.0.1:${port}/mobile/`);
 
-    const phonePromise = app.waitForEvent("window");
-    await app.evaluate(({ BrowserWindow }, url) => {
-      const phoneWindow = new BrowserWindow({ width: 390, height: 844, show: true });
-      void phoneWindow.loadURL(url);
-    }, pairing.url);
-    const phone = await phonePromise;
-    await phone.setViewportSize({ width: 390, height: 844 });
+    const sent: SentFrame[] = [];
+    const attaches = () => sent.filter((frame) => frame.type === "attach").length;
+    const resizes = () => sent.filter((frame) => frame.type === "resize");
+    const phone = await openPhone(`${pairing.url}?ui=phone`, sent);
+    phone.on("pageerror", error => console.error("Mobile E2E phone error:", error.message));
 
     await phone.getByLabel("페어링 코드").fill(pairing.code.toLowerCase());
     await phone.getByRole("button", { name: "연결" }).click();
-    const sessionButton = phone.getByRole("list", { name: "세션 목록" }).locator(".m-row-open").first();
+    // 접은 화면의 첫 화면은 세션 목록이다. 폴더 머리줄도 같은 목록의 버튼이라 세션 행은 .sl-row로 고른다.
+    const list = phone.getByRole("list", { name: "세션 목록" });
+    const sessionButton = list.locator(".sl-row").first();
     await expect(sessionButton).toBeVisible();
-    await expect(phone.locator(".m-row-place", { hasText: "Sample Project" }).first()).toBeVisible();
+    await expect(list.locator(".sl-head", { hasText: "Sample Project" }).first()).toBeVisible();
+    await expect(phone.locator(".m-topbar")).toHaveCount(0);
 
     // 같은 코드는 두 번 못 쓴다.
     const reuse = await phone.evaluate(
@@ -163,31 +223,37 @@ process.stdin.on("data", (data) => {
     expect(reuse).toBe(401);
 
     await sessionButton.click();
-    await expect(phone.locator(".m-terminal .xterm-rows")).toBeVisible();
-    await phone.getByLabel("입력").fill(WINDOWS ? "Write-Output MCW_FROM_PHONE" : "echo MCW_FROM_PHONE");
-    await phone.getByRole("button", { name: "전송" }).click();
-    await expect(phone.locator(".m-terminal .xterm-rows")).toContainText("MCW_FROM_PHONE");
+    const terminalRows = phone.locator(".p-terminal .xterm-rows");
+    await expect(terminalRows).toBeVisible();
+    await expectPhoneChrome(phone);
+
+    // 입력은 막대의 ⌨로 연 패널에서 한다. ⌨의 이름은 title이라 입력창(aria-label "입력")과 겹치지 않는다.
+    const keyboardButton = phone.getByRole("button", { name: "입력", exact: true });
+    const input = phone.getByLabel("입력");
+    const send = async (text: string) => {
+      await input.fill(text);
+      await phone.getByRole("button", { name: "전송" }).click();
+    };
+    await keyboardButton.click();
+    await expect(input).toBeFocused();
+    await send(WINDOWS ? "Write-Output MCW_FROM_PHONE" : "echo MCW_FROM_PHONE");
+    await expect(terminalRows).toContainText("MCW_FROM_PHONE");
     await expect(page.locator(".xterm-rows")).toContainText("MCW_FROM_PHONE");
 
     // 폰은 열자마자 터미널을 이 화면 폭에 맞춘다 — PC 열 수 그대로 옆으로 넘치지 않는다.
-    await expect
-      .poll(() =>
-        phone.evaluate(() => {
-          const host = document.querySelector<HTMLElement>(".m-terminal-host")!;
-          return host.scrollWidth <= host.clientWidth + 1;
-        }),
-      )
-      .toBe(true);
+    await expect.poll(() => terminalFits(phone)).toBe(true);
 
-    // 맞춘 뒤에도 손가락 드래그로 스크롤백을 거슬러 올라갈 수 있다.
-    await phone.getByLabel("입력").fill(
+    // 맞춘 뒤에도 손가락 드래그로 스크롤백을 거슬러 올라갈 수 있다. 입력 패널을 닫아 터미널이 화면을 다 쓴다.
+    await send(
       WINDOWS ? "1..120 | ForEach-Object { 'MCW_TOUCH_' + $_ }" : "i=1; while [ $i -le 120 ]; do echo MCW_TOUCH_$i; i=$((i+1)); done",
     );
-    await phone.getByRole("button", { name: "전송" }).click();
-    await expect(phone.locator(".m-terminal .xterm-rows")).toContainText("MCW_TOUCH_120");
-    const firstTouchRow = phone.locator(".m-terminal .xterm-rows > div").filter({ hasText: /^MCW_TOUCH_1$/ });
+    await expect(terminalRows).toContainText("MCW_TOUCH_120");
+    await keyboardButton.click();
+    await expect(input).toHaveCount(0);
+    await expect.poll(() => terminalFits(phone)).toBe(true);
+    const firstTouchRow = phone.locator(".p-terminal .xterm-rows > div").filter({ hasText: /^MCW_TOUCH_1$/ });
     await expect(firstTouchRow).toBeHidden();
-    const box = await phone.locator(".m-terminal").boundingBox();
+    const box = await phone.locator(".p-terminal").boundingBox();
     if (!box) throw new Error("phone terminal is not on screen");
     const cdp = await phone.context().newCDPSession(phone);
     const x = box.x + box.width / 2;
@@ -207,7 +273,7 @@ process.stdin.on("data", (data) => {
     // Windows 11에서도 둘 다 넘어오지만, 이 테스트 앱으로는 러너마다 재현이 달라 판정이 흔들린다.
     if (!WINDOWS) {
       const dragDown = async () => {
-        const area = await phone.locator(".m-terminal").boundingBox();
+        const area = await phone.locator(".p-terminal").boundingBox();
         if (!area) throw new Error("phone terminal is not on screen");
         const startY = area.y + 20;
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: startY }] });
@@ -216,53 +282,68 @@ process.stdin.on("data", (data) => {
         }
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
       };
-      await phone.getByLabel("입력").fill(`node "${mouseScript}"`);
-      await phone.getByRole("button", { name: "전송" }).click();
-      await expect(phone.locator(".m-terminal .xterm-rows")).toContainText("MCW_ALT_READY", { timeout: 30_000 });
-      // 폰이 PC로 보내는 입력을 엿본다 — "앱이 받았는가"가 아니라 "폰이 SGR 휠(ESC[<64;…)을 보냈는가"로 확인한다.
+      await keyboardButton.click();
+      await send(`node "${mouseScript}"`);
+      await expect(terminalRows).toContainText("MCW_ALT_READY", { timeout: 30_000 });
+      // 폰이 PC로 보낸 프레임을 본다 — "앱이 받았는가"가 아니라 "폰이 SGR 휠(ESC[<64;…)을 보냈는가"로 확인한다.
       const wheelInput = /\u001b\[<64;/;
-      await phone.evaluate(() => {
-        const sent: string[] = [];
-        (window as unknown as { __mcwSent: string[] }).__mcwSent = sent;
-        const original = WebSocket.prototype.send;
-        WebSocket.prototype.send = function (this: WebSocket, data: string | ArrayBufferLike | Blob | ArrayBufferView) {
-          if (typeof data === "string") sent.push(data);
-          return original.call(this, data);
-        };
-      });
+      const from = sent.length;
       await dragDown();
       await expect
-        .poll(async () => {
-          const writes = await phone.evaluate(() =>
-            (window as unknown as { __mcwSent: string[] }).__mcwSent
-              .map((message) => JSON.parse(message) as { type: string; data?: string })
-              .filter((message) => message.type === "write")
-              .map((message) => message.data ?? ""),
-          );
-          return writes.some((data) => wheelInput.test(data));
-        })
+        .poll(() => sent.slice(from).some((frame) => frame.type === "write" && wheelInput.test(frame.data ?? "")))
         .toBe(true);
-      await phone.getByLabel("입력").fill("q");
-      await phone.getByRole("button", { name: "전송" }).click();
+      await send("q");
+      await keyboardButton.click();
+      await expect(input).toHaveCount(0);
     }
+
+    // 폴드를 펴면 목록이 왼쪽 레일로 서고, 터미널은 다시 붙지 않고 제자리에서 새 폭을 잰다. 접어도 같다.
+    const layout = phone.locator(".p-app");
+    const terminal = await phone.locator(".p-terminal .xterm").elementHandle();
+    const sameTerminal = () => terminal!.evaluate((node) => node === document.querySelector(".p-terminal .xterm"));
+    const attachesBeforeRail = attaches();
+    expect(attachesBeforeRail).toBe(1);
+    const narrowCols = resizes().at(-1)?.cols ?? 0;
+    expect(narrowCols).toBeGreaterThan(0);
+    const resizesBeforeRail = resizes().length;
+    await phone.setViewportSize(UNFOLDED);
+    await expect(layout).toHaveAttribute("data-layout", "rail");
+    await expect(list).toBeVisible();
+    await expect(list.locator(".sl-row[aria-current='true']")).toBeVisible();
+    await expect.poll(() => resizes().slice(resizesBeforeRail).at(-1)?.cols ?? 0).toBeGreaterThan(narrowCols);
+    await expect.poll(() => terminalFits(phone)).toBe(true);
+    await expectPhoneChrome(phone);
+    expect(attaches()).toBe(attachesBeforeRail);
+    expect(await sameTerminal()).toBe(true);
+    const resizesBeforeFold = resizes().length;
+    await phone.setViewportSize(FOLDED);
+    await expect(layout).toHaveAttribute("data-layout", "narrow");
+    await expect(list).toBeHidden();
+    await expect.poll(() => resizes().slice(resizesBeforeFold).at(-1)?.cols ?? 0).toBe(narrowCols);
+    expect(attaches()).toBe(attachesBeforeRail);
+    expect(await sameTerminal()).toBe(true);
 
     // ☰ 서랍으로 다른 세션에 바로 옮겨 가고, 뒤로가기는 PC 목록이 아니라 세션 목록으로 간다.
     await startAgentSession(page, SHELL_LABEL);
-    await phone.getByRole("button", { name: "세션 사이드바 열기" }).click();
-    const drawer = phone.getByRole("dialog", { name: "프로젝트와 경로별 세션" });
-    const otherSession = drawer.locator(".m-group-row:not([aria-current])");
+    await phone.getByRole("button", { name: "목록 열기" }).click();
+    const drawer = phone.getByRole("dialog", { name: "세션 서랍" });
+    const otherSession = drawer.locator(".sl-row:not([aria-current])");
     await expect(otherSession).toHaveCount(1);
     const firstHash = await phone.evaluate(() => window.location.hash);
     await otherSession.click();
     await expect(drawer).toBeHidden();
     await expect.poll(() => phone.evaluate(() => window.location.hash)).not.toBe(firstHash);
-    await expect(phone.locator(".m-terminal .xterm-rows")).not.toContainText("MCW_FROM_PHONE");
-    await phone.getByLabel("입력").fill(WINDOWS ? "Write-Output MCW_IN_TAB_B" : "echo MCW_IN_TAB_B");
-    await phone.getByRole("button", { name: "전송" }).click();
-    await expect(phone.locator(".m-terminal .xterm-rows")).toContainText("MCW_IN_TAB_B");
+    await expect(terminalRows).not.toContainText("MCW_FROM_PHONE");
+    await keyboardButton.click();
+    await send(WINDOWS ? "Write-Output MCW_IN_TAB_B" : "echo MCW_IN_TAB_B");
+    await expect(terminalRows).toContainText("MCW_IN_TAB_B");
+    // 뒤로가기는 입력 패널부터 닫고, 그다음 세션 목록으로 간다.
     await phone.goBack();
-    await expect(phone.locator(".m-row-place", { hasText: "Sample Project" }).first()).toBeVisible();
-    await expect(phone.getByRole("list", { name: "세션 목록" }).locator(".m-row-open")).toHaveCount(2);
+    await expect(input).toHaveCount(0);
+    await expect(terminalRows).toBeVisible();
+    await phone.goBack();
+    await expect(list.locator(".sl-head", { hasText: "Sample Project" }).first()).toBeVisible();
+    await expect(list.locator(".sl-row")).toHaveCount(2);
 
     // 철회하면 폰은 페어링 화면으로 돌아간다.
     const devices = await page.evaluate(() => window.multiCliWork.remote.listDevices());
@@ -273,13 +354,7 @@ process.stdin.on("data", (data) => {
 
   for (const mode of ["normal", "alternate"] as const) {
     test(`reads earlier CLI-owned text in ${mode} buffer and preserves the terminal through the drawer`, async ({}, testInfo) => {
-      const phonePromise = app.waitForEvent("window");
-      await app.evaluate(({ BrowserWindow }) => {
-        const window = new BrowserWindow({ width: 390, height: 844, show: true });
-        void window.loadURL("about:blank");
-      });
-      const phone = await phonePromise;
-      await phone.setViewportSize({ width: 390, height: 844 });
+      const phone = await openPhone("about:blank");
       await phone.addInitScript(() => {
         (window as unknown as { McwShell: unknown }).McwShell = {
           bridgeVersion: () => 2,
@@ -312,20 +387,22 @@ process.stdin.on("data", (data) => {
           }
         });
       });
-      await phone.goto(`http://127.0.0.1:${port}/mobile/#session=fixture`);
-      await expect(phone.locator(".xterm-rows")).toContainText("RECENT_ANSWER");
+      await phone.goto(`http://127.0.0.1:${port}/mobile/?ui=phone#session=fixture`);
+      await expect(phone.locator(".p-terminal .xterm-rows")).toContainText("RECENT_ANSWER");
+      await expectPhoneChrome(phone);
       const terminal = await phone.locator(".xterm").elementHandle();
       const before = { attaches, resizes };
-      await phone.getByRole("button", { name: "세션 사이드바 열기" }).click();
-      await expect(phone.getByRole("dialog")).toBeVisible();
-      await expect(phone.locator(".m-groups-project")).toHaveCount(2);
+      await phone.getByRole("button", { name: "목록 열기" }).click();
+      const drawer = phone.getByRole("dialog", { name: "세션 서랍" });
+      await expect(drawer).toBeVisible();
+      await expect(drawer.locator(".sl-group")).toHaveCount(2);
       // 경로가 둘인 프로젝트만 경로 줄을 둔다 — 짧게 보이고 전체 경로는 title에.
-      const pathLine = phone.locator(".m-groups-path-head").first();
+      const pathLine = drawer.locator(".sl-head-path").first();
       await expect(pathLine).toHaveText("…/multi-cli-work/feature");
       await expect(pathLine).toHaveAttribute("title", active.cwd);
       await phone.screenshot({ path: testInfo.outputPath(`mobile-${mode}-drawer.png`) });
       await phone.goBack();
-      await expect(phone.getByRole("dialog")).toBeHidden();
+      await expect(drawer).toBeHidden();
       expect(await terminal?.evaluate(node => node === document.querySelector(".xterm"))).toBe(true);
       expect({ attaches, resizes }).toEqual(before);
       // 전체 경로는 ⋯ 세션 메뉴 머리에 있다. 뒤로가기는 메뉴만 닫는다.
@@ -334,7 +411,7 @@ process.stdin.on("data", (data) => {
       await phone.goBack();
       await expect(phone.getByRole("dialog", { name: "세션 메뉴" })).toBeHidden();
       expect(await terminal?.evaluate(node => node === document.querySelector(".xterm"))).toBe(true);
-      const box = await phone.locator(".m-terminal").boundingBox();
+      const box = await phone.locator(".p-terminal").boundingBox();
       if (!box) throw new Error("terminal missing");
       const cdp = await phone.context().newCDPSession(phone);
       const x = box.x + Math.min(box.width / 2, 150);
