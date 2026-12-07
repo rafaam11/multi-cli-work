@@ -3,6 +3,7 @@ import type { AppStateV1, SlotViewState } from "@shared/app-state-types";
 import type { SharedProject } from "@shared/project-types";
 import type { SharedWorktree } from "@shared/worktree-types";
 import type { Shelves } from "../shelves";
+import { doneSessionIds, dropFromFolderViews, folderCatchUpIds, settleDoneOnShelves } from "../follow-up-shelves";
 import { normalizeSlots } from "../slot-view";
 import { folderViewKeyOf, restoreFolderViews, restoreShelves, type ActiveView } from "./app-model";
 
@@ -51,15 +52,12 @@ export function planRestore(input: RestoreInput): RestorePlan {
     : null;
   const preferredProjectId = preservedSelection ? preservedSelection.projectId : savedWorktree?.projectId ?? state.selectedProjectId;
   const preferredSessionId = preservedSelection ? preservedSelection.sessionId : state.selectedSessionId;
-  const restoredSession = sessions.find((session) => session.id === preferredSessionId) ?? null;
+  const done = doneSessionIds(sessions);
+  const restoredSession = sessions.find((session) => session.id === preferredSessionId && !done.has(session.id)) ?? null;
   const paneIds = sessions.map((session) => session.id);
-  // A folder's grid catches up on the sessions it does not list yet, most recently active
-  // first — the arrangement the user saved, plus whatever was started since.
-  const recentIds = (matches: (session: TerminalSessionView) => boolean) =>
-    sessions
-      .filter(matches)
-      .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-      .map((session) => session.id);
+  // ✓ sessions live only on 숨김: they are never selected on restore, never caught up into a
+  // folder grid, and are moved off 작업공간 and every folder grid below.
+  const recentIds = (matches: (session: TerminalSessionView) => boolean) => folderCatchUpIds(sessions, matches);
   const restoreViews = (key: string, sessionIds: string[]) => {
     const folderViews = restoreFolderViews(
       state.folderViews,
@@ -69,8 +67,11 @@ export function planRestore(input: RestoreInput): RestorePlan {
     );
     folderViews[key] = normalizeSlots(folderViews[key], sessionIds, { autoAppend: true, keep: paneIds });
     return {
-      folderViews,
-      shelves: restoreShelves(state.workspace, state.hiddenPanes, state.visibleSessionIds, paneIds),
+      folderViews: dropFromFolderViews(folderViews, done),
+      shelves: settleDoneOnShelves(
+        restoreShelves(state.workspace, state.hiddenPanes, state.visibleSessionIds, paneIds),
+        done,
+      ),
     };
   };
 
@@ -96,7 +97,7 @@ export function planRestore(input: RestoreInput): RestorePlan {
       : null
     : initialProject
       ? (sessions
-          .filter((session) => session.projectId === initialProject.id)
+          .filter((session) => session.projectId === initialProject.id && !done.has(session.id))
           .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] ?? null)
       : null;
   const initialWorktreeId =

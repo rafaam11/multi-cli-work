@@ -22,8 +22,15 @@ function project(id: string, order: number): SharedProject {
   };
 }
 
-function session(id: string, projectId: string | null, updatedAt: string, worktreeId?: string): TerminalSessionView {
+function session(
+  id: string,
+  projectId: string | null,
+  updatedAt: string,
+  worktreeId?: string,
+  followUp?: "continue" | "done",
+): TerminalSessionView {
   return {
+    ...(followUp ? { followUp } : {}),
     id,
     projectId,
     worktreeId,
@@ -111,6 +118,35 @@ describe("planRestore", () => {
       input({ savedWorkspaceKey: "worktree:w1", preservedSelection: { projectId: "alpha", sessionId: "a-old", view: "home" } }),
     );
     expect(plan).toMatchObject({ selectedProjectId: "alpha", selectedSessionId: "a-old", selectedWorktreeId: null, activeView: "home" });
+  });
+
+  it("keeps a done session on 숨김 and off every folder grid", () => {
+    const plan = planRestore(
+      input({
+        sessions: [
+          session("a-old", "alpha", "2026-07-11T01:00:00.000Z", undefined, "done"),
+          session("a-new", "alpha", "2026-07-11T02:00:00.000Z"),
+        ],
+        state: state({
+          workspace: { layoutId: "auto", slots: ["a-new", "a-old"] },
+          folderViews: { alpha: { layoutId: "auto", slots: ["a-new", "a-old"] } },
+        }),
+      }),
+    );
+    expect(plan.shelves.active.slots).toEqual(["a-new"]);
+    expect(plan.shelves.hidden.slots).toEqual(["a-old"]);
+    expect(plan.folderViews.alpha!.slots).not.toContain("a-old");
+  });
+
+  it("does not reopen on a done session", () => {
+    const sessions = [
+      session("a-old", "alpha", "2026-07-11T01:00:00.000Z"),
+      session("a-new", "alpha", "2026-07-11T02:00:00.000Z", undefined, "done"),
+    ];
+    const saved = planRestore(input({ sessions, state: state({ selectedProjectId: "alpha", selectedSessionId: "a-new" }) }));
+    expect(saved).toMatchObject({ selectedProjectId: "alpha", selectedSessionId: null, activeView: "detail" });
+    const fresh = planRestore(input({ sessions }));
+    expect(fresh.selectedSessionId).toBe("a-old");
   });
 
   it("leaves collapsed folders collapsed", () => {
