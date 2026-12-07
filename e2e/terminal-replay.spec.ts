@@ -172,12 +172,14 @@ test("restores an exited multi-size alternate screen after restart and layout ch
   await app.evaluate(({ BrowserWindow }, url) => {
     const phone = new BrowserWindow({ width: 390, height: 844, show: false });
     void phone.loadURL(url);
-  }, pairing.url);
+    // Electron 창은 마우스가 있는 창(pointer: fine)이라 ?ui=phone으로 폰 화면을 고른다.
+  }, `${pairing.url}?ui=phone`);
   const phone = await phonePromise;
   try {
     await phone.getByLabel("페어링 코드").fill(pairing.code);
     await phone.getByRole("button", { name: "연결", exact: true }).click();
-    await phone.locator(".m-row-open").first().click();
+    // 폰의 첫 화면은 세션 목록이다. 폴더 머리줄도 같은 목록의 버튼이라 세션 행은 .sl-row로 고른다.
+    await phone.getByRole("list", { name: "세션 목록" }).locator(".sl-row").first().click();
     await expect(phone.locator(".xterm-rows")).toContainText("SAVED_FRAME");
     const phoneLines = await phone.locator(".xterm-rows > div").allTextContents();
     expect(phoneLines[0].trim()).toBe("SAVED_FRAME");
@@ -289,9 +291,16 @@ test("keeps a live TUI intact through resizing, zoom, reattach, paste and phone-
     const calls = await app.evaluate(() => (globalThis as unknown as { replayCalls: Array<{channel: string; args: unknown[]}> }).replayCalls);
     expect(calls.filter(call => call.channel === "terminals:resize"), JSON.stringify(calls)).toEqual([]);
     expect(calls).toContainEqual({ channel: "terminals:repaint", args: [live.id] });
-    expect(await page.evaluate(() => window.multiCliWork.terminals.sizeOwners()), JSON.stringify(calls)).toContainEqual({ sessionId: live.id, deviceName: "Test Phone" });
+    // 메인 창에 포커스가 돌아온 것은 사용자가 호스트 앞으로 돌아왔다는 뜻이다. 보이는 세션의 크기는 호스트가
+    // 되찾고(2026-12-06 원격 화면 설계), 폰에는 크기 주인이 바뀌었다고 알린다. 패인을 다시 재지는 않는다(위 resize 없음).
+    await expect.poll(() => page.evaluate(() => window.multiCliWork.terminals.sizeOwners())).toEqual([]);
+    await expect.poll(() => messages.filter(m => m.type === "size").at(-1)?.sizeOwner).not.toBe(paired.deviceId);
+    await assertFrame();
+    // 폰이 다시 손대면(크기 보내기) 크기를 다시 가져간다. 아래 새로고침 검사는 폰이 크기를 쥔 상태에서 시작한다.
+    phone.send(JSON.stringify({ type: "resize", sessionId: live.id, cols: 45, rows: 30 }));
+    await expect.poll(() => page.evaluate(() => window.multiCliWork.terminals.sizeOwners())).toContainEqual({ sessionId: live.id, deviceName: "Test Phone" });
     expect(messages.filter(m => m.type === "size").at(-1)).toMatchObject({ cols: 45, rows: 30, sizeOwner: paired.deviceId });
-    await screenshot("live-phone-size-preserved");
+    await screenshot("live-phone-size-reclaimed");
     await app.evaluate(() => { (globalThis as unknown as { replayCalls: unknown[] }).replayCalls = []; });
     await page.getByRole("button", { name: "화면 새로고침", exact: true }).click();
     await expect.poll(() => app.evaluate(() => (globalThis as unknown as { replayCalls: Array<{channel: string}> }).replayCalls.filter(call => call.channel === "terminals:refresh").length)).toBe(2);

@@ -144,15 +144,23 @@ function remoteFit(remote: Page): Promise<{ drawn: Grid; proposed: Grid } | null
 /** 원격 칸이 지금 자리에 맞춰 다시 그렸을 때(그린 격자 = 제안)의 격자. `previous`와 같으면 아직 맞추기 전이다. */
 async function settledGrid(remote: Page, previous: Grid | null): Promise<Grid> {
   let grid: Grid | null = null;
-  await expect
-    .poll(async () => {
-      const fit = await remoteFit(remote);
-      if (!fit || fit.drawn.cols !== fit.proposed.cols || fit.drawn.rows !== fit.proposed.rows) return false;
-      if (previous && fit.proposed.cols === previous.cols && fit.proposed.rows === previous.rows) return false;
-      grid = fit.proposed;
-      return true;
-    })
-    .toBe(true);
+  let last: Awaited<ReturnType<typeof remoteFit>> = null;
+  try {
+    await expect
+      .poll(async () => {
+        const fit = await remoteFit(remote);
+        last = fit;
+        if (!fit || fit.drawn.cols !== fit.proposed.cols || fit.drawn.rows !== fit.proposed.rows) return false;
+        if (previous && fit.proposed.cols === previous.cols && fit.proposed.rows === previous.rows) return false;
+        grid = fit.proposed;
+        return true;
+      })
+      .toBe(true);
+  } catch (error) {
+    // 맞추지 못한 것인지(그린 격자 ≠ 제안), 자리가 그대로인 것인지(제안 = 이전) 실패 메시지에서 가린다.
+    const notice = await remote.getByRole("button", { name: /크기 사용 중/ }).count().catch(() => -1);
+    throw new Error(`remote grid did not settle: ${JSON.stringify({ previous, last, notice })}`, { cause: error });
+  }
   return grid!;
 }
 
@@ -402,7 +410,7 @@ test.describe.serial("Remote PC window sizing", () => {
     remote = await openRemote();
     const reopened = await (await browserWindow(remote)).evaluate((target) => target.getBounds());
     for (const key of ["x", "y", "width", "height"] as const) {
-      expect(Math.abs(reopened[key] - wanted[key]), `${key}: ${reopened[key]}`).toBeLessThanOrEqual(2);
+      expect(Math.abs(reopened[key] - wanted[key]), `${key}: ${JSON.stringify({ reopened, wanted })}`).toBeLessThanOrEqual(2);
     }
   });
 
