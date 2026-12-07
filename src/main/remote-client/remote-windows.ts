@@ -170,9 +170,11 @@ export class RemoteWindows {
       pairingJson: JSON.stringify({ token: pairing.token, deviceId: pairing.deviceId, hostName: pairing.hostName }),
       window,
     });
-    // 닫기 전에 읽는다 — 최대화 상태에서도 복원용 크기(getNormalBounds)를 저장한다.
+    // 닫기 전에 읽는다 — 최대화·최소화 상태면 복원용 크기(getNormalBounds)를, 아니면 지금 자리를 저장한다.
+    // 창 관리자가 받아 주지 않은 최대화 요청(창 관리자 없는 X 서버)은 복원 크기를 그 순간 값에 묶어 두므로,
+    // 보통 상태의 창까지 getNormalBounds로 읽으면 그 뒤에 옮긴 자리를 잃는다.
     window.on("close", () => {
-      const normal = window.getNormalBounds();
+      const normal = window.isMaximized() || window.isMinimized() ? window.getNormalBounds() : window.getBounds();
       this.options.bounds?.set(hostId, {
         x: normal.x,
         y: normal.y,

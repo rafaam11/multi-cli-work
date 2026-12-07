@@ -204,6 +204,27 @@ describe("RemoteWindows", () => {
     expect(bounds.set).toHaveBeenCalledWith("host-1", { x: 30, y: 40, width: 900, height: 650, maximized: true });
   });
 
+  it("saves the current bounds of a window that is neither maximized nor minimized", async () => {
+    // 창 관리자가 받아 주지 않은 최대화 요청(Xvfb)은 복원 크기(getNormalBounds)를 그 순간 값에 묶어 둔다.
+    // 그 뒤에 옮기고 키운 창은 지금 자리가 곧 복원할 자리다.
+    const { windows, fakes, bounds } = setup();
+    await windows.open("host-1");
+    fakes[0]!.window.getNormalBounds.mockReturnValue({ x: 40, y: 112, width: 1000, height: 650 });
+    fakes[0]!.window.getBounds.mockReturnValue({ x: 40, y: 30, width: 900, height: 600 });
+    windows.closeHost("host-1");
+    expect(bounds.set).toHaveBeenCalledWith("host-1", { x: 40, y: 30, width: 900, height: 600, maximized: false });
+  });
+
+  it("saves the normal bounds of a minimized window", async () => {
+    const { windows, fakes, bounds } = setup();
+    await windows.open("host-1");
+    fakes[0]!.window.getNormalBounds.mockReturnValue({ x: 30, y: 40, width: 900, height: 650 });
+    fakes[0]!.window.getBounds.mockReturnValue({ x: -32000, y: -32000, width: 160, height: 28 });
+    fakes[0]!.window.isMinimized.mockReturnValue(true);
+    windows.closeHost("host-1");
+    expect(bounds.set).toHaveBeenCalledWith("host-1", { x: 30, y: 40, width: 900, height: 650, maximized: false });
+  });
+
   it("drops saved bounds that no longer fit a screen", async () => {
     const saved = { x: 3000, y: 100, width: 1000, height: 700, maximized: true };
     const { windows, createWindow, fakes } = setup(PAIRING, saved);
