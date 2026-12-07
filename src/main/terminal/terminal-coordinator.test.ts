@@ -2010,6 +2010,21 @@ describe("follow-up marks", () => {
     await instance.setSlotViews({ folderViews: {}, workspace: { layoutId: "auto", slots: ["session-1"] }, hiddenPanes: empty });
     expect(instance.list()[0].followUp).toBe("continue");
   });
+
+  it("does not hand back a ✓ cleared while an ended session's log was being read", async () => {
+    const { instance, worker } = await markedCoordinator();
+    worker.emit({ type: "exit", sessionId: "session-1", exitCode: 0 });
+    await instance.flush();
+    await instance.setFollowUp("session-1", "done");
+
+    // 숨김에서 다시 꺼내면 ✓가 지워진다. 그 패인이 붙는 중이면 로그 읽기와 엇갈린다.
+    const attaching = instance.attach("session-1");
+    await instance.setFollowUp("session-1", null);
+
+    const attached = await attaching;
+    expect(attached.session.status).toBe("exited");
+    expect(attached.session).not.toHaveProperty("followUp");
+  });
 });
 
 /**

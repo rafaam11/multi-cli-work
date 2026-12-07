@@ -557,11 +557,10 @@ export class TerminalCoordinator {
         // The worker may have exited between list and attach; the persisted log is still usable.
       }
     }
-    return {
-      session: { ...view, status: "exited", pid: null },
-      replay: await readSessionLog(this.options.logDir, sessionId, MAX_LOG_BYTES),
-      sequence: 0,
-    };
+    // Read the log before copying the view: a mark can change while the read waits (putting a ✓
+    // pane back clears its ✓), and a copy taken earlier would hand the old mark back to the pane.
+    const replay = await readSessionLog(this.options.logDir, sessionId, MAX_LOG_BYTES);
+    return { session: { ...view, status: "exited", pid: null }, replay, sequence: 0 };
   }
 
   write(sessionId: string, data: string): Promise<void> {
