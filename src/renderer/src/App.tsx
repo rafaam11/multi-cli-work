@@ -1242,6 +1242,7 @@ export function App() {
     removeSessionById,
     setSessionFollowUp,
   } = createSessionActions({
+    confirm,
     terminalSize: (sessionId) => terminalCommands.current.get(sessionId)?.size?.(),
     agents,
     isProjectMissing,

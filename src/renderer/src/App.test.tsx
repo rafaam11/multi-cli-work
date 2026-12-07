@@ -617,7 +617,7 @@ function createApi(options?: {
       attach: vi.fn().mockImplementation(async (sessionId: string) => {
         const known = [...sessions, created, toolSession].find((session) => session.id === sessionId);
         return {
-          session: sessionId === claudeSession.id ? (resumedSession ?? claudeSession) : (known ?? powershellSession),
+          session: sessionId === claudeSession.id ? (resumedSession ?? known ?? claudeSession) : (known ?? powershellSession),
           replay: `${sessionId} replay\r\n`,
           sequence: 0,
         };
@@ -1264,6 +1264,43 @@ describe("folder workspace", () => {
       expect(harness.api.terminals.setFollowUp).toHaveBeenLastCalledWith({ sessionId: claudeSession.id, followUp: null }),
     );
     await waitFor(() => expect(toggle()).toHaveAttribute("aria-pressed", "false"));
+  });
+
+  it("lists 🔒 sessions first in their folder without moving any pane", async () => {
+    const harness = createApi({
+      sessions: [powershellSession, { ...claudeSession, followUp: "continue" }],
+      savedViews: { workspace: { layoutId: "auto", slots: [powershellSession.id, claudeSession.id] } },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "Claude Code" });
+
+    const group = within(screen.getByRole("navigation", { name: "프로젝트" })).getByRole("group", { name: "Atlas 패인" });
+    expect(within(group).getAllByRole("button", { name: / 세션 열기$/ }).map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Claude Code 세션 열기",
+      "PowerShell 세션 열기",
+    ]);
+    const saved = vi.mocked(harness.api.terminals.setSlotViews).mock.lastCall?.[0];
+    if (saved) expect(saved.workspace.slots).toEqual([powershellSession.id, claudeSession.id]);
+  });
+
+  it("asks once more before deleting a 🔒 session", async () => {
+    const harness = createApi({ sessions: [powershellSession, { ...claudeSession, followUp: "continue" }] });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    const pane = await screen.findByRole("region", { name: "Claude Code" });
+
+    fireEvent.click(within(pane).getByRole("button", { name: "세션 제거" }));
+    const dialog = await screen.findByRole("dialog", { name: "이어서 할 세션입니다. 삭제할까요?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(harness.api.terminals.remove).not.toHaveBeenCalled();
+
+    fireEvent.contextMenu(document.querySelector(".pane-header")!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "제거" }));
+    const again = await screen.findByRole("dialog", { name: "이어서 할 세션입니다. 삭제할까요?" });
+    fireEvent.click(within(again).getByRole("button", { name: "삭제" }));
+    await waitFor(() => expect(harness.api.terminals.remove).toHaveBeenCalledWith(claudeSession.id));
   });
 
   it("shows why a mark could not be saved", async () => {

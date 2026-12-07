@@ -6,6 +6,7 @@ import type { SharedProject } from "@shared/project-types";
 import { DEFAULT_TERMINAL_SIZE, type TerminalKind, type ToolCommand } from "@shared/terminal-types";
 import type { SharedWorktree } from "@shared/worktree-types";
 import type { Dispatch, SetStateAction } from "react";
+import type { ConfirmRequest } from "../confirm-dialog";
 import { errorMessage } from "../ipc-error";
 import { isDocumentPaneId } from "../pane-items";
 import { findAgent } from "../session-labels";
@@ -33,6 +34,7 @@ export interface SessionContext {
   selectedWorktree: SharedWorktree | null;
   focusedPaneId: string | null;
   sessions: TerminalSessionView[];
+  confirm: (request: ConfirmRequest) => Promise<boolean>;
   projects: SharedProject[];
   selectedSession: TerminalSessionView | null;
   persistSelection: (projectId: string | null, sessionId: string | null) => void;
@@ -71,6 +73,7 @@ export function createSessionActions(context: SessionContext) {
     selectedWorktree,
     focusedPaneId,
     sessions,
+    confirm,
     projects,
     selectedSession,
     persistSelection,
@@ -266,6 +269,12 @@ export function createSessionActions(context: SessionContext) {
   };
 
   const removeSessionById = async (session: TerminalSessionView) => {
+    // 이어서 할 세션(🔒)은 한 번 더 묻는다. 눌린 뒤에 표시가 바뀌었을 수 있어 최신 목록에서 다시 읽는다.
+    const latest = sessions.find((candidate) => candidate.id === session.id) ?? session;
+    if (latest.followUp === "continue") {
+      const confirmed = await confirm({ title: "이어서 할 세션입니다. 삭제할까요?", confirmLabel: "삭제", danger: true });
+      if (!confirmed) return;
+    }
     await whilePending(async () => {
       await window.multiCliWork.terminals.remove(session.id);
       setSessions((current) => current.filter((candidate) => candidate.id !== session.id));
