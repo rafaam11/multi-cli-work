@@ -15,7 +15,8 @@ import type {
 import { appendSessionLog, readAppState, readSessionLog } from "../state/app-state";
 import type { BuiltinAgentId } from "../../shared/agent-types";
 import { BUILTIN_AGENTS } from "../agents/builtin-agents";
-import { TerminalCoordinator, type TerminalWorkerGateway } from "./terminal-coordinator";
+import type { SessionFollowUp } from "../../shared/follow-up";
+import { TerminalCoordinator, type SessionMarksGateway, type TerminalWorkerGateway } from "./terminal-coordinator";
 
 const roots: string[] = [];
 
@@ -114,10 +115,12 @@ async function coordinator(
   statusDir?: string,
   hasProviderConversation?: (conversationId: string) => Promise<boolean>,
   getLaunchProfile?: (agentId: string, id?: string | null) => Promise<import("../../shared/launch-profile").LaunchProfile | null>,
+  extra: { marks?: SessionMarksGateway; now?: () => string } = {},
 ) {
   const onCodexStatus = vi.fn();
   const instance = new TerminalCoordinator({
     onCodexStatus,
+    ...(extra.marks ? { marks: extra.marks } : {}),
     getLaunchProfile,
     ...(hasProviderConversation
       ? { hasProviderConversation: (_session, _agent, conversationId) => hasProviderConversation(conversationId) }
@@ -135,13 +138,22 @@ async function coordinator(
     toolSessionCwd: () => "C:\\Users\\me",
     env: { SYSTEMROOT: "C:\\Windows" },
     idFactory: () => "session-1",
-    now: () => "2026-07-11T01:00:00.000Z",
+    now: extra.now ?? (() => "2026-07-11T01:00:00.000Z"),
     appendLog,
     logFlushMs: 60_000,
     statusDir,
   });
   await instance.initialize();
   return { instance, worker, onCodexStatus };
+}
+
+function memoryMarks(initial: Record<string, SessionFollowUp> = {}) {
+  const marks = { ...initial };
+  return {
+    marks,
+    load: vi.fn(async (known: ReadonlySet<string>) => Object.fromEntries(Object.entries(marks).filter(([id]) => known.has(id)))),
+    set: vi.fn(async (id: string, followUp: SessionFollowUp | null) => { if (followUp) marks[id] = followUp; else delete marks[id]; }),
+  };
 }
 
 describe("TerminalCoordinator", () => {
@@ -1764,6 +1776,153 @@ describe("TerminalCoordinator", () => {
 
     await expect(fs.stat(keptFile)).resolves.toBeTruthy();
     await expect(fs.stat(orphanFile)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});
+
+describe("follow-up marks", () => {
+  it("loads marks for known sessions at startup", async () => {
+    const root = await tempRoot();
+    const first = await coordinator(root);
+    await first.instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    await first.instance.flush();
+    await first.instance.shutdown();
+    const marks = memoryMarks({ "session-1": "continue", gone: "done" });
+    const second = await coordinator(root, new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+    expect(second.instance.list()[0].followUp).toBe("continue");
+    expect(marks.load).toHaveBeenCalledWith(new Set(["session-1"]));
+  });
+
+  it("starts without marks when the marks file cannot be read", async () => {
+    const root = await tempRoot();
+    const first = await coordinator(root);
+    await first.instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    await first.instance.flush();
+    await first.instance.shutdown();
+    const marks = { ...memoryMarks(), load: vi.fn(async () => { throw new Error("unreadable"); }) };
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const second = await coordinator(root, new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+      expect(second.instance.list()[0]).not.toHaveProperty("followUp");
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it("sets and clears a mark, keeps it out of state.json and tells listeners", async () => {
+    const root = await tempRoot();
+    let clock = "2026-07-11T01:00:00.000Z";
+    const marks = memoryMarks();
+    const { instance } = await coordinator(root, new FakeWorker(), undefined, undefined, undefined, undefined, undefined, {
+      marks,
+      now: () => clock,
+    });
+    await instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    const before = instance.list()[0].updatedAt;
+    const events: TerminalEvent[] = [];
+    instance.onEvent((event) => events.push(event));
+    clock = "2026-07-11T05:00:00.000Z";
+    const marked = await instance.setFollowUp("session-1", "done");
+    expect(marked.followUp).toBe("done");
+    expect(marked.updatedAt).toBe(before);
+    expect(instance.list()[0].updatedAt).toBe(before);
+    expect(marks.set).toHaveBeenCalledWith("session-1", "done");
+    expect(events).toContainEqual({
+      type: "follow-up",
+      sessionId: "session-1",
+      session: expect.objectContaining({ followUp: "done" }),
+    });
+    await instance.rename("session-1", "빌드");
+    await instance.flush();
+    expect(await fs.readFile(path.join(root, "state.json"), "utf8")).not.toContain("followUp");
+    await instance.setFollowUp("session-1", null);
+    expect(instance.list()[0]).not.toHaveProperty("followUp");
+    expect(marks.set).toHaveBeenLastCalledWith("session-1", null);
+  });
+
+  it("rejects a mark for an unknown session and leaves the store alone", async () => {
+    const marks = memoryMarks();
+    const { instance } = await coordinator(await tempRoot(), new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+    await expect(instance.setFollowUp("nope", "done")).rejects.toThrow(/Unknown terminal session/);
+    expect(marks.set).not.toHaveBeenCalled();
+  });
+
+  it("rejects a mark for a session that is being removed and leaves the store alone", async () => {
+    const marks = memoryMarks();
+    const { instance } = await coordinator(await tempRoot(), new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+    await instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    const removal = instance.remove("session-1");
+    await expect(instance.setFollowUp("session-1", "done")).rejects.toThrow(/Unknown terminal session/);
+    await removal;
+    expect(marks.set).not.toHaveBeenCalledWith("session-1", "done");
+  });
+
+  it("keeps the mark when its store write fails", async () => {
+    const marks = { ...memoryMarks(), set: vi.fn(async () => { throw new Error("disk full"); }) };
+    const { instance } = await coordinator(await tempRoot(), new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+    await instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    const events: TerminalEvent[] = [];
+    instance.onEvent((event) => events.push(event));
+    await expect(instance.setFollowUp("session-1", "done")).rejects.toThrow("disk full");
+    expect(instance.list()[0]).not.toHaveProperty("followUp");
+    expect(events.some((event) => event.type === "follow-up")).toBe(false);
+  });
+
+  it("keeps the mark when the session is resumed", async () => {
+    const marks = memoryMarks();
+    const { instance, worker } = await coordinator(await tempRoot(), new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+    await instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    await instance.setFollowUp("session-1", "continue");
+    worker.emit({ type: "exit", sessionId: "session-1", exitCode: 0 });
+    await instance.flush();
+    const events: TerminalEvent[] = [];
+    instance.onEvent((event) => events.push(event));
+    await instance.resume({ sessionId: "session-1", cols: 80, rows: 24 });
+    expect(instance.list()[0].followUp).toBe("continue");
+    const created = events.find((event) => event.type === "created");
+    expect(created && "session" in created ? created.session.followUp : undefined).toBe("continue");
+  });
+
+  it("drops the mark when the session is removed", async () => {
+    const marks = memoryMarks();
+    const { instance } = await coordinator(await tempRoot(), new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+    await instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    await instance.setFollowUp("session-1", "done");
+    await instance.remove("session-1");
+    expect(marks.set).toHaveBeenLastCalledWith("session-1", null);
+  });
+
+  it("removes a session even when its mark cannot be cleared", async () => {
+    const base = memoryMarks();
+    const marks = { ...base, set: vi.fn(async (id: string, followUp: SessionFollowUp | null) => {
+      if (followUp === null) throw new Error("disk full");
+      await base.set(id, followUp);
+    }) };
+    const { instance } = await coordinator(await tempRoot(), new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+    await instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    await instance.setFollowUp("session-1", "done");
+    const events: TerminalEvent[] = [];
+    instance.onEvent((event) => events.push(event));
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await expect(instance.remove("session-1")).resolves.toBeUndefined();
+    } finally {
+      errors.mockRestore();
+    }
+    expect(events).toContainEqual({ type: "removed", sessionId: "session-1" });
+  });
+
+  it("does not auto-resume a session marked done, but still resumes it by hand", async () => {
+    const root = await tempRoot();
+    const first = await coordinator(root);
+    await first.instance.create({ projectId: "project-1", kind: "claude", cols: 80, rows: 24 });
+    await first.instance.shutdown();
+    const marks = memoryMarks({ "session-1": "done" });
+    const second = await coordinator(root, new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+    const attached = await second.instance.attachForRenderer("session-1");
+    expect(attached.session.status).toBe("exited");
+    expect(second.worker.create).not.toHaveBeenCalled();
+    await second.instance.resume({ sessionId: "session-1", cols: 80, rows: 24 });
+    expect(second.worker.create).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -16,6 +16,7 @@ import type {
   TerminalAttachResult,
   TerminalSessionView,
 } from "../../shared/api-types";
+import type { SessionFollowUp } from "../../shared/follow-up";
 import type { SharedProject } from "../../shared/project-types";
 import type { SharedWorktree } from "../../shared/worktree-types";
 import type {
@@ -93,7 +94,15 @@ export interface TerminalWorkerGateway {
   onExit(listener: (code: number) => void): () => void;
 }
 
+/** 세션별 "계속"·"끝" 표시의 저장소. state.json과 별개 파일이라 코디네이터가 view에만 얹는다. */
+export interface SessionMarksGateway {
+  load(knownIds: ReadonlySet<string>): Promise<Record<string, SessionFollowUp>>;
+  set(sessionId: string, followUp: SessionFollowUp | null): Promise<void>;
+}
+
 interface TerminalCoordinatorOptions {
+  /** 없으면 표시는 메모리에만 산다(테스트용). */
+  marks?: SessionMarksGateway;
   worker: TerminalWorkerGateway;
   statePath: string;
   logDir: string;
@@ -246,6 +255,18 @@ export class TerminalCoordinator {
     const snapshot = await readAppState({ statePath: this.options.statePath });
     for (const session of Object.values(snapshot.state.sessions)) this.views.set(session.id, exitedView(session));
     this.hiddenIds = this.knownSessionIds(snapshot.state.hiddenPanes?.slots ?? []);
+    if (this.options.marks) {
+      // 표시 파일을 못 읽어도 세션은 뜬다 — 표시만 없는 채로 시작한다.
+      try {
+        const marks = await this.options.marks.load(new Set(this.views.keys()));
+        for (const [id, followUp] of Object.entries(marks)) {
+          const view = this.views.get(id);
+          if (view) view.followUp = followUp;
+        }
+      } catch (error) {
+        this.reportAsyncError("Session marks load failed", error);
+      }
+    }
     if (this.options.statusDir) {
       await cleanupProviderStatusFiles(this.options.statusDir, new Set(this.views.keys())).catch((error) =>
         this.reportAsyncError("Provider status cleanup failed", error),
@@ -433,6 +454,8 @@ export class TerminalCoordinator {
   private maybeAutoResume(sessionId: string, size?: { cols: number; rows: number }): Promise<string | null> {
     const view = this.views.get(sessionId);
     if (!view?.interruptedByShutdown) return Promise.resolve(null);
+    // 끝낸 세션은 처음 봐도 다시 띄우지 않는다. 수동 재개는 그대로 된다.
+    if (view.followUp === "done") return Promise.resolve(null);
     if (this.options.autoResumeEnabled?.() === false) return Promise.resolve(null);
     if (view.pid !== null || (view.status !== "exited" && view.status !== "error")) return Promise.resolve(null);
     const pending = this.pendingResumes.get(sessionId);
@@ -566,6 +589,12 @@ export class TerminalCoordinator {
       },
       { statePath: this.options.statePath },
     );
+    // 표시를 못 지워도 세션 삭제는 끝낸다 — 남은 id는 다음 load가 걸러낸다.
+    try {
+      await this.options.marks?.set(sessionId, null);
+    } catch (error) {
+      this.reportAsyncError("Session mark cleanup failed", error);
+    }
     this.views.delete(sessionId);
     this.transcriptPaths.delete(sessionId);
     this.pendingWorkerEvents.delete(sessionId);
@@ -917,6 +946,9 @@ export class TerminalCoordinator {
       interruptedByShutdown: false,
       ...(input.worktreeId !== undefined ? { worktreeId: input.worktreeId } : {}),
     };
+    // 재개·자동 재개는 같은 id를 쓰므로 표시를 옮긴다. 분기·새 세션은 새 id라 표시가 없다.
+    const previousFollowUp = this.views.get(view.id)?.followUp;
+    if (previousFollowUp) view.followUp = previousFollowUp;
     this.views.set(view.id, view);
     this.pendingReleases.delete(view.id);
     this.launchingSessionIds.delete(view.id);
@@ -1152,6 +1184,25 @@ export class TerminalCoordinator {
     await this.persistView(view);
     // Every list on screen labels the session by this name — the main window and remote screens alike.
     if (!this.removedSessionIds.has(sessionId)) this.publish({ type: "renamed", sessionId, session: { ...view } });
+    return { ...view };
+  }
+
+  /**
+   * 세션의 "계속"·"끝" 표시를 바꾼다. 저장소 쓰기가 끝난 뒤에야 view에 반영하고, 표시는
+   * state.json이 아니라 별도 저장소에 있어 updatedAt도 건드리지 않는다.
+   */
+  async setFollowUp(sessionId: string, followUp: SessionFollowUp | null): Promise<TerminalSessionView> {
+    // 삭제가 시작된 세션도 모르는 세션으로 친다 — 삭제가 지운 표시를 되살리면 안 된다.
+    if (!this.views.has(sessionId) || this.removedSessionIds.has(sessionId)) {
+      throw new Error(`Unknown terminal session: ${sessionId}`);
+    }
+    await this.options.marks?.set(sessionId, followUp);
+    // 쓰기를 기다리는 사이 세션이 지워졌을 수 있다. 지금 view를 다시 찾는다.
+    const view = this.views.get(sessionId);
+    if (!view) throw new Error(`Unknown terminal session: ${sessionId}`);
+    if (followUp) view.followUp = followUp;
+    else delete view.followUp;
+    if (!this.removedSessionIds.has(sessionId)) this.publish({ type: "follow-up", sessionId, session: { ...view } });
     return { ...view };
   }
 
