@@ -24,7 +24,11 @@ function makeSession(overrides: Partial<TerminalSessionView> = {}): TerminalSess
   };
 }
 
-function renderHeader(session: TerminalSessionView, indicators?: SessionIndicators) {
+function renderHeader(
+  session: TerminalSessionView,
+  indicators?: SessionIndicators,
+  onToggleFollowUp: () => void = vi.fn(),
+) {
   return render(
     <PaneHeader
       session={session}
@@ -45,6 +49,7 @@ function renderHeader(session: TerminalSessionView, indicators?: SessionIndicato
       onClearSlot={vi.fn()}
       onRemove={vi.fn()}
       onContextMenu={vi.fn()}
+      onToggleFollowUp={onToggleFollowUp}
     />,
   );
 }
@@ -120,6 +125,22 @@ describe("PaneHeader follow-up mark", () => {
     cleanup();
     renderHeader(makeSession());
     expect(screen.queryByTitle("끝낸 세션")).toBeNull();
+  });
+});
+
+describe("PaneHeader follow-up toggle", () => {
+  it("keeps the 🔒 button on every pane and reflects the mark", () => {
+    const onToggle = vi.fn();
+    renderHeader(makeSession(), undefined, onToggle);
+    expect(screen.getByRole("button", { name: "이어서 할 세션" })).toHaveAttribute("aria-pressed", "false");
+    cleanup();
+
+    renderHeader(makeSession({ followUp: "continue" }), undefined, onToggle);
+    const button = screen.getByRole("button", { name: "이어서 할 세션" });
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(button).toHaveClass("active");
+    fireEvent.click(button);
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });
 

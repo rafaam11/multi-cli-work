@@ -3343,6 +3343,17 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   color: var(--accent);
 }
 
+/* 🔒 버튼은 모든 패인에 서 있으니, 꺼져 있을 땐 눈에 덜 띄게 둔다. */
+.follow-up-toggle {
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+.follow-up-toggle.active {
+  color: var(--accent);
+  opacity: 1;
+}
+
 .grid-pane {
   position: relative;
   display: flex;

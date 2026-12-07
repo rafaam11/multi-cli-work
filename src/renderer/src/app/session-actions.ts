@@ -1,6 +1,7 @@
 import type { AgentView } from "@shared/agent-types";
 import type { TerminalSessionView } from "@shared/api-types";
 import type { SlotViewState } from "@shared/app-state-types";
+import type { SessionFollowUp } from "@shared/follow-up";
 import type { SharedProject } from "@shared/project-types";
 import { DEFAULT_TERMINAL_SIZE, type TerminalKind, type ToolCommand } from "@shared/terminal-types";
 import type { SharedWorktree } from "@shared/worktree-types";
@@ -279,7 +280,19 @@ export function createSessionActions(context: SessionContext) {
     });
   };
 
+  /** 표시를 붙이거나 지운다. 이름 변경과 같은 꼴 — 진행 표시(pendingAction)는 켜지 않는다. */
+  const setSessionFollowUp = async (sessionId: string, followUp: SessionFollowUp | null) => {
+    setActionError(null);
+    try {
+      const updated = await window.multiCliWork.terminals.setFollowUp({ sessionId, followUp });
+      setSessions((current) => replaceSession(current, updated));
+    } catch (error) {
+      setActionError(errorMessage(error));
+    }
+  };
+
   return {
+    setSessionFollowUp,
     startSession,
     startSessionInBackground,
     startSessionInSlot,

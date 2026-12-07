@@ -1245,6 +1245,39 @@ describe("folder workspace", () => {
     expect(within(screen.getByRole("region", { name: "Claude Code" })).queryByTitle("끝낸 세션")).toBeNull();
   });
 
+  it("marks a session from the sidebar menu and clears it from the pane's 🔒 button", async () => {
+    const harness = createApi();
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "Claude Code" });
+
+    fireEvent.contextMenu(screen.getByRole("button", { name: /Claude Code 세션 열기/ }), { clientX: 12, clientY: 20 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "이어서 할 세션으로 표시" }));
+    await waitFor(() =>
+      expect(harness.api.terminals.setFollowUp).toHaveBeenCalledWith({ sessionId: claudeSession.id, followUp: "continue" }),
+    );
+    const toggle = () => within(screen.getByRole("region", { name: "Claude Code" })).getByRole("button", { name: "이어서 할 세션" });
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-pressed", "true"));
+
+    fireEvent.click(toggle());
+    await waitFor(() =>
+      expect(harness.api.terminals.setFollowUp).toHaveBeenLastCalledWith({ sessionId: claudeSession.id, followUp: null }),
+    );
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-pressed", "false"));
+  });
+
+  it("shows why a mark could not be saved", async () => {
+    const harness = createApi();
+    window.multiCliWork = harness.api;
+    vi.mocked(harness.api.terminals.setFollowUp).mockRejectedValueOnce(new Error("세션 표시를 저장하지 못했습니다"));
+    render(<App />);
+    await screen.findByRole("region", { name: "Claude Code" });
+
+    fireEvent.click(within(screen.getByRole("region", { name: "Claude Code" })).getByRole("button", { name: "이어서 할 세션" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("세션 표시를 저장하지 못했습니다");
+  });
+
   it("lists a session announced by a created event even though this window never started it", async () => {
     const harness = createApi({ sessions: [powershellSession] });
     window.multiCliWork = harness.api;

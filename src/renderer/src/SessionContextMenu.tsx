@@ -1,4 +1,20 @@
-import { Copy, Download, Eye, EyeOff, FolderOpen, Forward, GitFork, Pencil, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import type { SessionFollowUp } from "@shared/follow-up";
+import {
+  CircleCheck,
+  Copy,
+  Download,
+  Eraser,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Forward,
+  GitFork,
+  Lock,
+  Pencil,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { SHELF_TEXT } from "./shelves";
 
@@ -13,6 +29,9 @@ export interface SessionContextMenuProps {
    * the menu offers the move as a single toggle rather than a list of places to add it to.
    */
   hidden: boolean;
+  /** 지금 붙어 있는 표시. 같은 표시로 바꾸는 항목은 눌리지 않는다. */
+  followUp: SessionFollowUp | undefined;
+  onSetFollowUp(followUp: SessionFollowUp | null): void;
   onToggleHidden(): void;
   onRefresh(): void;
   onRename(): void;
@@ -35,6 +54,8 @@ export function SessionContextMenu({
   y,
   canResetName,
   hidden,
+  followUp,
+  onSetFollowUp,
   onToggleHidden,
   onRefresh,
   onRename,
@@ -117,6 +138,19 @@ export function SessionContextMenu({
           <span>대화 분기…</span>
         </button>
       ) : null}
+      <div className="context-menu-separator" role="separator" />
+      <button type="button" role="menuitem" disabled={followUp === "continue"} onClick={run(() => onSetFollowUp("continue"))}>
+        <Lock size={15} />
+        <span>이어서 할 세션으로 표시</span>
+      </button>
+      <button type="button" role="menuitem" disabled={followUp === "done"} onClick={run(() => onSetFollowUp("done"))}>
+        <CircleCheck size={15} />
+        <span>끝냄으로 표시</span>
+      </button>
+      <button type="button" role="menuitem" disabled={followUp === undefined} onClick={run(() => onSetFollowUp(null))}>
+        <Eraser size={15} />
+        <span>표시 지우기</span>
+      </button>
       <div className="context-menu-separator" role="separator" />
       <button
         type="button"

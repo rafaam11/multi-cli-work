@@ -1181,6 +1181,7 @@ export function App() {
     refreshSession,
     refreshVisibleSessions,
     removeSessionById,
+    setSessionFollowUp,
   } = createSessionActions({
     terminalSize: (sessionId) => terminalCommands.current.get(sessionId)?.size?.(),
     agents,
@@ -2424,6 +2425,11 @@ export function App() {
                 }}
                 onStartRename={(sessionId) => setRenameTarget({ sessionId, surface: "pane" })}
                 onRenameSession={(sessionId, name) => void renameSession(sessionId, name)}
+                onToggleFollowUp={(session) => {
+                  // 눌린 때의 사본이 아니라 최신 값으로 정한다. ✓ 세션에서 누르면 🔒가 된다.
+                  const latest = sessions.find((candidate) => candidate.id === session.id) ?? session;
+                  void setSessionFollowUp(session.id, latest.followUp === "continue" ? null : "continue");
+                }}
                 onCancelRename={() => setRenameTarget(null)}
               />
             </div>
@@ -2751,6 +2757,8 @@ export function App() {
           y={sessionMenu.y}
           canResetName={Boolean(sessionMenu.session.name)}
           hidden={shelves.hidden.slots.includes(sessionMenu.session.id)}
+          followUp={sessions.find((candidate) => candidate.id === sessionMenu.session.id)?.followUp}
+          onSetFollowUp={(followUp) => void setSessionFollowUp(sessionMenu.session.id, followUp)}
           onToggleHidden={() =>
             movePaneToShelf(
               shelves.hidden.slots.includes(sessionMenu.session.id) ? "active" : "hidden",
