@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PcHandoffFile, PcSnapshot } from "../../shared/cross-pc-types";
+import type { PcClaim, PcHandoffFile, PcSnapshot } from "../../shared/cross-pc-types";
 import { emptyLocalHandoffSnapshot, type LocalHandoffSnapshot, type LocalSessionRecord } from "../../shared/handoff-types";
 import { fromLogicalPath, type LogicalRoots } from "../../shared/logical-path";
 import type { PcRootsInfo } from "../../shared/pc-roots-types";
@@ -155,6 +155,30 @@ async function exists(p: string): Promise<boolean> {
 async function publishNow(h: Harness): Promise<void> {
   await vi.advanceTimersByTimeAsync(5_000);
   await h.service.idle();
+}
+
+/** A claim made `minutesAgo` before now; claims older than 30 days are dropped, so times follow the clock. */
+function claimOf(sourceHostId: string, sourceSessionId: string, minutesAgo: number): PcClaim {
+  return {
+    sourceHostId,
+    sourceSessionId,
+    claimedAt: new Date(Date.now() - minutesAgo * 60_000).toISOString(),
+    sourceLastActivityAt: new Date(Date.now() - (minutesAgo + 30) * 60_000).toISOString(),
+  };
+}
+
+async function writeClaims(base: string, hostId: string, claims: PcClaim[]): Promise<void> {
+  const store = new DriveStore({ base, hostId });
+  await store.write(
+    "claims.json",
+    JSON.stringify({ format: "multi-cli-work-claims", version: 1, hostId, writtenAt: new Date().toISOString(), claims }),
+  );
+}
+
+/** Waits on the real clock until `check` holds (the reader's first read runs in the background). */
+async function until(check: () => boolean): Promise<void> {
+  for (let i = 0; i < 400 && !check(); i += 1) await realDelay(5);
+  expect(check()).toBe(true);
 }
 
 describe("CrossPcService", () => {
@@ -583,6 +607,54 @@ describe("CrossPcService", () => {
     expect(await exists(handoff)).toBe(false);
     const pc = JSON.parse(await fs.readFile(pcJson, "utf8")) as PcSnapshot;
     expect(pc.sessions).toEqual([]);
+  });
+
+  it("records a claim in its own folder and lists every PC's claims with the claiming PC's name", async () => {
+    const base = await tmp();
+    await writeOtherPc(base);
+    const theirs = claimOf(HOST, "s-mine", 60);
+    await writeClaims(base, OTHER, [theirs]);
+    const otherFile = path.join(base, "pcs", OTHER, "claims.json");
+    const otherBefore = await fs.readFile(otherFile, "utf8");
+    const h = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: base }, settings: { pcName: "Home" } });
+    await h.service.start();
+
+    const mine = claimOf(OTHER, "s-theirs", 1);
+    expect(await h.service.recordClaim(mine)).toBe(true);
+
+    const own = JSON.parse(await fs.readFile(path.join(base, "pcs", HOST, "claims.json"), "utf8")) as {
+      hostId: string;
+      claims: PcClaim[];
+    };
+    expect(own.hostId).toBe(HOST);
+    expect(own.claims).toEqual([mine]);
+    expect(await fs.readFile(otherFile, "utf8")).toBe(otherBefore);
+    expect(h.service.claims()).toEqual([
+      { ...mine, byHostId: HOST, byPcName: "Home" },
+      { ...theirs, byHostId: OTHER, byPcName: "other-pc" },
+    ]);
+    expect(h.sent("handoff:pcs-changed")).toBeGreaterThan(0);
+  });
+
+  it("keeps reading other PCs' claims but writes none while publishing is off", async () => {
+    const base = await tmp();
+    const theirs = claimOf(HOST, "s-mine", 5);
+    await writeClaims(base, "abcdef123456", [theirs]);
+    const h = await harness({ env: { MULTI_CLI_WORK_HANDOFF_DIR: base }, settings: { publish: false } });
+    await h.service.start();
+    await until(() => h.service.claims().length === 1);
+    // No pc.json for that PC: the claim is named by the start of its host id.
+    expect(h.service.claims()).toEqual([{ ...theirs, byHostId: "abcdef123456", byPcName: "abcdef12" }]);
+
+    expect(await h.service.recordClaim(claimOf("abcdef123456", "s-x", 1))).toBe(false);
+    expect(await exists(path.join(base, "pcs", HOST, "claims.json"))).toBe(false);
+  });
+
+  it("does not record a claim without a Drive base", async () => {
+    const h = await harness({ isPackaged: false });
+    await h.service.start();
+    expect(await h.service.recordClaim(claimOf(OTHER, "s1", 1))).toBe(false);
+    expect(h.service.claims()).toEqual([]);
   });
 
   it("uses the setting PC name or the host name", async () => {
