@@ -98,7 +98,9 @@ function shrink(c: Cuttable, overflow: number): Cuttable {
   return body.length < c.body.length ? { ...c, body } : c;
 }
 
-export function buildHandoffPrompt(file: PcHandoffFile, options: { localPath: string | null }): string {
+/** `max` defaults to HANDOFF_PROMPT_MAX; resume passes less to leave room for its own section. */
+export function buildHandoffPrompt(file: PcHandoffFile, options: { localPath: string | null; max?: number }): string {
+  const max = options.max ?? HANDOFF_PROMPT_MAX;
   const opening = [
     `${file.pcName}에서 하던 작업을 이어받는다. 먼저 \`git status\`로 아래 상태와 같은지 확인한다.`,
     `출처: Drive pcs\\${file.hostId.slice(0, HOST_ID_SHOWN)} · 기록 ${file.writtenAt}`,
@@ -122,7 +124,7 @@ export function buildHandoffPrompt(file: PcHandoffFile, options: { localPath: st
 
   let out = assemble();
   for (const key of ["reply", "files", "prompt"] as const) {
-    const overflow = out.length - HANDOFF_PROMPT_MAX;
+    const overflow = out.length - max;
     if (overflow <= 0) break;
     const section = cuttable[key];
     if (!section) continue;

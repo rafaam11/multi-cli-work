@@ -80,6 +80,18 @@ export interface CrossPcReadResult {
   localPath: string | null;
 }
 
+/** Where a resumed session opens on this PC, and what this PC's checkout looks like there. */
+export interface ResumeLocalState {
+  openPath: string;
+  openKind: "root" | "worktree";
+  /** The branch checked out at openPath; null when git could not tell (detached, not a repo, timeout). */
+  branch: string | null;
+  /** Set when no checkout of the source branch was found and the session opens at the project root. */
+  branchMismatch: { source: string; local: string | null } | null;
+  /** Uncommitted changes at openPath on this PC; null when unread. */
+  changedCount: number | null;
+}
+
 export function emptyDriveStatus(): DriveStatus {
   return {
     state: "off",
