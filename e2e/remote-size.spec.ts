@@ -141,7 +141,17 @@ function remoteFit(remote: Page): Promise<{ drawn: Grid; proposed: Grid } | null
   }, SCROLLBAR_WIDTH);
 }
 
-/** 원격 칸이 지금 자리에 맞춰 다시 그렸을 때(그린 격자 = 제안)의 격자. `previous`와 같으면 아직 맞추기 전이다. */
+/** 두 격자가 한 칸 안으로 같다. */
+function nearGrid(a: Grid, b: Grid): boolean {
+  return Math.abs(a.cols - b.cols) <= 1 && Math.abs(a.rows - b.rows) <= 1;
+}
+
+/**
+ * 원격 칸이 지금 자리에 맞춰 다시 그린 격자. `previous`와 같으면 아직 맞추기 전이다.
+ * 그린 격자와 제안이 한 칸까지 어긋나는 것은 받아들인다 — xterm의 칸 너비는 반올림한 줄 너비를 열 수로
+ * 나눈 값이라 지금 열 수에 따라 조금씩 다르다. 그래서 같은 자리라도 103열에서 맞추면 99열, 99열에서 다시
+ * 재면 100열을 제안할 수 있다(CI windows-2022의 최대화 해제). 앱은 크기가 바뀔 때 한 번만 맞춘다.
+ */
 async function settledGrid(remote: Page, previous: Grid | null): Promise<Grid> {
   let grid: Grid | null = null;
   let last: Awaited<ReturnType<typeof remoteFit>> = null;
@@ -150,9 +160,9 @@ async function settledGrid(remote: Page, previous: Grid | null): Promise<Grid> {
       .poll(async () => {
         const fit = await remoteFit(remote);
         last = fit;
-        if (!fit || fit.drawn.cols !== fit.proposed.cols || fit.drawn.rows !== fit.proposed.rows) return false;
-        if (previous && fit.proposed.cols === previous.cols && fit.proposed.rows === previous.rows) return false;
-        grid = fit.proposed;
+        if (!fit || !nearGrid(fit.drawn, fit.proposed)) return false;
+        if (previous && fit.drawn.cols === previous.cols && fit.drawn.rows === previous.rows) return false;
+        grid = fit.drawn;
         return true;
       })
       .toBe(true);
@@ -339,7 +349,8 @@ test.describe.serial("Remote PC window sizing", () => {
       expect(maximized.cols).toBeGreaterThan(resized.cols);
       // 복원(최대화 해제) — 최대화 전 크기로 돌아간다.
       await window.evaluate((target: BrowserWindow) => target.unmaximize());
-      expect(await hostFollows("restore", maximized)).toEqual(resized);
+      const restored = await hostFollows("restore", maximized);
+      expect(nearGrid(restored, resized), JSON.stringify({ restored, resized })).toBe(true);
     } else {
       test.info().annotations.push({ type: "note", description: "이 Linux 환경은 창 최대화를 지원하지 않아 최대화·복원 단계를 건너뛰었다" });
     }
@@ -443,9 +454,20 @@ test.describe.serial("Remote PC window sizing", () => {
     await expect(page.getByRole("region", { name: `${SHELL_ID} 터미널` }).locator(".xterm-rows")).toContainText(
       "MCW_TYPED_WHILE_YIELDED",
     );
-    await expect(
-      remote.locator(".d-terminal .xterm-rows > div").filter({ hasText: /^MCW_TYPED_WHILE_YIELDED$/ }),
-    ).not.toHaveCount(0);
+    try {
+      await expect(
+        remote.locator(".d-terminal .xterm-rows > div").filter({ hasText: /^MCW_TYPED_WHILE_YIELDED$/ }),
+      ).not.toHaveCount(0);
+    } catch (error) {
+      // 첫 글자가 빠졌는지(명령이 틀림), 출력은 있는데 줄이 다르게 그려졌는지 실패 메시지에서 가린다.
+      const remoteRows = await remote.locator(".d-terminal .xterm-rows > div").allTextContents();
+      const hostRows = await page.getByRole("region", { name: `${SHELL_ID} 터미널` }).locator(".xterm-rows > div").allTextContents();
+      const nonBlank = (rows: string[]) => rows.map((row) => row.replace(/\u00a0/g, " ").trimEnd()).filter(Boolean);
+      throw new Error(
+        `typed command output missing: ${JSON.stringify({ remote: nonBlank(remoteRows), host: nonBlank(hostRows), sent: sent.slice(from) })}`,
+        { cause: error },
+      );
+    }
     // 크기가 입력보다 먼저 갔다.
     const typed = sent
       .slice(from)
