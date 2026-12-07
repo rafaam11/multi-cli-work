@@ -359,6 +359,14 @@ export interface MultiCliWorkApi {
     read(hostId: string, sessionId: string): Promise<import("./cross-pc-types").CrossPcReadResult | null>;
     /** 이 PC가 Drive에 올린 기록을 지운다(게시 중이면 거부). */
     clearOwn(): Promise<import("./cross-pc-types").DriveStatus>;
+    /** 모든 PC의 이어받기 기록(바뀌면 onPcsChanged). */
+    claims(): Promise<import("./cross-pc-types").CrossPcClaim[]>;
+    /** 이어받기 전에 이 PC에서 열릴 위치와 일회용 토큰. */
+    resumePlan(hostId: string, sessionId: string): Promise<import("./cross-pc-types").ResumePlan>;
+    /** 폴더를 직접 고른다(경로는 main이 갖는다). 취소하면 null. */
+    chooseFolder(hostId: string, sessionId: string): Promise<import("./cross-pc-types").ResumePlan | null>;
+    /** 계획의 토큰으로 이 PC에 새 세션을 연다. 실패하면 거부하고 기록을 남기지 않는다. */
+    resume(token: string, agentKind: string): Promise<import("./cross-pc-types").ResumeResult>;
   };
   /** 폴더별 팀 보드 — 세션과 사용자의 공개 게시판, 세션 간 send 기록. */
   board: {

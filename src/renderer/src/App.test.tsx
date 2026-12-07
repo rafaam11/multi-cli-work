@@ -470,6 +470,10 @@ function createApi(options?: {
       onPcsChanged: vi.fn(() => () => undefined),
       read: vi.fn(async () => null),
       clearOwn: vi.fn(async () => emptyDriveStatus()),
+      claims: vi.fn(async () => []),
+      resumePlan: vi.fn(async () => ({ state: "not-arrived" as const })),
+      chooseFolder: vi.fn(async () => null),
+      resume: vi.fn(async () => ({ sessionId: "resumed", sync: { state: "unknown" as const } })),
     },
     board: {
       list: vi.fn().mockResolvedValue([]),

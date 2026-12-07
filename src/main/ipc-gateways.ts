@@ -25,7 +25,14 @@ import type { BoardMessage, BoardPostInput } from "../shared/board-types";
 import type { SessionIndicatorsUpdate } from "../shared/terminal-types";
 import type { UsageSnapshot } from "../shared/usage-types";
 import type { LocalHandoffSnapshot } from "../shared/handoff-types";
-import type { CrossPcEntry, CrossPcReadResult, DriveStatus } from "../shared/cross-pc-types";
+import type {
+  CrossPcClaim,
+  CrossPcEntry,
+  CrossPcReadResult,
+  DriveStatus,
+  ResumePlan,
+  ResumeResult,
+} from "../shared/cross-pc-types";
 import { type AppSettings, type AppSettingsPatch } from "../shared/settings-types";
 import type { PcRootsInfo } from "../shared/pc-roots-types";
 import type { ProfileGateway } from "./profile/profile-gateway";
@@ -358,6 +365,10 @@ export interface MainIpcDependencies {
     listPcs(): CrossPcEntry[];
     read(hostId: string, sessionId: string): Promise<CrossPcReadResult | null>;
     clearOwn(): Promise<DriveStatus>;
+    claims(): CrossPcClaim[];
+    resumePlan(hostId: string, sessionId: string): Promise<ResumePlan>;
+    chooseFolder(hostId: string, sessionId: string): Promise<ResumePlan | null>;
+    resume(token: string, agentKind: string): Promise<ResumeResult>;
   };
   usageHistory?: { list(): Promise<import("../shared/usage-types").UsageHistorySnapshot> };
   windowControls: WindowControlsGateway;

@@ -326,6 +326,10 @@ const api: MultiCliWorkApi = {
     },
     read: (hostId, sessionId) => ipcRenderer.invoke("handoff:read", hostId, sessionId),
     clearOwn: () => ipcRenderer.invoke("handoff:clear-own"),
+    claims: () => ipcRenderer.invoke("handoff:claims"),
+    resumePlan: (hostId, sessionId) => ipcRenderer.invoke("handoff:resume-plan", hostId, sessionId),
+    chooseFolder: (hostId, sessionId) => ipcRenderer.invoke("handoff:choose-folder", hostId, sessionId),
+    resume: (token, agentKind) => ipcRenderer.invoke("handoff:resume", token, agentKind),
   },
   board: {
     list: (projectId) => ipcRenderer.invoke("board:list", projectId),

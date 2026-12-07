@@ -9,6 +9,8 @@ import {
   exactObject,
   nonEmptyString,
   crossPcId,
+  resumeToken,
+  agentId,
   integer,
   slotViewsInput,
   validateBoardPostInput,
@@ -813,6 +815,28 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("handoff:clear-own", () =>
     dependencies.handoff ? dependencies.handoff.clearOwn() : Promise.reject(new Error("Cross-PC handoff is unavailable")),
   );
+  ipc.handle("handoff:claims", () => dependencies.handoff?.claims() ?? []);
+  ipc.handle("handoff:resume-plan", (_event, hostId, sessionId) => {
+    const validHostId = crossPcId(hostId, "Cross-PC host id");
+    const validSessionId = crossPcId(sessionId, "Cross-PC session id");
+    return dependencies.handoff?.resumePlan(validHostId, validSessionId) ?? Promise.resolve({ state: "not-arrived" });
+  });
+  // Ids only: the main process opens the dialog and keeps the folder; the renderer never sends a path.
+  ipc.handle("handoff:choose-folder", (_event, hostId, sessionId) => {
+    const validHostId = crossPcId(hostId, "Cross-PC host id");
+    const validSessionId = crossPcId(sessionId, "Cross-PC session id");
+    return dependencies.handoff
+      ? dependencies.handoff.chooseFolder(validHostId, validSessionId)
+      : Promise.reject(new Error("Cross-PC handoff is unavailable"));
+  });
+  // The token names everything the plan resolved; the agent is the only other choice the user makes.
+  ipc.handle("handoff:resume", (_event, token, agentKind) => {
+    const validToken = resumeToken(token, "Resume token");
+    const validAgent = agentId(agentKind, "Resume agent");
+    return dependencies.handoff
+      ? dependencies.handoff.resume(validToken, validAgent)
+      : Promise.reject(new Error("Cross-PC handoff is unavailable"));
+  });
   // 패인 머리줄의 "크기 되찾기". 입력할 때와 같은 길이다 — 기기가 갖고 있지 않으면 아무 일도 없다.
   ipc.handle("terminals:reclaim-size", (_event, sessionId: unknown) =>
     dependencies.sizes.desktopInput(nonEmptyString(sessionId, "Session id")),

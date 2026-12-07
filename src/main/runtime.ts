@@ -28,6 +28,7 @@ import { agentsById, readAgentRegistry } from "./agents/agent-registry";
 import { openAgentRegistryForEditing } from "./agents/agent-registry-file";
 import { createRetryableDisposer, createShutdownStage } from "./runtime-disposal";
 import { CrossPcService } from "./handoff/cross-pc-service";
+import { ResumeService } from "./handoff/resume-service";
 import { createSettingsService, type SettingsService } from "./settings/settings-store";
 import { createLinearKeyStore } from "./linear/linear-key-store";
 import { createLinearService } from "./linear/linear-service";
@@ -781,6 +782,32 @@ export async function createDesktopRuntime(
     log: logCrossPc,
   });
   void crossPc.start().catch((error) => logCrossPc("start failed", error));
+  const chooseDirectoryDialog = async (defaultPath?: string) => {
+    const window = host.getMainWindow();
+    const options: Electron.OpenDialogOptions = {
+      properties: ["openDirectory", "createDirectory"],
+      ...(defaultPath ? { defaultPath } : {}),
+    };
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  };
+  // 다른 PC 세션을 이 PC에서 이어받는다. 세션은 UI에서 연 것처럼 선택되고, 보드에는 사용자가 보낸 첫 프롬프트로 남는다.
+  const resume = new ResumeService({
+    crossPc,
+    worktrees,
+    projects: async () => Object.values((await readProjectRegistry({ registryPath })).registry.projects),
+    registerManualFolder: (rootPath, displayName) => projectService.registerManualFolder(rootPath, displayName),
+    repoSync,
+    agents: async () =>
+      (await listAgents()).agents.map((agent) => ({ id: agent.id, label: agent.label, available: agent.available })),
+    spawn: {
+      create: (input) => coordinator.create(input, { updateSelection: true }),
+      delivery,
+      board: { recordDirect: (record, note) => board.recordDirect(record, note, { kind: "user" }) },
+    },
+    chooseDirectory: () => chooseDirectoryDialog(pcRoots.info().effective.dev ?? undefined),
+    log: logCrossPc,
+  });
   const remoteDeviceName = async (deviceId: string) =>
     (await remoteDevices.list()).find((device) => device.deviceId === deviceId)?.name ?? null;
   // 호스트 PC의 패인 머리줄이 "원격에서 크기 사용 중"을 보이게 한다.
@@ -1104,6 +1131,10 @@ export async function createDesktopRuntime(
       listPcs: () => crossPc?.listPcs() ?? [],
       read: async (hostId, sessionId) => crossPc?.read(hostId, sessionId) ?? null,
       clearOwn: () => crossPc?.clearOwn() ?? Promise.reject(new Error("Cross-PC handoff is unavailable")),
+      claims: () => crossPc?.claims() ?? [],
+      resumePlan: (hostId, sessionId) => resume.plan(hostId, sessionId),
+      chooseFolder: (hostId, sessionId) => resume.chooseFolder(hostId, sessionId),
+      resume: (token, agentKind) => resume.resume(token, agentKind),
     },
     worktreeScripts: {
       get: (projectId) => readWorktreeScripts(projectId, worktreeScriptsOptions),
@@ -1332,15 +1363,7 @@ export async function createDesktopRuntime(
     async restoreRegistryBackup() {
       await restoreProjectRegistryFromBackup({ registryPath });
     },
-    async chooseDirectory(defaultPath?: string) {
-      const window = host.getMainWindow();
-      const options: Electron.OpenDialogOptions = {
-        properties: ["openDirectory", "createDirectory"],
-        ...(defaultPath ? { defaultPath } : {}),
-      };
-      const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
-      return result.canceled ? null : result.filePaths[0] ?? null;
-    },
+    chooseDirectory: chooseDirectoryDialog,
     async saveTextFile(defaultName: string, text: string) {
       const window = host.getMainWindow();
       const options: Electron.SaveDialogOptions = {
