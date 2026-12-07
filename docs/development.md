@@ -51,7 +51,8 @@ Windows에서 이 재빌드가 `'GetCommitHash.bat' is not recognized`로 실패
 
 개발 실행(`npm run dev`)과 E2E는 Drive에 쓰지도 읽지도 않는다. 다른 PC 이어 가기를 시험하려면
 `MULTI_CLI_WORK_HANDOFF_DIR`을 임시 폴더로 준다. 값이 비어 있지 않으면 그 폴더가 `<Drive>\_config\multi-cli-work`
-자리를 대신한다.
+자리를 대신한다. 이어받기 E2E(`cross-pc-resume.spec.ts`)는 가짜 `claude.cmd`를 쓴다. 앱은 PATH에서 `.exe`를
+`.cmd`보다 먼저 고르므로, 이 스펙은 실제 `claude`가 든 PATH 항목을 빼고 앱을 띄운다.
 
 ## CI
 
