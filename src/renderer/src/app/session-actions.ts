@@ -21,6 +21,8 @@ export interface SessionContext {
   setActionError: Dispatch<SetStateAction<string | null>>;
   setSessions: Dispatch<SetStateAction<TerminalSessionView[]>>;
   revealSession: (session: TerminalSessionView) => void;
+  /** ✓였던 세션의 ✓가 떨어졌을 때: 숨김에서 작업공간과 제 폴더 그리드로 돌려놓는다. */
+  onLeaveDone: (session: TerminalSessionView) => void;
   placeInFolderView: (target: { paneId: string; projectId: string | null; worktreeId: string | null }) => SlotViewState;
   flashFolder: (projectId: string | null) => void;
   placePaneOnCurrentView: (paneId: string, place: (view: SlotViewState) => SlotViewState) => void;
@@ -58,6 +60,7 @@ export function createSessionActions(context: SessionContext) {
     setActionError,
     setSessions,
     revealSession,
+    onLeaveDone,
     placeInFolderView,
     flashFolder,
     placePaneOnCurrentView,
@@ -280,12 +283,19 @@ export function createSessionActions(context: SessionContext) {
     });
   };
 
-  /** 표시를 붙이거나 지운다. 이름 변경과 같은 꼴 — 진행 표시(pendingAction)는 켜지 않는다. */
+  /**
+   * 표시를 붙이거나 지운다. 이름 변경과 같은 꼴 — 진행 표시(pendingAction)는 켜지 않는다.
+   *
+   * ✓를 떼면(지우거나 🔒로 바꾸면) 세션을 숨김에서 일하는 자리로 돌려놓는다. ✓였는지는 부른 때의 목록으로
+   * 정하고, 옮기는 것은 저장이 성공한 뒤다 — 저장이 실패하면 ✓도 패인도 숨김에 그대로 남는다.
+   */
   const setSessionFollowUp = async (sessionId: string, followUp: SessionFollowUp | null) => {
     setActionError(null);
+    const wasDone = sessions.find((candidate) => candidate.id === sessionId)?.followUp === "done";
     try {
       const updated = await window.multiCliWork.terminals.setFollowUp({ sessionId, followUp });
       setSessions((current) => replaceSession(current, updated));
+      if (wasDone && followUp !== "done") onLeaveDone(updated);
     } catch (error) {
       setActionError(errorMessage(error));
     }
