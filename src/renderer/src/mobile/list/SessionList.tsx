@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight, Eye, EyeOff, GitBranch } from "lucide-react";
 import type { RemoteSessionSummary, RemoteShelf } from "@shared/remote-types";
 import { AgentIcon } from "../../brand-icons";
+import { FollowUpMark } from "../../FollowUpMark";
 import { SHELF_TEXT } from "../../shelves";
 import { groupSessionsByPath, shortPath, type PathGroup, type ProjectGroup } from "../session-groups";
 import { isAwaiting, remoteAgent } from "../session-list-model";
@@ -53,7 +54,7 @@ function pathClosed(project: ProjectGroup, path: PathGroup, collapsed: Record<st
 }
 
 /**
- * 목록에 보이는 순서(숨김 제외) — Ctrl+Tab·Ctrl+숫자가 쓴다. 호스트 순서를 폴더별로 묶은 그대로다.
+ * 목록에 보이는 순서(숨김 제외) — Ctrl+Tab·Ctrl+숫자가 쓴다. 호스트 순서를 폴더별로 묶은 뒤 사람이 붙인 🔒만 자기 묶음 맨 위로 올린 그대로다(상태 변화로는 줄이 움직이지 않는다).
  * 접힘(`collapsed`)을 주면 접힌 폴더·경로 안의 세션은 뺀다 — 단축키가 보이지 않는 행으로 가지 않게.
  */
 export function listOrder(sessions: RemoteSessionSummary[], collapsed: Record<string, boolean> = {}): string[] {
@@ -92,8 +93,8 @@ export function useFolderCollapse(hostId: string): FolderCollapse {
 }
 
 /**
- * 폰·레일·데스크가 같이 쓰는 촘촘한 한 줄 세션 목록. 묶음 안 순서는 호스트가 보낸 그대로라
- * 대기 세션도 위로 올리지 않고 왼쪽 띠로만 표시한다. 스크롤은 이 목록의 `.sl-scroll`만 한다.
+ * 폰·레일·데스크가 같이 쓰는 촘촘한 한 줄 세션 목록. 묶음 안 순서는 호스트가 보낸 그대로지만 사람이 붙인 🔒은
+ * 묶음 맨 위로 올라간다. 상태가 바뀌어도 줄은 움직이지 않아 대기 세션은 왼쪽 띠로만 표시한다. 스크롤은 이 목록의 `.sl-scroll`만 한다.
  */
 export function SessionList({
   variant,
@@ -132,6 +133,7 @@ export function SessionList({
           <span className="sl-name" title={session.label}>
             {session.label}
           </span>
+          <FollowUpMark followUp={session.followUp} size={iconSize - 2} />
           {session.worktreeBranch ? (
             <span className="sl-branch" title={session.worktreeBranch}>
               <GitBranch size={10} aria-hidden="true" />

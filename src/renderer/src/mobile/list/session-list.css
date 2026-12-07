@@ -114,3 +114,15 @@
 .sl-desk .sl-item:hover .sl-row { background: var(--surface-hover); }
 .sl-hidden { border-top: 1px solid var(--line); }
 .sl-empty { padding: 12px 8px; color: var(--quiet); font-size: 11px; list-style: none; }
+
+/* 호스트 index.css의 같은 이름 규칙을 옮겼다 — 원격 번들은 index.css를 읽지 않는다. */
+.follow-up-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+.follow-up-continue { color: var(--accent); }
+.follow-up-done {
+  color: var(--muted);
+  opacity: 0.6;
+}

@@ -101,4 +101,12 @@ describe("BottomBar", () => {
     rerender(<BottomBar {...given} approval />);
     expect(screen.queryByRole("button", { name: "목록 열기" })).toBeNull();
   });
+
+  it("shows the session's mark beside its name, not over the approval keys", () => {
+    const given = props({ session: { ...SESSION, followUp: "done" } });
+    const { container, rerender } = render(<BottomBar {...given} />);
+    expect(container.querySelector(".p-bar [title='끝낸 세션']")).not.toBeNull();
+    rerender(<BottomBar {...given} approval />);
+    expect(container.querySelector("[title='끝낸 세션']")).toBeNull();
+  });
 });
