@@ -1,7 +1,7 @@
 import type { AgentView } from "@shared/agent-types";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AppStateSnapshot } from "@shared/app-state-types";
-import type { MultiCliWorkApi, ProjectWorkspaceSnapshot, TerminalSessionView, WindowChromeState } from "@shared/api-types";
+import type { MultiCliWorkApi, ProjectWorkspaceSnapshot, SetFollowUpInput, TerminalSessionView, WindowChromeState } from "@shared/api-types";
 import type { FileTreeEntry } from "@shared/file-explorer-types";
 import type { SharedProject } from "@shared/project-types";
 import type { WorkProject, WorkProjectRegistryV1 } from "@shared/work-project-types";
@@ -659,6 +659,10 @@ function createApi(options?: {
       setVisibleSessions: vi.fn().mockResolvedValue(appState),
       setExposedSessions: vi.fn().mockResolvedValue(undefined),
       setSlotViews: vi.fn().mockResolvedValue(appState),
+      setFollowUp: vi.fn().mockImplementation(async ({ sessionId, followUp }: SetFollowUpInput) => {
+        const { followUp: _previous, ...known } = [...sessions, created, toolSession].find((session) => session.id === sessionId)!;
+        return followUp ? { ...known, followUp } : known;
+      }),
       onEvent: vi.fn((listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);

@@ -133,6 +133,7 @@ import { MobileAttentionStore } from "./remote/mobile-attention-store";
 import { isMainWindowSender, mainWindowState, sendToMainWindow } from "./main-window";
 import { checkForUpdates, openReleasesPage, openRepositoryPage, updaterStatus } from "./updater";
 import { discoverSessionEnvironment, prependPath } from "./platform-env";
+import { SessionMarksStore } from "./state/session-marks";
 import { TerminalCoordinator } from "./terminal/terminal-coordinator";
 import {
   RestartingTerminalWorker,
@@ -426,6 +427,7 @@ export async function createDesktopRuntime(
     },
     worker,
     statePath,
+    marks: new SessionMarksStore(path.join(userData, "session-marks.json")),
     logDir: path.join(userData, "session-logs"),
     statusDir: claudeIntegration.statusDir,
     claudeSettingsPath: claudeIntegration.settingsPath,

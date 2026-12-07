@@ -276,6 +276,7 @@ const api: MultiCliWorkApi = {
     setVisibleSessions: (sessionIds) => ipcRenderer.invoke("terminals:set-visible-sessions", sessionIds),
     setExposedSessions: (sessionIds) => ipcRenderer.invoke("terminals:set-exposed-sessions", sessionIds),
     setSlotViews: (input) => ipcRenderer.invoke("terminals:set-slot-views", input),
+    setFollowUp: (input) => ipcRenderer.invoke("terminals:set-follow-up", input),
     onEvent(listener) {
       const handler = (_event: Electron.IpcRendererEvent, terminalEvent: TerminalEvent) => listener(terminalEvent);
       ipcRenderer.on("terminal:event", handler);

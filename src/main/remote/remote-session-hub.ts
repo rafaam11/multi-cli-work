@@ -123,6 +123,7 @@ export function toSessionSummary(
     ...(projectRootPath ? { projectRootPath } : {}),
     ...(worktreeBranch ? { worktreeBranch } : {}),
     ...(hidden ? { hidden } : {}),
+    ...(view.followUp ? { followUp: view.followUp } : {}),
   };
 }
 
@@ -518,6 +519,7 @@ export class RemoteSessionHub {
             this.broadcast({ type: event.type, session: { ...toSessionSummary(event.session, name, branch, this.options.gateway.hiddenSessionIds?.().has(event.session.id) ?? false, root), ...(attention ? { attention } : {}) } });
           });
       }
+      case "follow-up":
       case "renamed":
         // 목록의 이름은 summaries가 만든다 — 한 세션만 고치는 메시지가 따로 없으니 목록을 다시 보낸다.
         this.broadcastSessions();

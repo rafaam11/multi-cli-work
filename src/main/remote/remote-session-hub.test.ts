@@ -178,6 +178,16 @@ describe("RemoteSessionHub", () => {
     expect(close).not.toHaveBeenCalledWith(REMOTE_CLOSE.unauthorized, expect.anything());
   });
 
+  it("carries each session's mark in the list", async () => {
+    const { gateway, sent, hello } = setup();
+    gateway.list.mockReturnValue([view("s1", { followUp: "continue" }), view("s2")]);
+    await hello();
+    const list = sent.find((message) => message.type === "sessions");
+    const sessions = list?.type === "sessions" ? list.sessions : [];
+    expect(sessions.find((session) => session.id === "s1")?.followUp).toBe("continue");
+    expect("followUp" in sessions.find((session) => session.id === "s2")!).toBe(false);
+  });
+
   it("names the branch of a session that runs in a worktree", async () => {
     const { gateway, sent, hello } = setup();
     gateway.list.mockReturnValue([view("s1"), view("s2", { worktreeId: "w1" })]);
@@ -718,6 +728,20 @@ describe("RemoteSessionHub mirror", () => {
     await flush();
     await flush();
     expect(sent.filter((message) => message.type === "sessions").length).toBe(before + 1);
+  });
+
+  it("sends the list again when a mark changes", async () => {
+    const { sent, hello, emit, gateway } = withMirror();
+    await hello();
+    const before = sent.filter((message) => message.type === "sessions").length;
+    gateway.list.mockReturnValue([view("s1", { followUp: "done" })]);
+    emit({ type: "follow-up", sessionId: "s1", session: view("s1", { followUp: "done" }) });
+    await flush();
+    await flush();
+    const lists = sent.filter((message) => message.type === "sessions");
+    expect(lists.length).toBe(before + 1);
+    const last = lists.at(-1);
+    expect(last?.type === "sessions" && last.sessions.find((session) => session.id === "s1")?.followUp).toBe("done");
   });
 
   it("stops listening for mirror changes when disposed", () => {

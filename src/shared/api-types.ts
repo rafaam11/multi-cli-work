@@ -285,6 +285,11 @@ export interface ForkTerminalInput {
  * dragged out of a folder view and into the workspace, or a pane moved between the workspace and
  * the hidden shelf — and two writes would let a crash split them.
  */
+export interface SetFollowUpInput {
+  sessionId: string;
+  followUp: SessionFollowUp | null;
+}
+
 export interface SlotViewsInput {
   folderViews: Record<string, SlotViewState>;
   workspace: SlotViewState;
@@ -672,6 +677,8 @@ export interface MultiCliWorkApi {
     setExposedSessions(sessionIds: readonly string[]): Promise<void>;
     /** The saved arrangements — each folder's grid and the curated workspaces. */
     setSlotViews(input: SlotViewsInput): Promise<AppStateSnapshot>;
+    /** 세션에 "이어서"·"끝" 표시를 달거나(null이면 지운다) 바꾼다. */
+    setFollowUp(input: SetFollowUpInput): Promise<TerminalSessionView>;
     onEvent(listener: (event: TerminalEvent) => void): () => void;
     /** 지금 원격 기기가 크기를 가진 세션들. */
     sizeOwners(): Promise<TerminalSizeOwner[]>;

@@ -66,6 +66,7 @@ function setup(
       calls.push("removeProjectSessions");
     }),
     rename: vi.fn(async (sessionId: string, name: string | null) => ({ id: sessionId, name })),
+    setFollowUp: vi.fn(async (sessionId: string, followUp: string | null) => ({ id: sessionId, followUp })),
     logText: vi.fn(async (sessionId: string) => `log of ${sessionId}`),
     select: vi.fn(),
     setVisibleSessions: vi.fn(async (sessionIds: readonly string[]) => ({ visibleSessionIds: sessionIds })),
@@ -815,6 +816,22 @@ describe("main IPC boundary", () => {
 
     expect(coordinator.rename).toHaveBeenNthCalledWith(1, "session-1", "레지스트리 분리");
     expect(coordinator.rename).toHaveBeenNthCalledWith(2, "session-1", null);
+  });
+
+  it("passes a follow-up mark through and rejects any other shape", async () => {
+    const { handlers, coordinator } = setup();
+    const call = handlers.get("terminals:set-follow-up")!;
+
+    await call({}, { sessionId: "session-1", followUp: "continue" });
+    await call({}, { sessionId: "session-1", followUp: null });
+    expect(coordinator.setFollowUp).toHaveBeenNthCalledWith(1, "session-1", "continue");
+    expect(coordinator.setFollowUp).toHaveBeenNthCalledWith(2, "session-1", null);
+
+    await expect(call({}, { sessionId: "session-1", followUp: "later" })).rejects.toThrow(/continue, done or null/);
+    await expect(call({}, { sessionId: "", followUp: null })).rejects.toThrow(/non-empty/);
+    await expect(call({}, { sessionId: "s", followUp: null, extra: 1 })).rejects.toThrow(/unknown fields/);
+    await expect(call({}, "session-1")).rejects.toThrow(/must be an object/);
+    expect(coordinator.setFollowUp).toHaveBeenCalledTimes(2);
   });
 
   it("validates every worktree creation variant with exact keys", async () => {
