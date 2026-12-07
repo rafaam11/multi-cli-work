@@ -1,5 +1,6 @@
 import type { AgentView } from "./agent-types";
 import type { BoardMessage, BoardPostInput } from "./board-types";
+import type { SessionFollowUp } from "./follow-up";
 import type {
   ActivePullRequestReview, GitHubIntegrationStatus, GitHubRemote, PullRequestDetail,
   PullRequestDiffFile, PullRequestListPage, PullRequestListQuery, PullRequestReviewAgent,
@@ -238,6 +239,8 @@ export interface TerminalSessionView extends PersistedTerminalSession {
   status: TerminalStatus;
   pid: number | null;
   exitCode: number | null;
+  /** 이어서 할(🔒)/끝냄(✓) 표시. 표시가 없으면 키가 없다. `state.json`에는 쓰지 않는다(`session-marks.json`). */
+  followUp?: SessionFollowUp;
 }
 
 export interface CreateTerminalInput {
