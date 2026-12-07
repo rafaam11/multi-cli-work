@@ -19,8 +19,8 @@ const echo = (text: string) => (WINDOWS ? `Write-Output ${text}` : `echo ${text}
 /**
  * 셸이 터미널에 장치 속성(DA1)을 묻는다. Linux에서는 호스트·원격 xterm이 저절로 답한다. Windows의 내장 ConPTY는
  * 이 질의를 스스로 답해 그 답을 셸 입력에 넣는다. 어느 쪽이든 답은 셸 입력으로 돌아오므로, 다음 명령 앞에 붙지
- * 않게 같은 줄에서 읽어 비운다. Linux는 두 xterm의 답(각각 `c`로 끝난다)을 하나씩 끝까지 받는다 — 가려진 창의
- * xterm은 타이머가 느려져 1초 넘게 늦게 답하기도 하고, 그 답이 다음 테스트의 명령 앞에 붙었다(CI ubuntu-22.04).
+ * 않게 같은 줄에서 읽어 비운다. Linux는 두 xterm의 답(각각 `c`로 끝난다)을 하나씩 끝까지 받고 다 읽었다는 줄을
+ * 찍는다 — 다음 테스트가 명령을 칠 때 셸이 아직 답을 읽고 있지 않게.
  */
 const DEVICE_ATTRIBUTES_QUERY = WINDOWS
   ? "[Console]::Write([char]27 + '[c'); while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }; Write-Output ('MCW_DA_DRAINED_' + (40+2))"

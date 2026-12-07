@@ -334,7 +334,13 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
       if (state === "open") attach();
     });
     client.send({ type: "attach", sessionId });
-    const input = terminal.onData((data) => client.send({ type: "write", sessionId, data }));
+    // 재생(지난 출력)을 그리는 동안 xterm이 내는 바이트는 그 안의 질의(DA·색·커서 위치)에 대한 자동 응답이다.
+    // 질의한 프로그램은 이미 답을 받았으므로 보내지 않는다 — 보내면 지금 도는 셸·CLI의 입력에 섞인다. 재생은
+    // 세션을 열 때마다 하므로(원격 PC는 세션을 바꿀 때마다) 매번 끼어든다. 막 연 그 짧은 사이의 키 입력도 버린다.
+    const input = terminal.onData((data) => {
+      if (replaying) return;
+      client.send({ type: "write", sessionId, data });
+    });
     if (initial.autoFocus) terminal.focus();
 
     // 폰: xterm은 손가락 드래그를 스크롤백 이동으로 바꾸지 않는다. 세로 드래그는 여기서 받아, 넘친 틀과

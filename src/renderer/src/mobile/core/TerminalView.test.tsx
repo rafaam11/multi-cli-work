@@ -58,6 +58,9 @@ const sized = (deliver: Deliver, sizeOwner: string, cols = 160, rows = 50) =>
 
 const RESIZE = { type: "resize", sessionId: "s1", cols: 100, rows: 30 };
 
+/** 재생을 다 그렸다(재생 뒤 장벽 콜백이 돌았다). 그 전에 xterm이 낸 바이트는 재생의 자동 응답이라 보내지 않는다. */
+const replayDrawn = () => act(async () => {});
+
 /** 손가락이나 마우스로 누르고 뗀다. jsdom에는 PointerEvent가 없어서 MouseEvent에 pointerId를 얹는다. */
 function press(target: Element, from: { x: number; y: number }, to = from) {
   const fire = (type: string, at: { x: number; y: number }) => {
@@ -149,12 +152,13 @@ describe("TerminalView", () => {
     expect(sent()).toEqual([{ type: "attach", sessionId: "s1" }, RESIZE]);
   });
 
-  it("claims with a resize before the keystroke when yielded", () => {
+  it("claims with a resize before the keystroke when yielded", async () => {
     const { client, deliver, sent, sentOf } = fakeClient();
     const onMode = vi.fn();
     render(view({ client, onMode }));
     attached(deliver, "desktop");
     sized(deliver, "desktop");
+    await replayDrawn();
     const terminal = terminals.at(-1)!;
     // 수식 키만 누른 것은 입력이 아니다.
     act(() => void terminal.keyHandler!(keyEvent("Shift", { shiftKey: true })));
@@ -199,14 +203,33 @@ describe("TerminalView", () => {
     expect(sentOf("resize")).toHaveLength(3);
   });
 
-  it("does not claim on automatic replies", () => {
+  it("does not claim on automatic replies", async () => {
     const { client, deliver, sent, sentOf } = fakeClient();
     render(view({ client }));
     attached(deliver, "desktop");
     sized(deliver, "desktop");
+    await replayDrawn();
     act(() => terminals.at(-1)!.emitData("\x1b[?1;2c"));
     expect(sent().at(-1)).toEqual({ type: "write", sessionId: "s1", data: "\x1b[?1;2c" });
     expect(sentOf("resize")).toHaveLength(1);
+  });
+
+  it("does not send the replies xterm makes to queries in the replayed history", async () => {
+    // 지난 출력의 질의(DA·색·커서 위치)에 다시 답하면 그 답이 지금 도는 셸·CLI의 입력에 들어간다
+    // (Linux CI에서 "1;2cecho …"). 재생을 다 그린 뒤의 질의에는 답한다 — 지금 도는 프로그램이 물은 것이다.
+    const { client, deliver, sentOf } = fakeClient();
+    const ready = vi.fn();
+    render(view({ client, onReady: ready }));
+    xtermHarness.hold = true;
+    act(() => deliver({ type: "attached", sessionId: "s1", replay: "PROMPT\x1b[c", sequence: 3, cols: 100, rows: 30, sizeOwner: "desktop" }));
+    const terminal = terminals.at(-1)!;
+    act(() => terminal.emitData("\x1b[?1;2c"));
+    expect(sentOf("write")).toEqual([]);
+    act(() => { for (const parse of xtermHarness.callbacks.splice(0)) parse(); });
+    await waitFor(() => expect(ready).toHaveBeenLastCalledWith(true));
+    act(() => terminal.emitData("\x1b[?1;2c"));
+    act(() => terminal.emitData("a"));
+    expect(sentOf("write").map((message) => (message as { data: string }).data)).toEqual(["\x1b[?1;2c", "a"]);
   });
 
   it("does not claim on a click that ends a selection", () => {
