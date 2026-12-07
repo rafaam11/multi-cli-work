@@ -1,4 +1,5 @@
 import type { GitContext, LocalSessionRecord, TurnProvider } from "./handoff-types";
+import type { ResumeSyncOutcome } from "./resume-prompt";
 import type { TerminalStatus } from "./terminal-types";
 
 export const PC_SNAPSHOT_FORMAT = "multi-cli-work-pc";
@@ -115,6 +116,41 @@ export interface ResumeLocalState {
   branchMismatch: { source: string; local: string | null } | null;
   /** Uncommitted changes at openPath on this PC; null when unread. */
   changedCount: number | null;
+}
+
+/** An agent a resume can start, as this PC knows it. */
+export interface ResumeAgentOption {
+  id: string;
+  label: string;
+  available: boolean;
+}
+
+/**
+ * What the detail window shows before a resume. Only a ready plan carries a token; resuming sends
+ * the token and the agent, never a path.
+ */
+export type ResumePlan =
+  | { state: "not-arrived" }
+  | {
+      state: "missing";
+      /** `git clone <remote>`, only when the handoff carries a plain remote URL. */
+      cloneCommand: string | null;
+      claims: CrossPcClaim[];
+    }
+  | {
+      state: "ready";
+      token: string;
+      here: ResumeLocalState;
+      /** The folder is not a project on this PC yet; resuming registers it. */
+      register: boolean;
+      claims: CrossPcClaim[];
+      agents: ResumeAgentOption[];
+      defaultAgent: string;
+    };
+
+export interface ResumeResult {
+  sessionId: string;
+  sync: ResumeSyncOutcome;
 }
 
 export function emptyDriveStatus(): DriveStatus {
