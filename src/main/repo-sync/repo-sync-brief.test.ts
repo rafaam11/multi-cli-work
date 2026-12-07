@@ -6,7 +6,7 @@ import { repoSyncForSession } from "./repo-sync-brief";
 import type { RepoSyncService } from "./repo-sync-service";
 
 function service(sync: RepoSyncService["sync"]): RepoSyncService {
-  return { sync, last: vi.fn() };
+  return { sync, syncPaths: vi.fn(), last: vi.fn() };
 }
 
 const result: WorkProjectRepoSync = {

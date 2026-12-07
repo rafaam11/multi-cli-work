@@ -289,7 +289,7 @@ function setup(
     previewImport: vi.fn(async () => null),
     applyImport: vi.fn(async () => ({ addedWorkProjects: 0, updatedWorkProjects: 0, addedFolders: 0, missingFolders: [], backupDir: "x" })),
   };
-  const repoSync = { sync: vi.fn(async () => null), last: vi.fn(async () => null) };
+  const repoSync = { sync: vi.fn(async () => null), syncPaths: vi.fn(async () => null), last: vi.fn(async () => null) };
   const handoffSnapshot = { ...emptyLocalHandoffSnapshot(), writtenAt: "2026-12-01T00:00:00.000Z" };
   const driveStatusValue = { ...emptyDriveStatus(), state: "ok" as const };
   const crossPcEntries: CrossPcEntry[] = [];

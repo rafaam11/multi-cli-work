@@ -94,6 +94,43 @@ describe("createRepoSyncService", () => {
     expect(result?.report.pending).toEqual(target.paths.map((candidate) => path.resolve(candidate)));
   });
 
+  it("syncPaths는 같은 경로의 sync와 같은 키로 묶여 HM CLI를 한 번만 부른다", async () => {
+    const gate = deferred<RepoSyncReport | null>();
+    const runCli = vi.fn(() => gate.promise);
+    const service = createRepoSyncService({ resolve: async () => target, root, findCli: async () => CLI, runCli });
+
+    const bySync = service.sync("wp", { force: false, waitMs: 3000 });
+    const byPaths = service.syncPaths("이어받기", target.paths, { force: false, waitMs: 3000 });
+    await vi.waitFor(() => expect(runCli).toHaveBeenCalledTimes(1));
+    gate.resolve(report(target.paths));
+
+    const [a, b] = await Promise.all([bySync, byPaths]);
+    expect(b).toBe(a);
+    expect(runCli).toHaveBeenCalledTimes(1);
+  });
+
+  it("syncPaths(force)는 진행 중인 쿨다운 실행을 기다린 뒤 자기 라벨로 다시 돈다", async () => {
+    const gate = deferred<RepoSyncReport | null>();
+    const runCli = vi.fn().mockReturnValueOnce(gate.promise).mockResolvedValue(report(["D:\\dev\\a"]));
+    const service = createRepoSyncService({ resolve: async () => null, root, findCli: async () => CLI, runCli });
+
+    const auto = service.syncPaths("자동", ["D:\\dev\\a"], { force: false, waitMs: 3000 });
+    const manual = service.syncPaths("이어받기", ["D:\\dev\\a"], { force: true, waitMs: 10_000 });
+    await vi.waitFor(() => expect(runCli).toHaveBeenCalledTimes(1));
+    gate.resolve(report(["D:\\dev\\a"]));
+    await Promise.all([auto, manual]);
+
+    expect(runCli).toHaveBeenCalledTimes(2);
+    expect(runCli.mock.calls[1]?.[1]).toEqual({ paths: ["D:\\dev\\a"], label: "이어받기", force: true, waitMs: 10_000 });
+  });
+
+  it("syncPaths는 빈 경로 목록이면 아무것도 돌리지 않는다", async () => {
+    const runCli = vi.fn();
+    const service = createRepoSyncService({ resolve: async () => null, root, findCli: async () => CLI, runCli });
+    expect(await service.syncPaths("x", [], { force: true })).toBeNull();
+    expect(runCli).not.toHaveBeenCalled();
+  });
+
   it("레포가 없는 업무 프로젝트는 아무것도 돌리지 않는다", async () => {
     const runCli = vi.fn();
     const service = createRepoSyncService({ resolve: async () => ({ label: "x", paths: [] }), root, findCli: async () => CLI, runCli });

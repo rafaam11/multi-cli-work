@@ -37,6 +37,11 @@ export interface SyncRequest {
 
 export interface RepoSyncService {
   sync(workProjectId: string, request: SyncRequest): Promise<WorkProjectRepoSync | null>;
+  /**
+   * 경로 단위 최신화(PC 간 이어받기의 열 위치). `sync`와 같은 키로 겹친 호출을 묶고 force 규칙도 같다.
+   * 경로가 없으면 null.
+   */
+  syncPaths(label: string, paths: string[], request: SyncRequest): Promise<WorkProjectRepoSync | null>;
   /** 네트워크 없이 state.json의 마지막 기록. */
   last(workProjectId: string): Promise<WorkProjectRepoSync | null>;
 }
@@ -83,23 +88,29 @@ export function createRepoSyncService(options: RepoSyncServiceOptions): RepoSync
     return { report: fallback.snapshot(), source: "fallback" };
   };
 
+  const syncPaths = (label: string, paths: string[], request: SyncRequest): Promise<WorkProjectRepoSync | null> => {
+    if (paths.length === 0) return Promise.resolve(null);
+    const key = paths.map((candidate) => repoSyncKey(candidate, platform)).join("|");
+    const running = inFlight.get(key);
+    // 진행 중인 실행이 쿨다운을 지킨 것이라면 버튼(force)은 그 뒤에 다시 돈다. 반대는 그대로 같이 기다린다.
+    if (running && (running.force || !request.force)) return running.promise;
+    const promise = (running ? running.promise.catch(() => null) : Promise.resolve(null))
+      .then(() => run(label, paths, request))
+      .catch(() => null)
+      .finally(() => {
+        if (inFlight.get(key)?.promise === promise) inFlight.delete(key);
+      });
+    inFlight.set(key, { force: request.force, promise });
+    return promise;
+  };
+
   return {
     async sync(workProjectId, request) {
       const target = await options.resolve(workProjectId);
       if (!target || target.paths.length === 0) return null;
-      const key = target.paths.map((candidate) => repoSyncKey(candidate, platform)).join("|");
-      const running = inFlight.get(key);
-      // 진행 중인 실행이 쿨다운을 지킨 것이라면 버튼(force)은 그 뒤에 다시 돈다. 반대는 그대로 같이 기다린다.
-      if (running && (running.force || !request.force)) return running.promise;
-      const promise = (running ? running.promise.catch(() => null) : Promise.resolve(null))
-        .then(() => run(target.label, target.paths, request))
-        .catch(() => null)
-        .finally(() => {
-          if (inFlight.get(key)?.promise === promise) inFlight.delete(key);
-        });
-      inFlight.set(key, { force: request.force, promise });
-      return promise;
+      return syncPaths(target.label, target.paths, request);
     },
+    syncPaths,
     async last(workProjectId) {
       const target = await options.resolve(workProjectId);
       if (!target || target.paths.length === 0) return null;
