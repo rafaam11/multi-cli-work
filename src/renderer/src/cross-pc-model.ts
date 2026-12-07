@@ -1,4 +1,4 @@
-import type { CrossPcEntry, PcSessionSummary } from "@shared/cross-pc-types";
+import type { CrossPcClaim, CrossPcEntry, PcSessionSummary } from "@shared/cross-pc-types";
 import type { RemoteHostView } from "@shared/remote-types";
 import { relativeTime } from "./session-labels";
 
@@ -80,4 +80,40 @@ export function buildCrossPcView(entries: CrossPcEntry[], hosts: RemoteHostView[
     });
   }
   return pcs.sort((left, right) => right.latest - left.latest).map(({ view }) => view);
+}
+
+function timeOf(at: string): number {
+  const t = Date.parse(at);
+  return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
+}
+
+/** The newest claim on one source session, or null; an unparseable claimedAt ranks below any real one. */
+export function latestClaim(claims: readonly CrossPcClaim[], sourceHostId: string, sourceSessionId: string): CrossPcClaim | null {
+  let best: CrossPcClaim | null = null;
+  for (const claim of claims) {
+    if (claim.sourceHostId !== sourceHostId || claim.sourceSessionId !== sourceSessionId) continue;
+    if (best === null || timeOf(claim.claimedAt) > timeOf(best.claimedAt)) best = claim;
+  }
+  return best;
+}
+
+function monthDayTime(at: string): string | null {
+  const t = Date.parse(at);
+  if (Number.isNaN(t)) return null;
+  const d = new Date(t);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/**
+ * "<PC>에서 M/D HH:mm 이어받음", with " · 이후 갱신됨" when the source session's activity now is later
+ * than it was at the resume. `currentLastActivityAt` is null when the source session is not known here.
+ */
+export function claimBadge(claim: CrossPcClaim, currentLastActivityAt: string | null): string {
+  const at = monthDayTime(claim.claimedAt);
+  const base = at === null ? `${claim.byPcName}에서 이어받음` : `${claim.byPcName}에서 ${at} 이어받음`;
+  const then = Date.parse(claim.sourceLastActivityAt);
+  const current = currentLastActivityAt === null ? Number.NaN : Date.parse(currentLastActivityAt);
+  const moved = !Number.isNaN(then) && !Number.isNaN(current) && current > then;
+  return moved ? `${base} · 이후 갱신됨` : base;
 }

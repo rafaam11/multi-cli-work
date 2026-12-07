@@ -2006,6 +2006,25 @@ export function App() {
     requestAnimationFrame(() => terminalCommands.current.get(session.id)?.focus());
   };
 
+  /**
+   * A session opened here from another PC's handoff. Its `created` event may land after the resume
+   * reply, so a miss is tried once more 300 ms later. The resume may also have registered its folder,
+   * and nothing else tells the renderer about that, so the folder list is read again.
+   */
+  const showResumedSession = (sessionId: string) => {
+    void Promise.resolve()
+      .then(() => window.multiCliWork.projects.list())
+      .then(setSnapshot, () => undefined);
+    const reveal = () => {
+      const session = sessionsRef.current.find((candidate) => candidate.id === sessionId);
+      if (!session) return false;
+      revealSessionRef.current(session);
+      requestAnimationFrame(() => terminalCommands.current.get(sessionId)?.focus());
+      return true;
+    };
+    if (!reveal()) window.setTimeout(reveal, 300);
+  };
+
   useEffect(() => {
     if (!pendingRevealSessionId) return;
     const session = sessions.find((candidate) => candidate.id === pendingRevealSessionId);
@@ -2585,6 +2604,7 @@ export function App() {
               onSelectWorkProject={selectWorkProject}
               onStartSession={(project, kind) => void startSession(project, kind)}
               onStartTool={(tool) => void startTool(tool)}
+              onResumed={showResumedSession}
             />
           )}
         </div>

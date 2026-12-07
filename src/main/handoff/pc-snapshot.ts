@@ -7,7 +7,7 @@ import {
   type PcSessionSummary,
   type PcSnapshot,
 } from "../../shared/cross-pc-types";
-import type { LocalHandoffSnapshot, LocalSessionRecord } from "../../shared/handoff-types";
+import { sessionLastActivityAt, type LocalHandoffSnapshot, type LocalSessionRecord } from "../../shared/handoff-types";
 import { toLogicalPath, type LogicalRoots } from "../../shared/logical-path";
 import type { SharedProject } from "../../shared/project-types";
 import { cutUtf16 } from "../../shared/text-cut";
@@ -43,15 +43,6 @@ function timeRank(at: string | undefined): number {
   return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
 }
 
-function lastActivityAt(record: LocalSessionRecord): string {
-  const promptAt = record.lastPrompt?.at;
-  const replyAt = record.lastReply?.at;
-  if (promptAt === undefined && replyAt === undefined) return record.updatedAt;
-  if (promptAt === undefined) return replyAt as string;
-  if (replyAt === undefined) return promptAt;
-  return timeRank(replyAt) > timeRank(promptAt) ? replyAt : promptAt;
-}
-
 function resolveProject(
   record: LocalSessionRecord,
   input: PcSnapshotInput,
@@ -85,7 +76,7 @@ function summarize(record: LocalSessionRecord, input: PcSnapshotInput): PcSessio
     provider: record.provider,
     label: record.label,
     status: record.status,
-    lastActivityAt: lastActivityAt(record),
+    lastActivityAt: sessionLastActivityAt(record),
     closedAt: record.closedAt,
     project: resolveProject(record, input),
     workProject: resolveWorkProject(record, input.workProjects)?.name ?? null,

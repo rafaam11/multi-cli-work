@@ -6275,6 +6275,14 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   white-space: nowrap;
 }
 
+.monitor-claim {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .monitor-status {
   flex: 0 0 auto;
   color: var(--quiet);
@@ -6330,6 +6338,7 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   min-height: 30px;
   align-items: center;
   gap: 12px;
+  row-gap: 0;
   padding: 0 9px;
   border: 0;
   border-radius: 5px;
@@ -6366,6 +6375,17 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
 }
 
 .cross-pc-time {
+  white-space: nowrap;
+}
+
+/* A resume badge takes a second line under the row's four columns. */
+.cross-pc-claim {
+  grid-column: 1 / -1;
+  padding-bottom: 5px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -6499,6 +6519,106 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
 
 .cross-pc-panel-status {
   margin-right: auto;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+.cross-pc-resume {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.cross-pc-resume .cross-pc-panel-section h3 {
+  margin-top: 0;
+}
+
+.cross-pc-resume .cross-pc-panel-meta {
+  overflow-wrap: anywhere;
+}
+
+.cross-pc-resume-clone {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.cross-pc-resume-clone code {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--surface-hover);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cross-pc-resume-claim {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cross-pc-resume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cross-pc-resume button,
+.cross-pc-resume select {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text);
+  background: transparent;
+  font-size: var(--type-ui-size);
+}
+
+.cross-pc-resume button {
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.cross-pc-resume select {
+  max-width: 220px;
+  padding: 4px 8px;
+  background: var(--bg);
+  text-overflow: ellipsis;
+}
+
+.cross-pc-resume button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.cross-pc-resume button.cross-pc-resume-start {
+  border-color: var(--accent);
+  background: var(--surface-accent-soft);
+}
+
+.cross-pc-resume button:disabled,
+.cross-pc-resume select:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.cross-pc-resume-agent {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
   color: var(--muted);
   font-size: var(--type-caption-size);
 }

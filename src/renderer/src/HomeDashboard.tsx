@@ -12,10 +12,12 @@ import { motionDuration, motionEase } from "./motion-tokens";
 import { SessionChips } from "./SessionChips";
 import { ControlOverview } from "./ControlOverview";
 import { CrossPcCard } from "./CrossPcCard";
+import { claimBadge, latestClaim } from "./cross-pc-model";
 import { LiveFlowView } from "./flow/LiveFlowView";
 import { UsageHistoryPanel } from "./UsageHistoryPanel";
 import { recentProjects } from "./recent-folders";
 import { TagChips } from "./TagChips";
+import { useResumeClaims } from "./use-resume-claims";
 import {
   TOOL_AGENT_ID,
   findAgent,
@@ -128,6 +130,8 @@ interface HomeDashboardProps {
   onSelectWorkProject(workProjectId: string): void;
   onStartSession(project: SharedProject, kind: TerminalKind): void;
   onStartTool(tool: ToolCommand): void;
+  /** 다른 PC 세션을 이 PC에서 이어받아 새 세션이 열렸다. */
+  onResumed?(sessionId: string): void;
 }
 
 export function HomeDashboard({
@@ -150,7 +154,9 @@ export function HomeDashboard({
   onSelectWorkProject,
   onStartSession,
   onStartTool,
+  onResumed,
 }: HomeDashboardProps) {
+  const resumeClaims = useResumeClaims();
   const [appVersion, setAppVersion] = useState("");
   const [updaterStatus, setUpdaterStatus] = useState<UpdaterStatus>({ state: "idle" });
   const [viewMode, setViewMode] = useState<HomeViewMode>(readHomeView);
@@ -264,6 +270,11 @@ export function HomeDashboard({
                   const label = sessionLabel(session, peers, agents);
                   const project = projects.find((candidate) => candidate.id === session.projectId) ?? null;
                   const preview = promptPreview(lastPrompts?.[session.id] ?? "");
+                  const claim =
+                    resumeClaims.ownHostId === null
+                      ? null
+                      : latestClaim(resumeClaims.claims, resumeClaims.ownHostId, session.id);
+                  const badge = claim ? claimBadge(claim, resumeClaims.ownActivity[session.id] ?? null) : null;
                   return (
                     <li key={session.id}>
                       <button
@@ -281,6 +292,11 @@ export function HomeDashboard({
                               {preview.line}
                             </span>
                           ) : null}
+                          {badge ? (
+                            <span className="monitor-claim" title={badge}>
+                              {badge}
+                            </span>
+                          ) : null}
                         </span>
                         <SessionChips chips={sessionIndicators?.[session.id]?.chips ?? []} />
                         <span className="monitor-status">
@@ -295,7 +311,7 @@ export function HomeDashboard({
             )}
           </section>
 
-          <CrossPcCard />
+          <CrossPcCard claims={resumeClaims.claims} onResumed={onResumed} />
 
           <section className="home-card" aria-label="CLI 및 업데이트 상태">
             <h2>CLI &amp; 업데이트</h2>

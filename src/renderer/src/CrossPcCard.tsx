@@ -1,7 +1,8 @@
+import type { CrossPcClaim } from "@shared/cross-pc-types";
 import { cutUtf16 } from "@shared/text-cut";
 import { useState } from "react";
 import { CrossPcHandoffPanel } from "./CrossPcHandoffPanel";
-import { buildCrossPcView, type CrossPcProjectRow } from "./cross-pc-model";
+import { buildCrossPcView, claimBadge, latestClaim, type CrossPcProjectRow } from "./cross-pc-model";
 import { relativeTime } from "./session-labels";
 import { useCrossPcHandoff } from "./use-cross-pc-handoff";
 
@@ -21,16 +22,20 @@ function promptLine(text: string): { line: string; title: string } | null {
 function ProjectRow({
   row,
   now,
+  claims,
   selected,
   onSelect,
 }: {
   row: CrossPcProjectRow;
   now: number;
+  claims: readonly CrossPcClaim[];
   selected: boolean;
   onSelect(): void;
 }) {
   const { summary } = row;
   const prompt = summary.lastPrompt ? promptLine(summary.lastPrompt.text) : null;
+  const claim = latestClaim(claims, row.hostId, summary.sessionId);
+  const badge = claim ? claimBadge(claim, summary.lastActivityAt) : null;
   return (
     <li>
       <button type="button" className={`cross-pc-row${selected ? " selected" : ""}`} onClick={onSelect}>
@@ -44,13 +49,25 @@ function ProjectRow({
           <span className="cross-pc-prompt cross-pc-prompt-none">요청 기록 없음</span>
         )}
         <span className="cross-pc-time">{relativeTime(summary.lastActivityAt, now)}</span>
+        {badge ? (
+          <span className="cross-pc-claim" title={badge}>
+            {badge}
+          </span>
+        ) : null}
       </button>
     </li>
   );
 }
 
+interface Props {
+  /** Every PC's resume claims; a row shows the newest claim on its session. */
+  claims?: readonly CrossPcClaim[];
+  /** A session was opened on this PC from a detail window. */
+  onResumed?(sessionId: string): void;
+}
+
 /** "다른 PC에서 하던 일" — other PCs' recent projects. Renders nothing when there are none. */
-export function CrossPcCard() {
+export function CrossPcCard({ claims = [], onResumed }: Props) {
   const { pcs, hosts } = useCrossPcHandoff();
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<{ hostId: string; key: string } | null>(null);
@@ -81,6 +98,7 @@ export function CrossPcCard() {
                   key={row.key}
                   row={row}
                   now={now}
+                  claims={claims}
                   selected={selected?.hostId === row.hostId && selected.key === row.key}
                   onSelect={() => setSelected({ hostId: row.hostId, key: row.key })}
                 />
@@ -108,6 +126,10 @@ export function CrossPcCard() {
           summary={selectedRow.summary}
           others={selectedRow.others}
           onClose={() => setSelected(null)}
+          onResumed={(sessionId) => {
+            setSelected(null);
+            onResumed?.(sessionId);
+          }}
         />
       ) : null}
     </section>

@@ -1,10 +1,11 @@
 import type { AgentView } from "@shared/agent-types";
 import type { MultiCliWorkApi, TerminalSessionView, UpdaterStatus } from "@shared/api-types";
-import type { CrossPcEntry, PcSessionSummary } from "@shared/cross-pc-types";
+import { emptyDriveStatus, type CrossPcClaim, type CrossPcEntry, type PcSessionSummary, type ResumePlan } from "@shared/cross-pc-types";
+import { emptyLocalHandoffSnapshot, type LocalSessionRecord } from "@shared/handoff-types";
 import type { SharedProject } from "@shared/project-types";
 import { DEFAULT_PROJECT_CATEGORIES } from "@shared/settings-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOME_VIEW_KEY, HomeDashboard, type ActivityEntry } from "./HomeDashboard";
 
@@ -429,12 +430,13 @@ describe("HomeDashboard", () => {
       };
     }
 
-    function installPcApis(entries: CrossPcEntry[]): void {
+    function installPcApis(entries: CrossPcEntry[], handoff: Record<string, unknown> = {}): void {
       installUpdatesApi();
       const api = window.multiCliWork as unknown as Record<string, unknown>;
       api.handoff = {
         listPcs: vi.fn().mockResolvedValue(entries),
         onPcsChanged: vi.fn(() => () => undefined),
+        ...handoff,
       };
       api.remoteHosts = {
         list: vi.fn().mockResolvedValue([]),
@@ -475,6 +477,93 @@ describe("HomeDashboard", () => {
       render(<HomeDashboard {...baseProps()} />);
       await screen.findByText("v1.0.1");
       expect(screen.queryByText("다른 PC에서 하던 일")).not.toBeInTheDocument();
+    });
+
+    function claimOf(overrides: Partial<CrossPcClaim> = {}): CrossPcClaim {
+      return {
+        sourceHostId: "host-a",
+        sourceSessionId: "s1",
+        // Local time, so the badge text does not depend on the test machine's time zone.
+        claimedAt: new Date(2026, 11, 1, 21, 3).toISOString(),
+        sourceLastActivityAt: "2026-12-01T09:00:00.000Z",
+        byHostId: "host-home",
+        byPcName: "집-데스크톱",
+        ...overrides,
+      };
+    }
+
+    function localRecord(sessionId: string, promptAt: string): LocalSessionRecord {
+      return {
+        sessionId,
+        kind: "claude",
+        provider: "claude",
+        label: sessionId,
+        status: "idle",
+        cwd: atlas.rootPath,
+        projectId: atlas.id,
+        providerConversationId: null,
+        lastPrompt: { text: "요청", at: promptAt, turnKey: null, truncated: false },
+        lastReply: null,
+        replyMatchesPrompt: false,
+        git: null,
+        updatedAt: promptAt,
+        closedAt: null,
+      };
+    }
+
+    it("badges a cross-PC row that some PC resumed", async () => {
+      const at = new Date(Date.now() - 3 * 3_600_000).toISOString();
+      installPcApis([pcEntry([pcSession(at)])], {
+        claims: vi.fn().mockResolvedValue([claimOf({ sourceLastActivityAt: at })]),
+      });
+      render(<HomeDashboard {...baseProps()} />);
+      const row = await screen.findByRole("button", { name: /multi-cli-work/ });
+      await waitFor(() => expect(row).toHaveTextContent("집-데스크톱에서 12/1 21:03 이어받음"));
+      expect(row).not.toHaveTextContent("이후 갱신됨");
+    });
+
+    it("badges this PC's monitor row when another PC resumed that session", async () => {
+      installPcApis([], {
+        claims: vi.fn().mockResolvedValue([claimOf({ sourceHostId: "host-own", sourceSessionId: "s-1" })]),
+        driveStatus: vi.fn().mockResolvedValue({ ...emptyDriveStatus(), hostId: "host-own" }),
+        onDriveStatusChanged: vi.fn(() => () => undefined),
+        local: vi.fn().mockResolvedValue({
+          ...emptyLocalHandoffSnapshot(),
+          sessions: [localRecord("s-1", "2026-12-01T10:00:00.000Z"), localRecord("s-2", "2026-12-01T10:00:00.000Z")],
+        }),
+        onChanged: vi.fn(() => () => undefined),
+      });
+      const mine = makeSession({ id: "s-1", name: "Mine" });
+      const other = makeSession({ id: "s-2", name: "Other" });
+      render(<HomeDashboard {...baseProps()} sessions={[mine, other]} />);
+      const row = screen.getByRole("button", { name: "Mine 세션으로 이동" });
+      await waitFor(() => expect(row).toHaveTextContent("집-데스크톱에서 12/1 21:03 이어받음 · 이후 갱신됨"));
+      expect(screen.getByRole("button", { name: "Other 세션으로 이동" })).not.toHaveTextContent("이어받음");
+    });
+
+    it("passes a resumed session up and closes the detail window", async () => {
+      const plan: ResumePlan = {
+        state: "ready",
+        token: "token-1",
+        here: { openPath: "D:\\dev\\multi-cli-work", openKind: "root", branch: "feat/cross-pc-handoff", branchMismatch: null, changedCount: 0 },
+        register: false,
+        claims: [],
+        agents: [{ id: "claude", label: "Claude Code", available: true }],
+        defaultAgent: "claude",
+      };
+      const resume = vi.fn().mockResolvedValue({ sessionId: "resumed-1", sync: { state: "up-to-date" } });
+      installPcApis([pcEntry([pcSession(new Date(Date.now() - 3 * 3_600_000).toISOString())])], {
+        read: vi.fn().mockResolvedValue(null),
+        resumePlan: vi.fn().mockResolvedValue(plan),
+        resume,
+      });
+      const onResumed = vi.fn();
+      render(<HomeDashboard {...baseProps()} onResumed={onResumed} />);
+      fireEvent.click(await screen.findByRole("button", { name: /multi-cli-work/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "이 PC에서 이어받기" }));
+      await waitFor(() => expect(onResumed).toHaveBeenCalledWith("resumed-1"));
+      expect(resume).toHaveBeenCalledWith("token-1", "claude");
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     });
   });
 });

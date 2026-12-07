@@ -1,7 +1,7 @@
-import type { CrossPcEntry, PcSessionSummary } from "@shared/cross-pc-types";
+import type { CrossPcClaim, CrossPcEntry, PcSessionSummary } from "@shared/cross-pc-types";
 import type { RemoteHostLink, RemoteHostView } from "@shared/remote-types";
 import { describe, expect, it } from "vitest";
-import { buildCrossPcView, projectKey } from "./cross-pc-model";
+import { buildCrossPcView, claimBadge, latestClaim, projectKey } from "./cross-pc-model";
 
 const NOW = Date.parse("2026-12-01T12:00:00.000Z");
 const MIN = 60_000;
@@ -192,5 +192,64 @@ describe("buildCrossPcView", () => {
     expect(a.statusLabel).toBe("응답 없음");
     expect(b.status).toBe("off");
     expect(b.statusLabel).toBe("꺼짐");
+  });
+});
+
+function claimOf(overrides: Partial<CrossPcClaim> = {}): CrossPcClaim {
+  return {
+    sourceHostId: "office",
+    sourceSessionId: "s1",
+    // Local time, so the expected "M/D HH:mm" does not depend on the test machine's time zone.
+    claimedAt: new Date(2026, 11, 1, 21, 3).toISOString(),
+    sourceLastActivityAt: "2026-12-01T10:00:00.000Z",
+    byHostId: "home",
+    byPcName: "집-데스크톱",
+    ...overrides,
+  };
+}
+
+describe("latestClaim", () => {
+  it("picks the newest claim of the given source session", () => {
+    const older = claimOf({ claimedAt: new Date(2026, 10, 30, 9, 0).toISOString(), byPcName: "노트북" });
+    const newer = claimOf();
+    const other = claimOf({ sourceSessionId: "s2", claimedAt: new Date(2026, 11, 2, 9, 0).toISOString() });
+    const otherHost = claimOf({ sourceHostId: "lab", claimedAt: new Date(2026, 11, 3, 9, 0).toISOString() });
+    expect(latestClaim([older, other, newer, otherHost], "office", "s1")).toBe(newer);
+    expect(latestClaim([older, other], "office", "s3")).toBeNull();
+  });
+
+  it("ranks an unparseable claimedAt below any real one", () => {
+    const broken = claimOf({ claimedAt: "not a date", byPcName: "고장" });
+    const real = claimOf();
+    expect(latestClaim([broken, real], "office", "s1")).toBe(real);
+    expect(latestClaim([real, broken], "office", "s1")).toBe(real);
+  });
+});
+
+describe("claimBadge", () => {
+  it("names the PC and the local time it resumed", () => {
+    expect(claimBadge(claimOf(), "2026-12-01T10:00:00.000Z")).toBe("집-데스크톱에서 12/1 21:03 이어받음");
+  });
+
+  it("adds 이후 갱신됨 when the source moved on after the resume", () => {
+    expect(claimBadge(claimOf(), "2026-12-01T10:00:01.000Z")).toBe("집-데스크톱에서 12/1 21:03 이어받음 · 이후 갱신됨");
+  });
+
+  it("does not claim an update when a time is unknown or unparseable", () => {
+    expect(claimBadge(claimOf(), null)).toBe("집-데스크톱에서 12/1 21:03 이어받음");
+    expect(claimBadge(claimOf(), "not a date")).toBe("집-데스크톱에서 12/1 21:03 이어받음");
+    expect(claimBadge(claimOf({ sourceLastActivityAt: "not a date" }), "2026-12-02T00:00:00.000Z")).toBe(
+      "집-데스크톱에서 12/1 21:03 이어받음",
+    );
+  });
+
+  it("leaves the time out when claimedAt cannot be read", () => {
+    expect(claimBadge(claimOf({ claimedAt: "not a date" }), null)).toBe("집-데스크톱에서 이어받음");
+  });
+
+  it("pads hours and minutes", () => {
+    expect(claimBadge(claimOf({ claimedAt: new Date(2026, 0, 5, 7, 4).toISOString() }), null)).toBe(
+      "집-데스크톱에서 1/5 07:04 이어받음",
+    );
   });
 });
