@@ -19,11 +19,14 @@ const echo = (text: string) => (WINDOWS ? `Write-Output ${text}` : `echo ${text}
 /**
  * 셸이 터미널에 장치 속성(DA1)을 묻는다. Linux에서는 호스트·원격 xterm이 저절로 답한다. Windows의 내장 ConPTY는
  * 이 질의를 스스로 답해 그 답을 셸 입력에 넣는다. 어느 쪽이든 답은 셸 입력으로 돌아오므로, 다음 명령 앞에 붙지
- * 않게 같은 줄에서 읽어 비운다(Linux는 두 xterm의 답을 1초 동안 받는다).
+ * 않게 같은 줄에서 읽어 비운다. Linux는 두 xterm의 답(각각 `c`로 끝난다)을 하나씩 끝까지 받는다 — 가려진 창의
+ * xterm은 타이머가 느려져 1초 넘게 늦게 답하기도 하고, 그 답이 다음 테스트의 명령 앞에 붙었다(CI ubuntu-22.04).
  */
 const DEVICE_ATTRIBUTES_QUERY = WINDOWS
-  ? "[Console]::Write([char]27 + '[c'); while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }"
-  : "printf '\\033[c'; read -rs -t 1 -n 64";
+  ? "[Console]::Write([char]27 + '[c'); while ([Console]::KeyAvailable) { $null = [Console]::ReadKey($true) }; Write-Output ('MCW_DA_DRAINED_' + (40+2))"
+  : "printf '\\033[c'; read -rs -d c -t 5; read -rs -d c -t 5; echo MCW_DA_DRAINED_$((40+2))";
+/** 위 명령이 답을 다 읽고 끝났다는 출력 줄. 명령 글자에는 없는 값이라 명령 줄이 접혀도 헷갈리지 않는다. */
+const DEVICE_ATTRIBUTES_DRAINED = /^MCW_DA_DRAINED_42$/;
 /** 원격 xterm(FitAddon)이 스크롤바 자리로 빼는 폭 — 데스크 화면은 overviewRuler를 쓰지 않는다. */
 const SCROLLBAR_WIDTH = 14;
 
@@ -402,6 +405,10 @@ test.describe.serial("Remote PC window sizing", () => {
       await page.waitForTimeout(100);
     }
     await expect(remote.getByRole("button", { name: /크기 사용 중/ })).toHaveCount(0);
+    // 셸이 답을 다 읽고 끝났다 — 늦게 온 답이 다음 테스트의 명령 앞에 붙지 않는다.
+    await expect(
+      remote.locator(".d-terminal .xterm-rows > div").filter({ hasText: DEVICE_ATTRIBUTES_DRAINED }),
+    ).not.toHaveCount(0, { timeout: 15_000 });
   });
 
   test("reopens the remote window where it was", async () => {
