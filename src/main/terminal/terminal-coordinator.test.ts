@@ -15,6 +15,7 @@ import type {
 import { appendSessionLog, readAppState, readSessionLog } from "../state/app-state";
 import type { BuiltinAgentId } from "../../shared/agent-types";
 import { BUILTIN_AGENTS } from "../agents/builtin-agents";
+import { SessionMarksStore } from "../state/session-marks";
 import type { SessionFollowUp } from "../../shared/follow-up";
 import { TerminalCoordinator, type SessionMarksGateway, type TerminalWorkerGateway } from "./terminal-coordinator";
 
@@ -1789,7 +1790,29 @@ describe("follow-up marks", () => {
     const marks = memoryMarks({ "session-1": "continue", gone: "done" });
     const second = await coordinator(root, new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
     expect(second.instance.list()[0].followUp).toBe("continue");
-    expect(marks.load).toHaveBeenCalledWith(new Set(["session-1"]));
+    expect(marks.load).toHaveBeenCalledWith(new Set(["session-1"]), { prune: true });
+  });
+
+  it("keeps marks of sessions newer than the backup when state.json falls back to it", async () => {
+    const root = await tempRoot();
+    const first = await coordinator(root);
+    await first.instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    await first.instance.flush();
+    await first.instance.shutdown();
+    // 백업에는 session-1만 있다. 그 뒤에 생긴 세션의 표시는 백업이 모를 뿐 아직 살아 있다.
+    const statePath = path.join(root, "state.json");
+    await fs.copyFile(statePath, `${statePath}.bak`);
+    await fs.writeFile(statePath, "broken", "utf8");
+    const marksPath = path.join(root, "session-marks.json");
+    const store = new SessionMarksStore(marksPath);
+    await store.set("session-1", "done");
+    await store.set("session-newer", "continue");
+    const before = await fs.readFile(marksPath, "utf8");
+
+    const second = await coordinator(root, new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks: store });
+
+    expect(second.instance.list()[0].followUp).toBe("done");
+    expect(await fs.readFile(marksPath, "utf8")).toBe(before);
   });
 
   it("starts without marks when the marks file cannot be read", async () => {

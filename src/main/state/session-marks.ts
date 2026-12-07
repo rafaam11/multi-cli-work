@@ -27,13 +27,16 @@ export class SessionMarksStore {
     this.queue = result.catch(() => undefined);
     return result;
   }
-  /** knownIds에 없는 세션의 표시는 버리고, 버린 것이 있으면 줄인 파일을 쓴다(쓰기 실패는 삼킨다). */
-  load(knownIds: ReadonlySet<string>): Promise<Record<string, SessionFollowUp>> {
+  /**
+   * knownIds에 있는 세션의 표시만 돌려준다. 버린 것이 있으면 줄인 파일을 쓴다(쓰기 실패는 삼킨다).
+   * prune이 false면 파일은 그대로 둔다 — knownIds가 백업처럼 온전하지 않은 목록에서 왔을 때다.
+   */
+  load(knownIds: ReadonlySet<string>, { prune = true }: { prune?: boolean } = {}): Promise<Record<string, SessionFollowUp>> {
     return this.serial(async () => {
       const { value } = await readJsonStore(spec, this.filePath);
       const kept: Record<string, SessionFollowUp> = {};
       for (const [id, mark] of Object.entries(value.marks)) if (knownIds.has(id)) kept[id] = mark;
-      if (Object.keys(kept).length !== Object.keys(value.marks).length) {
+      if (prune && Object.keys(kept).length !== Object.keys(value.marks).length) {
         try {
           await updateJsonStore(spec, this.filePath, current => {
             const marks: Record<string, SessionFollowUp> = {};

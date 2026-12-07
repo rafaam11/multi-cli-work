@@ -36,6 +36,14 @@ describe("SessionMarksStore", () => {
     expect(await store.load(new Set(["a"]))).toEqual({ a: "continue" });
     expect((await readFile(file)).marks).toEqual({ a: "continue" });
   });
+  it("returns only known marks and leaves the file untouched when told not to prune", async () => {
+    const { store, file } = await setup();
+    await store.set("a", "continue");
+    await store.set("newer", "done");
+    const before = await fs.readFile(file, "utf8");
+    expect(await store.load(new Set(["a"]), { prune: false })).toEqual({ a: "continue" });
+    expect(await fs.readFile(file, "utf8")).toBe(before);
+  });
   it("does not rewrite the file when there is nothing to prune", async () => {
     const { store, file } = await setup();
     await store.set("a", "continue");

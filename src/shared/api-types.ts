@@ -280,16 +280,16 @@ export interface ForkTerminalInput {
   rows: number;
 }
 
-/**
- * Every saved grid in one write. They travel together because a single drag can touch both — a tab
- * dragged out of a folder view and into the workspace, or a pane moved between the workspace and
- * the hidden shelf — and two writes would let a crash split them.
- */
 export interface SetFollowUpInput {
   sessionId: string;
   followUp: SessionFollowUp | null;
 }
 
+/**
+ * Every saved grid in one write. They travel together because a single drag can touch both — a tab
+ * dragged out of a folder view and into the workspace, or a pane moved between the workspace and
+ * the hidden shelf — and two writes would let a crash split them.
+ */
 export interface SlotViewsInput {
   folderViews: Record<string, SlotViewState>;
   workspace: SlotViewState;

@@ -116,7 +116,8 @@ export interface TerminalWorkerGateway {
 
 /** 세션별 "계속"·"끝" 표시의 저장소. state.json과 별개 파일이라 코디네이터가 view에만 얹는다. */
 export interface SessionMarksGateway {
-  load(knownIds: ReadonlySet<string>): Promise<Record<string, SessionFollowUp>>;
+  /** knownIds에 있는 표시만 돌려준다. 나머지는 파일에서도 지우되, prune이 false면 그대로 둔다. */
+  load(knownIds: ReadonlySet<string>, options?: { prune?: boolean }): Promise<Record<string, SessionFollowUp>>;
   set(sessionId: string, followUp: SessionFollowUp | null): Promise<void>;
 }
 
@@ -277,8 +278,12 @@ export class TerminalCoordinator {
     this.hiddenIds = this.knownSessionIds(snapshot.state.hiddenPanes?.slots ?? []);
     if (this.options.marks) {
       // 표시 파일을 못 읽어도 세션은 뜬다 — 표시만 없는 채로 시작한다.
+      // 세션 목록이 state.json 본 파일에서 왔을 때만 목록에 없는 표시를 파일에서 지운다. 백업이나 빈
+      // 상태에서 왔으면 그보다 새 세션의 표시가 목록에 없을 뿐이라, 지우면 되돌릴 수 없다.
       try {
-        const marks = await this.options.marks.load(new Set(this.views.keys()));
+        const marks = await this.options.marks.load(new Set(this.views.keys()), {
+          prune: snapshot.source === "primary",
+        });
         for (const [id, followUp] of Object.entries(marks)) {
           const view = this.views.get(id);
           if (view) view.followUp = followUp;
