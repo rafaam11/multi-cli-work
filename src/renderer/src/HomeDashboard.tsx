@@ -281,8 +281,10 @@ export function HomeDashboard({
                       >
                         <span className={`status-dot status-${session.status}`} aria-hidden="true" />
                         <span className="monitor-copy">
-                          <span className="monitor-name">{label}</span>
-                          <FollowUpMark followUp={session.followUp} />
+                          <span className="monitor-title">
+                            <span className="monitor-name">{label}</span>
+                            <FollowUpMark followUp={session.followUp} />
+                          </span>
                           <span className="monitor-project">{project ? projectName(project) : "도구"}</span>
                           {preview ? (
                             <span className="monitor-last-prompt" title={preview.title}>

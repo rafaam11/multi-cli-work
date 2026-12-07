@@ -6139,8 +6139,11 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
 }
 
 .home-follow-up h2 {
-  margin: 0 0 8px;
-  font-size: 13px;
+  margin: 0 0 10px;
+  color: var(--muted);
+  font: var(--type-secondary-semibold);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
 .home-follow-up ul {
@@ -6157,8 +6160,19 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   gap: 8px;
   width: 100%;
   min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--text);
+  background: transparent;
   text-align: left;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.home-follow-up-row:hover {
+  background: var(--surface-hover);
 }
 
 .home-follow-up-name,
@@ -6170,10 +6184,12 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
 
 .home-follow-up-name {
   flex: 0 1 auto;
+  min-width: 6em;
 }
 
 .home-follow-up-where {
   flex: 1 1 0;
+  min-width: 4em;
   color: var(--muted);
 }
 
@@ -6315,7 +6331,19 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   overflow: hidden;
 }
 
+.monitor-title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.monitor-title .follow-up-mark {
+  flex: none;
+}
+
 .monitor-name {
+  min-width: 0;
   overflow: hidden;
   color: var(--text);
   font-size: var(--type-ui-size);
