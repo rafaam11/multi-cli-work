@@ -22,6 +22,7 @@ import {
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { AgentIcon, agentAccentClass } from "./brand-icons";
+import { FollowUpMark } from "./FollowUpMark";
 import { MAX_LAYOUT_SLOTS } from "./grid-layouts";
 import type { PaneContext } from "./pane-context";
 import { SessionChips } from "./SessionChips";
@@ -278,6 +279,7 @@ export function PaneHeader({
             {label}
           </span>
         )}
+        {!renaming && session.followUp === "done" ? <FollowUpMark followUp="done" /> : null}
         {indicators ? <SessionChips chips={indicators.chips} /> : null}
         {remoteSizeDevice ? (
           // 원격에서 크기를 맞추는 동안 이 패인의 줄바꿈은 어긋나 보인다 — 왜 그런지와 되돌리는 길을 함께 둔다.

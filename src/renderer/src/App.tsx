@@ -1692,6 +1692,7 @@ export function App() {
             onScreen,
             status: session.status,
             agent: session.kind,
+            ...(session.followUp ? { followUp: session.followUp } : {}),
           };
         })
         .filter((row): row is PaneRow => row !== null);

@@ -38,6 +38,7 @@ import {
   type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import { FollowUpMark } from "./FollowUpMark";
 import { DocumentRow, SessionRow } from "./PaneRows";
 import { reorderIds, type DropPosition } from "./project-order";
 import { reorderWorkProjects } from "./work-project-order";
@@ -615,6 +616,7 @@ export function ProjectSidebar({
             <DocumentPaneIcon kind={row.document} size={13} />
           )}
           <span className="session-name">{row.label}</span>
+          {row.kind === "session" ? <FollowUpMark followUp={row.followUp} /> : null}
           {row.kind === "session" && row.status === "working" ? (
             <span className="session-status">{statusLabels.working}</span>
           ) : null}

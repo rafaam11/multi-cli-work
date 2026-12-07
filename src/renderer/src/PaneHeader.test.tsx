@@ -109,6 +109,20 @@ describe("PaneHeader session ID", () => {
   });
 });
 
+describe("PaneHeader follow-up mark", () => {
+  it("shows the done mark beside a done session's name only", () => {
+    renderHeader(makeSession({ followUp: "done" }));
+    expect(screen.getByTitle("끝낸 세션")).toBeInTheDocument();
+    cleanup();
+    renderHeader(makeSession({ followUp: "continue" }));
+    expect(screen.queryByTitle("이어서 할 세션")).toBeNull();
+    expect(screen.queryByTitle("끝낸 세션")).toBeNull();
+    cleanup();
+    renderHeader(makeSession());
+    expect(screen.queryByTitle("끝낸 세션")).toBeNull();
+  });
+});
+
 describe("PaneHeader indicators", () => {
   it("draws a reported progress as a bar filled to its value", () => {
     const { container } = renderHeader(makeSession({ status: "working" }), {

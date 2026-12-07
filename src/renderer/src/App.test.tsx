@@ -1209,6 +1209,37 @@ describe("folder workspace", () => {
     await waitFor(() => expect(harness.api.projects.reveal).toHaveBeenCalledWith(atlas.id));
   });
 
+  it("follows a mark set elsewhere into the sidebar and the pane header", async () => {
+    const harness = createApi({
+      savedViews: {
+        workspace: { layoutId: "auto", slots: [powershellSession.id] },
+        hiddenPanes: { layoutId: "auto", slots: [claudeSession.id] },
+      },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "숨김 열기 (패인 1개)" }));
+    await screen.findByRole("region", { name: "Claude Code" });
+    const group = () =>
+      within(screen.getByRole("navigation", { name: "프로젝트" })).getByRole("group", { name: "Atlas 패인" });
+
+    await act(async () => {
+      harness.emit({
+        type: "follow-up",
+        sessionId: claudeSession.id,
+        session: { ...claudeSession, followUp: "done" },
+      });
+    });
+    expect(within(group()).getByTitle("끝낸 세션")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Claude Code" })).getByTitle("끝낸 세션")).toBeInTheDocument();
+
+    await act(async () => {
+      harness.emit({ type: "follow-up", sessionId: claudeSession.id, session: { ...claudeSession } });
+    });
+    expect(within(group()).queryByTitle("끝낸 세션")).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Claude Code" })).queryByTitle("끝낸 세션")).toBeNull();
+  });
+
   it("lists a session announced by a created event even though this window never started it", async () => {
     const harness = createApi({ sessions: [powershellSession] });
     window.multiCliWork = harness.api;

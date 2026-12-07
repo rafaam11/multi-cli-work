@@ -1,5 +1,6 @@
 import type { AgentId } from "@shared/agent-types";
 import type { TerminalSessionView } from "@shared/api-types";
+import type { SessionFollowUp } from "@shared/follow-up";
 import type { TerminalStatus } from "@shared/terminal-types";
 import { FileText, GitCompare, GitPullRequest, Network } from "lucide-react";
 import type { ReactNode } from "react";
@@ -52,7 +53,7 @@ interface PaneRowBase {
 }
 
 export type PaneRow =
-  | (PaneRowBase & { kind: "session"; status: TerminalStatus; agent: AgentId })
+  | (PaneRowBase & { kind: "session"; status: TerminalStatus; agent: AgentId; followUp?: SessionFollowUp })
   | (PaneRowBase & { kind: "document"; document: DocumentKind; dirty: boolean });
 
 /**

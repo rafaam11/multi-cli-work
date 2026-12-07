@@ -9806,3 +9806,19 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
 }
 
 .flow-linear-issue-state { color: var(--muted); }
+
+/* 세션 이름 옆의 이어서 할(🔒)·끝낸(✓) 표시. 이름이 잘려도 이 표시는 줄어들지 않는다. */
+.follow-up-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.follow-up-continue {
+  color: var(--accent);
+}
+
+.follow-up-done {
+  color: var(--muted);
+  opacity: 0.6;
+}

@@ -2,6 +2,7 @@ import type { AgentView } from "@shared/agent-types";
 import type { SessionAttention, TerminalSessionView } from "@shared/api-types";
 import { GitBranch, Wrench } from "lucide-react";
 import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
+import { FollowUpMark } from "./FollowUpMark";
 import { SessionNameInput } from "./SessionNameInput";
 import { AgentIcon } from "./brand-icons";
 import { DocumentPaneIcon, paneRowClassOf, type DocumentPane } from "./pane-items";
@@ -134,6 +135,7 @@ export function SessionRow({
           {tool ? <Wrench size={14} /> : <AgentIcon agent={agent} size={14} />}
           <PlaceMarks place={place} branch={branch} hidden={placeRepeated} />
           <span className="session-name">{label}</span>
+          <FollowUpMark followUp={session.followUp} />
           {attention ? (
             <span className={`unread-dot unread-${attention}`} title="응답 대기" aria-hidden="true" />
           ) : null}
