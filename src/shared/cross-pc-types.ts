@@ -3,6 +3,7 @@ import type { TerminalStatus } from "./terminal-types";
 
 export const PC_SNAPSHOT_FORMAT = "multi-cli-work-pc";
 export const PC_HANDOFF_FORMAT = "multi-cli-work-handoff";
+export const PC_CLAIMS_FORMAT = "multi-cli-work-claims";
 export const CROSS_PC_VERSION = 1;
 export const CROSS_PC_ID_PATTERN = /^[A-Za-z0-9-]{1,64}$/;
 
@@ -53,6 +54,30 @@ export interface PcHandoffFile {
   replyMatchesPrompt: boolean;
   git: GitContext | null; // includes changedFiles
   authored: null; // always null until P4
+}
+
+/** One resume of another PC's session. Ids and times only: no project name, path or text. */
+export interface PcClaim {
+  sourceHostId: string;
+  sourceSessionId: string;
+  claimedAt: string;
+  /** The source session's lastActivityAt when it was resumed; later activity reads as "이후 갱신됨". */
+  sourceLastActivityAt: string;
+}
+
+export interface PcClaimsFile {
+  // claims.json, written by the PC that resumed
+  format: typeof PC_CLAIMS_FORMAT;
+  version: 1;
+  hostId: string;
+  writtenAt: string;
+  claims: PcClaim[]; // newest claimedAt first
+}
+
+/** A claim as the app shows it, with the PC that resumed. */
+export interface CrossPcClaim extends PcClaim {
+  byHostId: string;
+  byPcName: string;
 }
 
 export interface CrossPcEntry {
