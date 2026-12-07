@@ -45,6 +45,26 @@ import { lastReplaySize, sizeMarker } from "../../shared/terminal-replay";
 import { DEFAULT_TERMINAL_SIZE } from "../../shared/terminal-types";
 import { stripTerminalControls } from "../../shared/terminal-text";
 
+/**
+ * 지난 저장본과 비교해, 숨김에서 작업공간으로 나왔거나 어느 폴더 그리드에도 없다가 새로 놓인 ✓ 세션.
+ * 폴더 그리드 조건은 "새로 놓임"만 본다. 표시를 붙이는 순간에는 세션이 이미 그리드에 있으니,
+ * 렌더러가 치우기 전에 도착한 저장이 ✓를 지우지 않는다.
+ */
+function doneSessionsPutBack(
+  previous: Pick<AppStateV1, "folderViews" | "hiddenPanes">,
+  next: { folderViews: Record<string, SlotViewState>; workspace: SlotViewState },
+  done: ReadonlySet<string>,
+): string[] {
+  const wasHidden = new Set(previous.hiddenPanes?.slots ?? []);
+  const wasOnFolder = new Set(Object.values(previous.folderViews ?? {}).flatMap((view) => view.slots));
+  const putBack = new Set<string>();
+  for (const id of next.workspace.slots) if (id !== null && wasHidden.has(id)) putBack.add(id);
+  for (const view of Object.values(next.folderViews)) {
+    for (const id of view.slots) if (id !== null && !wasOnFolder.has(id)) putBack.add(id);
+  }
+  return [...putBack].filter((id) => done.has(id));
+}
+
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const LOG_TRIM_SLACK_BYTES = 256 * 1024;
 const DEFAULT_LOG_FLUSH_MS = 100;
@@ -689,16 +709,33 @@ export class TerminalCoordinator {
       ]),
     );
     const shelf = (view: SlotViewState) => ({ layoutId: view.layoutId, slots: known(view.slots) });
+    const workspace = shelf(input.workspace);
+    // 잠금 아래에서 읽은 지난 저장본. 비교는 저장 직전 값으로 해야 겹친 저장에도 어긋나지 않는다.
+    let previous: Pick<AppStateV1, "folderViews" | "hiddenPanes"> = {};
     const state = await updateAppState(
-      (current) => ({
-        ...current,
-        folderViews: Object.keys(folderViews).length > 0 ? folderViews : undefined,
-        workspace: shelf(input.workspace),
-        hiddenPanes: shelf(input.hiddenPanes),
-      }),
+      (current) => {
+        previous = { folderViews: current.folderViews, hiddenPanes: current.hiddenPanes };
+        return {
+          ...current,
+          folderViews: Object.keys(folderViews).length > 0 ? folderViews : undefined,
+          workspace,
+          hiddenPanes: shelf(input.hiddenPanes),
+        };
+      },
       { statePath: this.options.statePath },
     );
     this.updateHidden(this.knownSessionIds(input.hiddenPanes.slots));
+    const done = new Set<string>();
+    for (const [id, view] of this.views) if (view.followUp === "done") done.add(id);
+    if (done.size > 0) {
+      for (const id of doneSessionsPutBack(previous, { folderViews, workspace }, done)) {
+        try {
+          await this.setFollowUp(id, null);
+        } catch (error) {
+          this.reportAsyncError("Follow-up clear failed", error);
+        }
+      }
+    }
     return { state, source: "primary" as const, writable: true };
   }
 

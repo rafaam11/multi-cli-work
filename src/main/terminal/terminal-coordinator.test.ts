@@ -1924,6 +1924,69 @@ describe("follow-up marks", () => {
     await second.instance.resume({ sessionId: "session-1", cols: 80, rows: 24 });
     expect(second.worker.create).toHaveBeenCalledTimes(1);
   });
+
+  const empty = { layoutId: "auto", slots: [] as (string | null)[] };
+  const markedCoordinator = async (initial: Record<string, SessionFollowUp> = {}) => {
+    const marks = memoryMarks(initial);
+    const made = await coordinator(await tempRoot(), new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
+    await made.instance.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    return { ...made, marks };
+  };
+
+  it("clears ✓ when a done session is put back on 작업공간", async () => {
+    const { instance, marks } = await markedCoordinator();
+    await instance.setFollowUp("session-1", "done");
+    await instance.setSlotViews({ folderViews: {}, workspace: empty, hiddenPanes: { layoutId: "auto", slots: ["session-1"] } });
+    expect(instance.list()[0].followUp).toBe("done");
+    const events: TerminalEvent[] = [];
+    instance.onEvent((event) => events.push(event));
+    await instance.setSlotViews({ folderViews: {}, workspace: { layoutId: "auto", slots: ["session-1"] }, hiddenPanes: empty });
+    expect(instance.list()[0]).not.toHaveProperty("followUp");
+    expect(marks.set).toHaveBeenLastCalledWith("session-1", null);
+    expect(events).toContainEqual({ type: "follow-up", sessionId: "session-1", session: expect.any(Object) });
+  });
+
+  it("clears ✓ when a done session lands on a folder grid it was not on", async () => {
+    const { instance } = await markedCoordinator();
+    await instance.setFollowUp("session-1", "done");
+    const hidden = { layoutId: "auto", slots: ["session-1"] };
+    await instance.setSlotViews({ folderViews: {}, workspace: empty, hiddenPanes: hidden });
+    expect(instance.list()[0].followUp).toBe("done");
+    await instance.setSlotViews({
+      folderViews: { "project-1": { layoutId: "auto", slots: ["session-1"] } },
+      workspace: empty,
+      hiddenPanes: hidden,
+    });
+    expect(instance.list()[0]).not.toHaveProperty("followUp");
+  });
+
+  it("keeps ✓ while the session is put away", async () => {
+    const { instance, marks } = await markedCoordinator();
+    await instance.setSlotViews({
+      folderViews: { "project-1": { layoutId: "auto", slots: ["session-1"] } },
+      workspace: { layoutId: "auto", slots: ["session-1"] },
+      hiddenPanes: empty,
+    });
+    await instance.setFollowUp("session-1", "done");
+    const away = {
+      folderViews: { "project-1": empty },
+      workspace: empty,
+      hiddenPanes: { layoutId: "auto", slots: ["session-1"] },
+    };
+    await instance.setSlotViews(away);
+    await instance.setSlotViews(away);
+    expect(instance.list()[0].followUp).toBe("done");
+    expect(marks.set).toHaveBeenCalledTimes(1);
+    expect(marks.set).toHaveBeenCalledWith("session-1", "done");
+  });
+
+  it("leaves 🔒 alone when the session moves between shelves", async () => {
+    const { instance } = await markedCoordinator();
+    await instance.setFollowUp("session-1", "continue");
+    await instance.setSlotViews({ folderViews: {}, workspace: empty, hiddenPanes: { layoutId: "auto", slots: ["session-1"] } });
+    await instance.setSlotViews({ folderViews: {}, workspace: { layoutId: "auto", slots: ["session-1"] }, hiddenPanes: empty });
+    expect(instance.list()[0].followUp).toBe("continue");
+  });
 });
 
 /**
