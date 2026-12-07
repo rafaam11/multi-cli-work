@@ -1281,7 +1281,8 @@ describe("folder workspace", () => {
       "PowerShell 세션 열기",
     ]);
     const saved = vi.mocked(harness.api.terminals.setSlotViews).mock.lastCall?.[0];
-    if (saved) expect(saved.workspace.slots).toEqual([powershellSession.id, claudeSession.id]);
+    expect(saved).toBeDefined();
+    expect(saved?.workspace.slots).toEqual([powershellSession.id, claudeSession.id]);
   });
 
   it("asks once more before deleting a 🔒 session", async () => {
@@ -2198,6 +2199,60 @@ describe("done sessions", () => {
     });
     expect(lastSaved(harness)?.workspace.slots).toEqual([powershellSession.id, claudeSession.id]);
     expect(lastSaved(harness)?.hiddenPanes.slots).toEqual([]);
+  });
+
+  it("keeps a second done pane put back while main clears only the first one's ✓", async () => {
+    const doneCodex: TerminalSessionView = { ...codexSession, followUp: "done" };
+    const harness = createApi({
+      sessions: [powershellSession, doneClaude, doneCodex],
+      savedViews: {
+        workspace: auto([powershellSession.id]),
+        hiddenPanes: auto([claudeSession.id, codexSession.id]),
+        folderViews: { [atlas.id]: auto([powershellSession.id]) },
+      },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "PowerShell" });
+
+    // 저장 한 번이 오가기 전에 두 ✓ 패인을 연달아 꺼낸다.
+    act(() => harness.requestShelfMove(claudeSession.id, "active"));
+    act(() => harness.requestShelfMove(codexSession.id, "active"));
+    await waitFor(() =>
+      expect(lastSaved(harness)?.workspace.slots).toEqual([powershellSession.id, claudeSession.id, codexSession.id]),
+    );
+
+    // main이 첫 패인의 ✓만 먼저 지웠다. 둘째 패인도 사람이 놓은 자리에 남는다.
+    await act(async () => {
+      harness.emit({ type: "follow-up", sessionId: claudeSession.id, session: { ...claudeSession } });
+    });
+    expect(lastSaved(harness)?.workspace.slots).toEqual([powershellSession.id, claudeSession.id, codexSession.id]);
+    expect(lastSaved(harness)?.hiddenPanes.slots).toEqual([]);
+  });
+
+  it("files a done session the reloaded arrangement leaves out under 숨김", async () => {
+    const harness = createApi({
+      sessions: [powershellSession, doneClaude],
+      savedViews: { workspace: auto([powershellSession.id]), hiddenPanes: auto([]) },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "PowerShell" });
+    await waitFor(() => expect(lastSaved(harness)?.hiddenPanes.slots).toEqual([claudeSession.id]));
+
+    // 다시 읽어도 ✓ 목록은 그대로라 ✓를 치우는 효과는 돌지 않는다. 어느 선반에도 없는 ✓ 패인을
+    // 숨김에 두는 것은 작업공간 따라잡기 몫이다.
+    const savesBefore = vi.mocked(harness.api.terminals.setSlotViews).mock.calls.length;
+    vi.mocked(harness.api.terminals.list).mockResolvedValueOnce([powershellSession, doneClaude]);
+    fireEvent.click(screen.getByRole("button", { name: "작업 영역 새로고침" }));
+
+    await waitFor(() => expect(harness.api.terminals.list).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      const calls = vi.mocked(harness.api.terminals.setSlotViews).mock.calls;
+      expect(calls.length).toBeGreaterThan(savesBefore);
+      expect(calls.at(-1)?.[0].workspace.slots).toEqual([powershellSession.id]);
+      expect(calls.at(-1)?.[0].hiddenPanes.slots).toEqual([claudeSession.id]);
+    });
   });
 });
 

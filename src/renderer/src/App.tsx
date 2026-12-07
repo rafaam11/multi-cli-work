@@ -750,24 +750,31 @@ export function App() {
 
   /** ✓ 세션 id를 정렬해 이은 것. 표시가 붙거나 떨어질 때만 바뀐다. */
   const doneKey = useMemo(() => [...doneSessionIds(sessions)].sort().join(" "), [sessions]);
+  /** 아래 효과가 마지막으로 본 ✓ 목록. 처음에는 비어 있어 시작 때는 모든 ✓가 새로 붙은 것이 된다. */
+  const settledDoneIds = useRef<ReadonlySet<string>>(new Set());
 
   /**
-   * ✓가 붙은 패인을 작업공간과 모든 폴더 그리드에서 숨김으로 치운다.
+   * 새로 ✓가 붙은 패인을 작업공간과 모든 폴더 그리드에서 숨김으로 치운다.
    *
-   * 배치가 바뀔 때마다가 아니라 ✓ 목록(doneKey)이 바뀔 때만 돈다. 사람이 ✓ 패인을 작업공간이나 폴더
-   * 그리드로 다시 꺼내면(호스트에서 끌든 원격 "숨김 해제"든) 그 자리가 사람의 뜻이다. 그 ✓는 main이
-   * 저장본(setSlotViews)을 보고 지우므로(Task 3), 그 사이에 여기서 숨김으로 되돌리면 안 된다.
+   * 배치가 바뀔 때마다가 아니라 ✓ 목록(doneKey)이 바뀔 때만 돌고, 그때도 지난번에 없던 ✓만 치운다.
+   * 사람이 ✓ 패인을 작업공간이나 폴더 그리드로 다시 꺼내면(호스트에서 끌든 원격 "숨김 해제"든) 그 자리가
+   * 사람의 뜻이다. 그 ✓는 main이 저장본(setSlotViews)을 보고 지우므로(Task 3), 그 사이에 숨김으로 되돌리면
+   * 안 된다. 목록 전체를 다시 적용하면, 꺼낸 두 패인 중 하나의 ✓만 먼저 지워지거나 다른 세션에 표시가
+   * 붙어 목록이 바뀌는 순간 아직 ✓인 나머지 패인을 숨김으로 되돌려 버린다. 그래서 이미 있던 ✓는 건드리지 않는다.
    * 시작 복원은 planRestore가 이미 같은 규칙으로 치워 두므로, 복원 직후 한 번 도는 것은 아무것도 옮기지 않는다.
    *
    * 화면에 있던 포커스 패인이 떠났으면 포커스를 비운다. 숨김을 보고 있으면 패인은 그대로 화면에 있다.
+   * 갱신 함수는 StrictMode에서 두 번 불릴 수 있으므로, 새 ✓는 효과 본문에서 한 번만 계산하고 ref도 거기서만 바꾼다.
    */
   useEffect(() => {
-    if (doneKey === "") return;
-    const done = new Set(doneKey.split(" "));
-    setShelves((current) => settleDoneOnShelves(current, done));
-    setFolderViews((current) => dropFromFolderViews(current, done));
+    const done: ReadonlySet<string> = new Set(doneKey === "" ? [] : doneKey.split(" "));
+    const fresh = new Set([...done].filter((id) => !settledDoneIds.current.has(id)));
+    settledDoneIds.current = done;
+    if (fresh.size === 0) return;
+    setShelves((current) => settleDoneOnShelves(current, fresh));
+    setFolderViews((current) => dropFromFolderViews(current, fresh));
     if (shelfKind !== "hidden") {
-      setFocusedPaneId((current) => (current !== null && done.has(current) ? null : current));
+      setFocusedPaneId((current) => (current !== null && fresh.has(current) ? null : current));
     }
     // shelfKind는 이 렌더의 화면을 읽을 뿐이다. 화면이 바뀐다고 다시 돌면 꺼낸 자리를 되돌리게 된다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
