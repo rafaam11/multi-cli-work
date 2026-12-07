@@ -2643,6 +2643,7 @@ export function App() {
               lastPrompts={lastPrompts}
               categories={projectCategories}
               sessions={sessions}
+              worktrees={worktrees}
               agents={agents}
               activityLog={activityLog}
               pendingAction={pendingAction}

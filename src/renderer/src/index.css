@@ -6129,6 +6129,59 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   background: var(--surface);
 }
 
+.home-follow-up {
+  max-width: 1120px;
+  margin: 0 auto 14px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.home-follow-up h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.home-follow-up ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-follow-up-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+}
+
+.home-follow-up-name,
+.home-follow-up-where {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-follow-up-name {
+  flex: 0 1 auto;
+}
+
+.home-follow-up-where {
+  flex: 1 1 0;
+  color: var(--muted);
+}
+
+.home-follow-up-time {
+  flex: none;
+  color: var(--muted);
+}
+
 .home-card-monitor {
   grid-column: 1 / -1;
 }
