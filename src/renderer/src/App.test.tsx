@@ -1220,6 +1220,9 @@ describe("folder workspace", () => {
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "숨김 열기 (패인 1개)" }));
     await screen.findByRole("region", { name: "Claude Code" });
+    // 숨김 선반 목록은 프로젝트 내비 밖에 서고, 트리와 다른 코드(renderShelfPane)가 그린다.
+    fireEvent.click(screen.getByRole("button", { name: "숨김 펼치기" }));
+    const shelf = () => screen.getByRole("group", { name: "숨김 패인" });
     const group = () =>
       within(screen.getByRole("navigation", { name: "프로젝트" })).getByRole("group", { name: "Atlas 패인" });
 
@@ -1231,12 +1234,14 @@ describe("folder workspace", () => {
       });
     });
     expect(within(group()).getByTitle("끝낸 세션")).toBeInTheDocument();
+    expect(within(shelf()).getByTitle("끝낸 세션")).toBeInTheDocument();
     expect(within(screen.getByRole("region", { name: "Claude Code" })).getByTitle("끝낸 세션")).toBeInTheDocument();
 
     await act(async () => {
       harness.emit({ type: "follow-up", sessionId: claudeSession.id, session: { ...claudeSession } });
     });
     expect(within(group()).queryByTitle("끝낸 세션")).toBeNull();
+    expect(within(shelf()).queryByTitle("끝낸 세션")).toBeNull();
     expect(within(screen.getByRole("region", { name: "Claude Code" })).queryByTitle("끝낸 세션")).toBeNull();
   });
 
