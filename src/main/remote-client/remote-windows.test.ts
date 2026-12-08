@@ -56,6 +56,7 @@ function fakeWindow(id: number) {
     // 창 테두리(Windows 기본 16×39)를 뺀 것이 콘텐츠다.
     getBounds: vi.fn(() => ({ x: 0, y: 0, width: 1200, height: 800 })),
     getContentBounds: vi.fn(() => ({ x: 8, y: 31, width: 1184, height: 761 })),
+    setBounds: vi.fn(),
     setMinimumSize: vi.fn(),
     setContentSize: vi.fn(),
   };
@@ -167,6 +168,24 @@ describe("RemoteWindows", () => {
     const { show, maximize } = fakes[0]!.window;
     expect(maximize).toHaveBeenCalledOnce();
     expect(show.mock.invocationCallOrder[0]).toBeLessThan(maximize.mock.invocationCallOrder[0]!);
+  });
+
+  it("applies the saved bounds again once the window exists, before fitting and showing it", async () => {
+    // At 125% Windows scaling a window built from bounds comes out bigger (900×602 → 904×607), and the
+    // grown size would be saved on close. setBounds on the created window lands within a pixel.
+    const saved = { x: 100, y: 50, width: 1000, height: 700, maximized: false };
+    const { windows, fakes } = setup(PAIRING, saved);
+    await windows.open("host-1");
+    const { setBounds, setMinimumSize, show } = fakes[0]!.window;
+    expect(setBounds).toHaveBeenCalledExactlyOnceWith({ x: 100, y: 50, width: 1000, height: 700 });
+    expect(setBounds.mock.invocationCallOrder[0]).toBeLessThan(setMinimumSize.mock.invocationCallOrder[0]!);
+    expect(setBounds.mock.invocationCallOrder[0]).toBeLessThan(show.mock.invocationCallOrder[0]!);
+  });
+
+  it("does not move a window that opens at the default size", async () => {
+    const { windows, fakes } = setup();
+    await windows.open("host-1");
+    expect(fakes[0]!.window.setBounds).not.toHaveBeenCalled();
   });
 
   it("keeps at least 800x500 of content in a restored window, whose saved size counts the frame", async () => {
