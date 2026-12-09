@@ -45,6 +45,22 @@ describe("SessionList", () => {
     expect(found[0]).not.toHaveClass("sl-waiting");
   });
 
+  it("lifts 🔒 rows within their folder and Ctrl+Tab follows", () => {
+    const sessions = [s("a"), s("b", { status: "awaiting-approval" }), s("c", { followUp: "continue" })];
+    renderList(sessions);
+    const found = [...rows()];
+    expect(found.map((row) => row.querySelector(".sl-name")?.textContent)).toEqual(["c", "a", "b"]);
+    expect(found[2]).toHaveClass("sl-waiting");
+    expect(listOrder(sessions)).toEqual(["c", "a", "b"]);
+  });
+
+  it("shows 🔒 and ✓ on rows, including the 숨김 shelf", () => {
+    renderList([s("a", { followUp: "continue" }), s("d", { hidden: true, followUp: "done" })]);
+    expect(rows()[0].querySelector('[title="이어서 할 세션"]')).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /숨김 1/ }));
+    expect(rows()[1].querySelector('[title="끝낸 세션"]')).not.toBeNull();
+  });
+
   it("shows the name, branch, short status and last activity on one row", () => {
     renderList([s("claude-2", { worktreeBranch: "feat/x", status: "awaiting-approval" })]);
     const row = rows()[0] as HTMLElement;

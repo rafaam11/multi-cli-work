@@ -31,6 +31,7 @@
 | 경로 | 내용 |
 |---|---|
 | `state.json` | 창 크기, 선택된 폴더, 레이아웃, 패인 배치, 작업공간·숨김 소속 |
+| `session-marks.json` | 세션에 붙인 표시(이어서 할 🔒 / 끝냄 ✓). `state.json`과 따로 둬서 옛 버전으로 되돌려도 표시만 잃는다. 지워진 세션의 표시는 다음 시작 때 버린다 |
 | `linear-credentials.json` | Linear 개인 API 키. safeStorage로 암호화한 암호문만 담는다. 세션 환경변수로는 넘기지 않는다 |
 | `session-linear/` | Claude 상태 훅의 기록 리마인드 상태. `<sessionId>.prehead`(커밋 명령 직전의 `HEAD`)와 `<sessionId>.pending`(다음 Stop에서 한 번 리마인드)만 담는다 |
 | `remote-devices.json` | 이 PC에 접속을 허용한 기기(폰·다른 PC)와 이 PC의 호스트 ID. 기기 토큰은 해시만 담는다 |

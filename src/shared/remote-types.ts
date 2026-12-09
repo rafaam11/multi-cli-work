@@ -4,6 +4,7 @@
  */
 import { AGENT_ID_PATTERN } from "./agent-types";
 import type { TerminalKind, TerminalStatus } from "./terminal-types";
+import type { SessionFollowUp } from "./follow-up";
 
 /**
  * 버전 규칙. 호스트가 서빙하는 웹 UI와 호스트는 같은 빌드라 어긋날 일이 없다. 어긋날 수 있는 것은
@@ -57,6 +58,8 @@ export interface RemoteSessionSummary {
   hidden?: boolean;
   cwd?: string;
   projectRootPath?: string;
+  /** 사용자가 단 "이어서"·"끝" 표시. 없으면 표시가 없다. */
+  followUp?: SessionFollowUp;
 }
 
 /** 호스트 메인 창의 두 선반. 세션은 둘 중 하나에만 있다. */

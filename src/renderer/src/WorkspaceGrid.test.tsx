@@ -97,6 +97,7 @@ function renderGrid(overrides: Partial<Parameters<typeof WorkspaceGrid>[0]> = {}
     onSessionContextMenu: vi.fn(),
     onStartRename: vi.fn(),
     onRenameSession: vi.fn(),
+    onToggleFollowUp: vi.fn(),
     onCancelRename: vi.fn(),
     ...overrides,
   };

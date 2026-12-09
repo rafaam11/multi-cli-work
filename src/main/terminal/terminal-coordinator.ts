@@ -16,6 +16,7 @@ import type {
   TerminalAttachResult,
   TerminalSessionView,
 } from "../../shared/api-types";
+import type { SessionFollowUp } from "../../shared/follow-up";
 import type { SharedProject } from "../../shared/project-types";
 import type { SharedWorktree } from "../../shared/worktree-types";
 import type {
@@ -43,6 +44,26 @@ import {
 import { lastReplaySize, sizeMarker } from "../../shared/terminal-replay";
 import { DEFAULT_TERMINAL_SIZE } from "../../shared/terminal-types";
 import { stripTerminalControls } from "../../shared/terminal-text";
+
+/**
+ * 지난 저장본과 비교해, 숨김에서 작업공간으로 나왔거나 어느 폴더 그리드에도 없다가 새로 놓인 ✓ 세션.
+ * 폴더 그리드 조건은 "새로 놓임"만 본다. 표시를 붙이는 순간에는 세션이 이미 그리드에 있으니,
+ * 렌더러가 치우기 전에 도착한 저장이 ✓를 지우지 않는다.
+ */
+function doneSessionsPutBack(
+  previous: Pick<AppStateV1, "folderViews" | "hiddenPanes">,
+  next: { folderViews: Record<string, SlotViewState>; workspace: SlotViewState },
+  done: ReadonlySet<string>,
+): string[] {
+  const wasHidden = new Set(previous.hiddenPanes?.slots ?? []);
+  const wasOnFolder = new Set(Object.values(previous.folderViews ?? {}).flatMap((view) => view.slots));
+  const putBack = new Set<string>();
+  for (const id of next.workspace.slots) if (id !== null && wasHidden.has(id)) putBack.add(id);
+  for (const view of Object.values(next.folderViews)) {
+    for (const id of view.slots) if (id !== null && !wasOnFolder.has(id)) putBack.add(id);
+  }
+  return [...putBack].filter((id) => done.has(id));
+}
 
 const MAX_LOG_BYTES = 5 * 1024 * 1024;
 const LOG_TRIM_SLACK_BYTES = 256 * 1024;
@@ -93,7 +114,16 @@ export interface TerminalWorkerGateway {
   onExit(listener: (code: number) => void): () => void;
 }
 
+/** 세션별 "계속"·"끝" 표시의 저장소. state.json과 별개 파일이라 코디네이터가 view에만 얹는다. */
+export interface SessionMarksGateway {
+  /** knownIds에 있는 표시만 돌려준다. 나머지는 파일에서도 지우되, prune이 false면 그대로 둔다. */
+  load(knownIds: ReadonlySet<string>, options?: { prune?: boolean }): Promise<Record<string, SessionFollowUp>>;
+  set(sessionId: string, followUp: SessionFollowUp | null): Promise<void>;
+}
+
 interface TerminalCoordinatorOptions {
+  /** 없으면 표시는 메모리에만 산다(테스트용). */
+  marks?: SessionMarksGateway;
   worker: TerminalWorkerGateway;
   statePath: string;
   logDir: string;
@@ -246,6 +276,22 @@ export class TerminalCoordinator {
     const snapshot = await readAppState({ statePath: this.options.statePath });
     for (const session of Object.values(snapshot.state.sessions)) this.views.set(session.id, exitedView(session));
     this.hiddenIds = this.knownSessionIds(snapshot.state.hiddenPanes?.slots ?? []);
+    if (this.options.marks) {
+      // 표시 파일을 못 읽어도 세션은 뜬다 — 표시만 없는 채로 시작한다.
+      // 세션 목록이 state.json 본 파일에서 왔을 때만 목록에 없는 표시를 파일에서 지운다. 백업이나 빈
+      // 상태에서 왔으면 그보다 새 세션의 표시가 목록에 없을 뿐이라, 지우면 되돌릴 수 없다.
+      try {
+        const marks = await this.options.marks.load(new Set(this.views.keys()), {
+          prune: snapshot.source === "primary",
+        });
+        for (const [id, followUp] of Object.entries(marks)) {
+          const view = this.views.get(id);
+          if (view) view.followUp = followUp;
+        }
+      } catch (error) {
+        this.reportAsyncError("Session marks load failed", error);
+      }
+    }
     if (this.options.statusDir) {
       await cleanupProviderStatusFiles(this.options.statusDir, new Set(this.views.keys())).catch((error) =>
         this.reportAsyncError("Provider status cleanup failed", error),
@@ -433,6 +479,8 @@ export class TerminalCoordinator {
   private maybeAutoResume(sessionId: string, size?: { cols: number; rows: number }): Promise<string | null> {
     const view = this.views.get(sessionId);
     if (!view?.interruptedByShutdown) return Promise.resolve(null);
+    // 끝낸 세션은 처음 봐도 다시 띄우지 않는다. 수동 재개는 그대로 된다.
+    if (view.followUp === "done") return Promise.resolve(null);
     if (this.options.autoResumeEnabled?.() === false) return Promise.resolve(null);
     if (view.pid !== null || (view.status !== "exited" && view.status !== "error")) return Promise.resolve(null);
     const pending = this.pendingResumes.get(sessionId);
@@ -509,11 +557,10 @@ export class TerminalCoordinator {
         // The worker may have exited between list and attach; the persisted log is still usable.
       }
     }
-    return {
-      session: { ...view, status: "exited", pid: null },
-      replay: await readSessionLog(this.options.logDir, sessionId, MAX_LOG_BYTES),
-      sequence: 0,
-    };
+    // Read the log before copying the view: a mark can change while the read waits (putting a ✓
+    // pane back clears its ✓), and a copy taken earlier would hand the old mark back to the pane.
+    const replay = await readSessionLog(this.options.logDir, sessionId, MAX_LOG_BYTES);
+    return { session: { ...view, status: "exited", pid: null }, replay, sequence: 0 };
   }
 
   write(sessionId: string, data: string): Promise<void> {
@@ -566,6 +613,12 @@ export class TerminalCoordinator {
       },
       { statePath: this.options.statePath },
     );
+    // 표시를 못 지워도 세션 삭제는 끝낸다 — 남은 id는 다음 load가 걸러낸다.
+    try {
+      await this.options.marks?.set(sessionId, null);
+    } catch (error) {
+      this.reportAsyncError("Session mark cleanup failed", error);
+    }
     this.views.delete(sessionId);
     this.transcriptPaths.delete(sessionId);
     this.pendingWorkerEvents.delete(sessionId);
@@ -660,16 +713,33 @@ export class TerminalCoordinator {
       ]),
     );
     const shelf = (view: SlotViewState) => ({ layoutId: view.layoutId, slots: known(view.slots) });
+    const workspace = shelf(input.workspace);
+    // 잠금 아래에서 읽은 지난 저장본. 비교는 저장 직전 값으로 해야 겹친 저장에도 어긋나지 않는다.
+    let previous: Pick<AppStateV1, "folderViews" | "hiddenPanes"> = {};
     const state = await updateAppState(
-      (current) => ({
-        ...current,
-        folderViews: Object.keys(folderViews).length > 0 ? folderViews : undefined,
-        workspace: shelf(input.workspace),
-        hiddenPanes: shelf(input.hiddenPanes),
-      }),
+      (current) => {
+        previous = { folderViews: current.folderViews, hiddenPanes: current.hiddenPanes };
+        return {
+          ...current,
+          folderViews: Object.keys(folderViews).length > 0 ? folderViews : undefined,
+          workspace,
+          hiddenPanes: shelf(input.hiddenPanes),
+        };
+      },
       { statePath: this.options.statePath },
     );
     this.updateHidden(this.knownSessionIds(input.hiddenPanes.slots));
+    const done = new Set<string>();
+    for (const [id, view] of this.views) if (view.followUp === "done") done.add(id);
+    if (done.size > 0) {
+      for (const id of doneSessionsPutBack(previous, { folderViews, workspace }, done)) {
+        try {
+          await this.setFollowUp(id, null);
+        } catch (error) {
+          this.reportAsyncError("Follow-up clear failed", error);
+        }
+      }
+    }
     return { state, source: "primary" as const, writable: true };
   }
 
@@ -917,6 +987,9 @@ export class TerminalCoordinator {
       interruptedByShutdown: false,
       ...(input.worktreeId !== undefined ? { worktreeId: input.worktreeId } : {}),
     };
+    // 재개·자동 재개는 같은 id를 쓰므로 표시를 옮긴다. 분기·새 세션은 새 id라 표시가 없다.
+    const previousFollowUp = this.views.get(view.id)?.followUp;
+    if (previousFollowUp) view.followUp = previousFollowUp;
     this.views.set(view.id, view);
     this.pendingReleases.delete(view.id);
     this.launchingSessionIds.delete(view.id);
@@ -1152,6 +1225,25 @@ export class TerminalCoordinator {
     await this.persistView(view);
     // Every list on screen labels the session by this name — the main window and remote screens alike.
     if (!this.removedSessionIds.has(sessionId)) this.publish({ type: "renamed", sessionId, session: { ...view } });
+    return { ...view };
+  }
+
+  /**
+   * 세션의 "계속"·"끝" 표시를 바꾼다. 저장소 쓰기가 끝난 뒤에야 view에 반영하고, 표시는
+   * state.json이 아니라 별도 저장소에 있어 updatedAt도 건드리지 않는다.
+   */
+  async setFollowUp(sessionId: string, followUp: SessionFollowUp | null): Promise<TerminalSessionView> {
+    // 삭제가 시작된 세션도 모르는 세션으로 친다 — 삭제가 지운 표시를 되살리면 안 된다.
+    if (!this.views.has(sessionId) || this.removedSessionIds.has(sessionId)) {
+      throw new Error(`Unknown terminal session: ${sessionId}`);
+    }
+    await this.options.marks?.set(sessionId, followUp);
+    // 쓰기를 기다리는 사이 세션이 지워졌을 수 있다. 지금 view를 다시 찾는다.
+    const view = this.views.get(sessionId);
+    if (!view) throw new Error(`Unknown terminal session: ${sessionId}`);
+    if (followUp) view.followUp = followUp;
+    else delete view.followUp;
+    if (!this.removedSessionIds.has(sessionId)) this.publish({ type: "follow-up", sessionId, session: { ...view } });
     return { ...view };
   }
 

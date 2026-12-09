@@ -24,4 +24,13 @@ describe("path session groups", () => {
     expect(groups[0].paths[0].label).toBe("경로 정보 없음");
     expect(groups[0].paths[0].sessions[0].status).toBe("awaiting-approval");
   });
+  it("lifts 🔒 sessions to the top of their path group and keeps folders in host order", () => {
+    const groups = groupSessionsByPath([
+      session("x", "p2", "/repo"),
+      session("a", "p1", "/repo"),
+      { ...session("c", "p1", "/repo"), followUp: "continue" },
+    ]);
+    expect(groups.map(g => g.key)).toEqual([JSON.stringify("p2"), JSON.stringify("p1")]);
+    expect(groups[1].paths[0].sessions.map(s => s.id)).toEqual(["c", "a"]);
+  });
 });

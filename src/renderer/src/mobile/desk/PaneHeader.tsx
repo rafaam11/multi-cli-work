@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { GitBranch } from "lucide-react";
 import { REMOTE_SESSION_NAME_MAX, type RemoteSessionSummary, type SizeOwner } from "@shared/remote-types";
+import { FollowUpMark } from "../../FollowUpMark";
 import { statusLabels } from "../../session-labels";
 import { copyText } from "../copy-text";
 import type { SizeMode } from "../core/size-policy";
@@ -102,6 +103,7 @@ export function PaneHeader({
           {session.label}
         </span>
       )}
+      {renaming === null ? <FollowUpMark followUp={session.followUp} /> : null}
       <span className="d-pane-place" title={session.cwd ?? undefined}>
         {projectLabel(session)}
         {session.worktreeBranch ? (

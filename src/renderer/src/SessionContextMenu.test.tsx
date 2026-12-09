@@ -11,6 +11,8 @@ function renderMenu(overrides: Partial<SessionContextMenuProps> = {}) {
     y: 20,
     canResetName: true,
     hidden: false,
+    followUp: undefined,
+    onSetFollowUp: vi.fn(),
     onToggleHidden: vi.fn(),
     onRefresh: vi.fn(),
     onRename: vi.fn(),
@@ -38,6 +40,26 @@ it("gives every item an icon so its label lands in the label column", () => {
     expect.arrayContaining(["다른 세션에 인계…", "대화 분기…", "파일 탐색기에서 열기"]),
   );
   for (const item of items) expect(item.firstElementChild?.tagName.toLowerCase()).toBe("svg");
+});
+
+it("offers the three marks and disables the one already set", () => {
+  const continued = renderMenu({ followUp: "continue" });
+  expect(screen.getByRole("menuitem", { name: "이어서 할 세션으로 표시" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("menuitem", { name: "끝냄으로 표시" }));
+  expect(continued.onSetFollowUp).toHaveBeenCalledWith("done");
+  expect(continued.onClose).toHaveBeenCalledTimes(1);
+  cleanup();
+
+  const unmarked = renderMenu();
+  expect(screen.getByRole("menuitem", { name: "표시 지우기" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("menuitem", { name: "이어서 할 세션으로 표시" }));
+  expect(unmarked.onSetFollowUp).toHaveBeenCalledWith("continue");
+  cleanup();
+
+  const done = renderMenu({ followUp: "done" });
+  expect(screen.getByRole("menuitem", { name: "끝냄으로 표시" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("menuitem", { name: "표시 지우기" }));
+  expect(done.onSetFollowUp).toHaveBeenCalledWith(null);
 });
 
 it("opens the session's folder and closes the menu", () => {

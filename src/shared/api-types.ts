@@ -1,5 +1,6 @@
 import type { AgentView } from "./agent-types";
 import type { BoardMessage, BoardPostInput } from "./board-types";
+import type { SessionFollowUp } from "./follow-up";
 import type {
   ActivePullRequestReview, GitHubIntegrationStatus, GitHubRemote, PullRequestDetail,
   PullRequestDiffFile, PullRequestListPage, PullRequestListQuery, PullRequestReviewAgent,
@@ -238,6 +239,8 @@ export interface TerminalSessionView extends PersistedTerminalSession {
   status: TerminalStatus;
   pid: number | null;
   exitCode: number | null;
+  /** 이어서 할(🔒)/끝냄(✓) 표시. 표시가 없으면 키가 없다. `state.json`에는 쓰지 않는다(`session-marks.json`). */
+  followUp?: SessionFollowUp;
 }
 
 export interface CreateTerminalInput {
@@ -275,6 +278,11 @@ export interface ForkTerminalInput {
   name: string;
   cols: number;
   rows: number;
+}
+
+export interface SetFollowUpInput {
+  sessionId: string;
+  followUp: SessionFollowUp | null;
 }
 
 /**
@@ -677,6 +685,8 @@ export interface MultiCliWorkApi {
     setExposedSessions(sessionIds: readonly string[]): Promise<void>;
     /** The saved arrangements — each folder's grid and the curated workspaces. */
     setSlotViews(input: SlotViewsInput): Promise<AppStateSnapshot>;
+    /** 세션에 "이어서"·"끝" 표시를 달거나(null이면 지운다) 바꾼다. */
+    setFollowUp(input: SetFollowUpInput): Promise<TerminalSessionView>;
     onEvent(listener: (event: TerminalEvent) => void): () => void;
     /** 지금 원격 기기가 크기를 가진 세션들. */
     sizeOwners(): Promise<TerminalSizeOwner[]>;

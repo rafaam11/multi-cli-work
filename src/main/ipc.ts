@@ -12,6 +12,7 @@ import {
   resumeToken,
   agentId,
   integer,
+  followUpInput,
   slotViewsInput,
   validateBoardPostInput,
   validateCreateInput,
@@ -904,6 +905,10 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   });
   ipc.handle("terminals:set-slot-views", async (_event, input: unknown) => {
     return dependencies.coordinator.setSlotViews(slotViewsInput(input));
+  });
+  ipc.handle("terminals:set-follow-up", async (_event, input: unknown) => {
+    const { sessionId, followUp } = followUpInput(input);
+    return dependencies.coordinator.setFollowUp(sessionId, followUp);
   });
   ipc.handle("window:minimize", () => dependencies.windowControls.minimize());
   ipc.handle("window:toggle-maximize", () => dependencies.windowControls.toggleMaximize());

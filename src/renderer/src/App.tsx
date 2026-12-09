@@ -71,6 +71,7 @@ import {
   type PaneRow,
 } from "./pane-items";
 import { SHELF_TEXT, type ShelfKind, type Shelves } from "./shelves";
+import { doneSessionIds, dropFromFolderViews, folderCatchUpIds, settleDoneOnShelves } from "./follow-up-shelves";
 import {
   appendSession,
   clampPage,
@@ -727,17 +728,57 @@ export function App() {
    *
    * This is an effect rather than a call at each birth because the sessions restored on startup and
    * the ones another window starts have no call site here to hang off.
+   *
+   * ✓ 세션은 숨김에만 산다. 어느 선반에도 없는 ✓ 패인은 작업공간이 아니라 숨김 끝에 들어간다.
    */
   useEffect(() => {
+    const done = doneSessionIds(sessions);
     const paneIds = [...sessions.map((session) => session.id), ...documentPaneIds];
     setShelves((current) => {
       const missing = paneIds.filter(
         (id) => !current.active.slots.includes(id) && !current.hidden.slots.includes(id),
       );
       if (missing.length === 0) return current;
-      return { ...current, active: missing.reduce((view, id) => appendSession(view, id), current.active) };
+      let { active, hidden } = current;
+      for (const id of missing) {
+        if (done.has(id)) hidden = appendSession(hidden, id);
+        else active = appendSession(active, id);
+      }
+      return { active, hidden };
     });
   }, [sessions, documentPaneIds]);
+
+  /** ✓ 세션 id를 정렬해 이은 것. 표시가 붙거나 떨어질 때만 바뀐다. */
+  const doneKey = useMemo(() => [...doneSessionIds(sessions)].sort().join(" "), [sessions]);
+  /** 아래 효과가 마지막으로 본 ✓ 목록. 처음에는 비어 있어 시작 때는 모든 ✓가 새로 붙은 것이 된다. */
+  const settledDoneIds = useRef<ReadonlySet<string>>(new Set());
+
+  /**
+   * 새로 ✓가 붙은 패인을 작업공간과 모든 폴더 그리드에서 숨김으로 치운다.
+   *
+   * 배치가 바뀔 때마다가 아니라 ✓ 목록(doneKey)이 바뀔 때만 돌고, 그때도 지난번에 없던 ✓만 치운다.
+   * 사람이 ✓ 패인을 작업공간이나 폴더 그리드로 다시 꺼내면(호스트에서 끌든 원격 "숨김 해제"든) 그 자리가
+   * 사람의 뜻이다. 그 ✓는 main이 저장본(setSlotViews)을 보고 지우므로(Task 3), 그 사이에 숨김으로 되돌리면
+   * 안 된다. 목록 전체를 다시 적용하면, 꺼낸 두 패인 중 하나의 ✓만 먼저 지워지거나 다른 세션에 표시가
+   * 붙어 목록이 바뀌는 순간 아직 ✓인 나머지 패인을 숨김으로 되돌려 버린다. 그래서 이미 있던 ✓는 건드리지 않는다.
+   * 시작 복원은 planRestore가 이미 같은 규칙으로 치워 두므로, 복원 직후 한 번 도는 것은 아무것도 옮기지 않는다.
+   *
+   * 화면에 있던 포커스 패인이 떠났으면 포커스를 비운다. 숨김을 보고 있으면 패인은 그대로 화면에 있다.
+   * 갱신 함수는 StrictMode에서 두 번 불릴 수 있으므로, 새 ✓는 효과 본문에서 한 번만 계산하고 ref도 거기서만 바꾼다.
+   */
+  useEffect(() => {
+    const done: ReadonlySet<string> = new Set(doneKey === "" ? [] : doneKey.split(" "));
+    const fresh = new Set([...done].filter((id) => !settledDoneIds.current.has(id)));
+    settledDoneIds.current = done;
+    if (fresh.size === 0) return;
+    setShelves((current) => settleDoneOnShelves(current, fresh));
+    setFolderViews((current) => dropFromFolderViews(current, fresh));
+    if (shelfKind !== "hidden") {
+      setFocusedPaneId((current) => (current !== null && fresh.has(current) ? null : current));
+    }
+    // shelfKind는 이 렌더의 화면을 읽을 뿐이다. 화면이 바뀐다고 다시 돌면 꺼낸 자리를 되돌리게 된다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doneKey]);
 
   // The single writer for "what is on screen": the sessions the current page draws. Notification
   // policy in main reads this, so it has to follow every slot, page and layout change.
@@ -797,13 +838,12 @@ export function App() {
     });
   }, []);
 
-  /** The sessions of one folder, most recently active first — the order a grid fills itself in. */
+  /**
+   * The sessions of one folder, most recently active first — the order a grid fills itself in.
+   * ✓ 세션은 빠진다: 폴더 그리드가 따라잡을 때 덧붙지 않고, 이미 있던 ✓ 패인도 그리드를 떠난다.
+   */
   const folderSessionIds = useCallback(
-    (matches: (session: TerminalSessionView) => boolean) =>
-      sessionsRef.current
-        .filter(matches)
-        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-        .map((session) => session.id),
+    (matches: (session: TerminalSessionView) => boolean) => folderCatchUpIds(sessionsRef.current, matches),
     [],
   );
 
@@ -908,14 +948,25 @@ export function App() {
     if (target.session) persistSelection(target.projectId, target.session.id);
   };
 
-  /** A jump from Quick Open, the home dashboard, the sidebar or the tray lands on the session's folder. */
-  const revealSession = (session: TerminalSessionView) =>
+  /**
+   * A jump from Quick Open, the home dashboard, the sidebar or the tray lands on the session's folder.
+   *
+   * ✓ 세션만은 숨김 선반에서 연다. 폴더 그리드에 놓으면 main이 "다시 꺼냈다"고 보고 ✓를 몰래 지운다(Task 3).
+   * 표시는 넘겨받은 사본(알림은 뜬 때의 세션을 쥐고 있다)이 아니라 지금 목록에서 읽는다.
+   */
+  const revealSession = (session: TerminalSessionView) => {
+    const latest = sessions.find((candidate) => candidate.id === session.id) ?? session;
+    if (latest.followUp === "done") {
+      revealShelfPane("hidden", session.id);
+      return;
+    }
     revealPane({
       paneId: session.id,
       projectId: session.projectId,
       worktreeId: session.worktreeId ?? null,
       session,
     });
+  };
 
   /**
    * The same, for a document: it hangs under the place it was opened from, so that is the folder
@@ -983,6 +1034,21 @@ export function App() {
     updateFolderView,
     focusPane,
   });
+
+  /**
+   * ✓를 떼거나 🔒로 바꾼 세션을 일하는 자리로 돌려놓는다: 작업공간에 다시 놓고, 제 폴더 그리드가 이미
+   * 있으면 그 끝에도 덧붙인다. 그리드가 아직 없으면 그 폴더를 처음 열 때의 따라잡기가 넣는다.
+   */
+  const onLeaveDone = (session: TerminalSessionView) => {
+    movePaneToShelf("active", session.id);
+    const key = folderViewKeyOf(session.projectId, session.worktreeId ?? null);
+    setFolderViews((current) => {
+      const view = current[key];
+      if (!view) return current;
+      const next = appendSession(view, session.id);
+      return next === view ? current : { ...current, [key]: next };
+    });
+  };
 
   // Layout effect, so a remote request that lands right after a render already sees that render's view.
   useLayoutEffect(() => {
@@ -1181,7 +1247,9 @@ export function App() {
     refreshSession,
     refreshVisibleSessions,
     removeSessionById,
+    setSessionFollowUp,
   } = createSessionActions({
+    confirm,
     terminalSize: (sessionId) => terminalCommands.current.get(sessionId)?.size?.(),
     agents,
     isProjectMissing,
@@ -1189,6 +1257,7 @@ export function App() {
     setActionError,
     setSessions,
     revealSession,
+    onLeaveDone,
     placeInFolderView,
     flashFolder,
     placePaneOnCurrentView,
@@ -1692,6 +1761,7 @@ export function App() {
             onScreen,
             status: session.status,
             agent: session.kind,
+            ...(session.followUp ? { followUp: session.followUp } : {}),
           };
         })
         .filter((row): row is PaneRow => row !== null);
@@ -2442,6 +2512,11 @@ export function App() {
                 }}
                 onStartRename={(sessionId) => setRenameTarget({ sessionId, surface: "pane" })}
                 onRenameSession={(sessionId, name) => void renameSession(sessionId, name)}
+                onToggleFollowUp={(session) => {
+                  // 눌린 때의 사본이 아니라 최신 값으로 정한다. ✓ 세션에서 누르면 🔒가 된다.
+                  const latest = sessions.find((candidate) => candidate.id === session.id) ?? session;
+                  void setSessionFollowUp(session.id, latest.followUp === "continue" ? null : "continue");
+                }}
                 onCancelRename={() => setRenameTarget(null)}
               />
             </div>
@@ -2594,6 +2669,7 @@ export function App() {
               lastPrompts={lastPrompts}
               categories={projectCategories}
               sessions={sessions}
+              worktrees={worktrees}
               agents={agents}
               activityLog={activityLog}
               pendingAction={pendingAction}
@@ -2770,6 +2846,8 @@ export function App() {
           y={sessionMenu.y}
           canResetName={Boolean(sessionMenu.session.name)}
           hidden={shelves.hidden.slots.includes(sessionMenu.session.id)}
+          followUp={sessions.find((candidate) => candidate.id === sessionMenu.session.id)?.followUp}
+          onSetFollowUp={(followUp) => void setSessionFollowUp(sessionMenu.session.id, followUp)}
           onToggleHidden={() =>
             movePaneToShelf(
               shelves.hidden.slots.includes(sessionMenu.session.id) ? "active" : "hidden",

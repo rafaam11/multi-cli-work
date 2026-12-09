@@ -38,6 +38,8 @@ import {
   type DragEvent as ReactDragEvent,
   type MouseEvent as ReactMouseEvent,
 } from "react";
+import { followUpFirst } from "@shared/follow-up";
+import { FollowUpMark } from "./FollowUpMark";
 import { DocumentRow, SessionRow } from "./PaneRows";
 import { reorderIds, type DropPosition } from "./project-order";
 import { reorderWorkProjects } from "./work-project-order";
@@ -615,6 +617,7 @@ export function ProjectSidebar({
             <DocumentPaneIcon kind={row.document} size={13} />
           )}
           <span className="session-name">{row.label}</span>
+          {row.kind === "session" ? <FollowUpMark followUp={row.followUp} /> : null}
           {row.kind === "session" && row.status === "working" ? (
             <span className="session-status">{statusLabels.working}</span>
           ) : null}
@@ -832,9 +835,11 @@ export function ProjectSidebar({
                 // Its grid is already on screen, so the row folds rather than re-selecting the folder.
                 const showing = gridProjectId === project.id;
                 const rootMissing = snapshot?.missingRootProjectIds.includes(project.id) ?? false;
-                const projectSessions = sessions
-                  .filter((session) => session.projectId === project.id)
-                  .sort(byCreation);
+                // 🔒 세션이 폴더 목록 맨 위에 선다. 루트·worktree 목록은 이것을 거르기만 하므로 순서가 따라온다.
+                // 위 세션 패널은 급한 순서를 지키고, 그리드 패인 순서는 표시와 무관하다.
+                const projectSessions = followUpFirst(
+                  sessions.filter((session) => session.projectId === project.id).sort(byCreation),
+                );
                 const allProjectWorktrees = worktrees.filter((worktree) => worktree.projectId === project.id);
                 const ignoredWorktreeIds = new Set(allProjectWorktrees.filter((worktree) => !isWorkingWorktree(worktree, workspaceViews)).map((worktree) => worktree.id));
                 const projectWorktrees = allProjectWorktrees.filter((worktree) => !ignoredWorktreeIds.has(worktree.id));

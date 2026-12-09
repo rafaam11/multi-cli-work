@@ -1,6 +1,7 @@
 import type { AgentView } from "@shared/agent-types";
 import type { TerminalSessionView, UpdaterStatus } from "@shared/api-types";
 import type { SharedProject } from "@shared/project-types";
+import type { SharedWorktree } from "@shared/worktree-types";
 import type { ProjectCategorySetting } from "@shared/settings-types";
 import type { SessionIndicators, SessionProgress, TerminalKind, TerminalStatus, ToolCommand } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
@@ -9,6 +10,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { AgentIcon, GitHubIcon, agentAccentClass } from "./brand-icons";
 import { motionDuration, motionEase } from "./motion-tokens";
+import { FollowUpMark } from "./FollowUpMark";
+import { HomeFollowUp } from "./HomeFollowUp";
 import { SessionChips } from "./SessionChips";
 import { ControlOverview } from "./ControlOverview";
 import { CrossPcCard } from "./CrossPcCard";
@@ -106,6 +109,8 @@ interface HomeDashboardProps {
   workProjects: WorkProject[];
   projectMembership: Record<string, { workProjectId: string; role: WorkProjectRole }>;
   sessions: TerminalSessionView[];
+  /** 🔒 묶음이 세션의 브랜치를 찾는 데 쓴다. 없으면 브랜치 없이 그린다. */
+  worktrees?: SharedWorktree[];
   agents: AgentView[];
   activityLog: ActivityEntry[];
   pendingAction: boolean;
@@ -140,6 +145,7 @@ export function HomeDashboard({
   workProjects,
   projectMembership,
   sessions,
+  worktrees = [],
   agents,
   activityLog,
   pendingAction,
@@ -184,6 +190,7 @@ export function HomeDashboard({
 
   return (
     <section className="home-dashboard" aria-label="홈 대시보드">
+      <HomeFollowUp sessions={sessions} projects={projects} worktrees={worktrees} agents={agents} onSelectSession={onSelectSession} />
       <ControlOverview sessions={sessions} onSelectSession={onSelectSession} />
       <div className="home-view-toggle" role="group" aria-label="홈 보기 방식">
         <button type="button" aria-pressed={viewMode === "cards"} onClick={() => chooseView("cards")}>
@@ -285,7 +292,10 @@ export function HomeDashboard({
                       >
                         <span className={`status-dot status-${session.status}`} aria-hidden="true" />
                         <span className="monitor-copy">
-                          <span className="monitor-name">{label}</span>
+                          <span className="monitor-title">
+                            <span className="monitor-name">{label}</span>
+                            <FollowUpMark followUp={session.followUp} />
+                          </span>
                           <span className="monitor-project">{project ? projectName(project) : "도구"}</span>
                           {preview ? (
                             <span className="monitor-last-prompt" title={preview.title}>

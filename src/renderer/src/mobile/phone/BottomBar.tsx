@@ -1,5 +1,6 @@
 import { Ellipsis, Keyboard, Menu } from "lucide-react";
 import type { RemoteSessionSummary } from "@shared/remote-types";
+import { FollowUpMark } from "../../FollowUpMark";
 import { statusLabels } from "../../session-labels";
 import { projectLabel } from "../session-groups";
 import { phoneQuickKeys, QUICK_KEYS } from "../terminal-input";
@@ -60,6 +61,7 @@ export function BottomBar({
           <span className="p-bar-name" title={session.label}>
             {session.label}
           </span>
+          <FollowUpMark followUp={session.followUp} />
           <span className="p-bar-place" title={session.cwd ?? place}>
             {place}
           </span>

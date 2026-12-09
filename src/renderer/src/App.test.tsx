@@ -1,7 +1,7 @@
 import type { AgentView } from "@shared/agent-types";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { AppStateSnapshot } from "@shared/app-state-types";
-import type { MultiCliWorkApi, ProjectWorkspaceSnapshot, TerminalSessionView, WindowChromeState } from "@shared/api-types";
+import type { MultiCliWorkApi, ProjectWorkspaceSnapshot, SetFollowUpInput, TerminalSessionView, WindowChromeState } from "@shared/api-types";
 import type { FileTreeEntry } from "@shared/file-explorer-types";
 import type { SharedProject } from "@shared/project-types";
 import type { WorkProject, WorkProjectRegistryV1 } from "@shared/work-project-types";
@@ -621,7 +621,7 @@ function createApi(options?: {
       attach: vi.fn().mockImplementation(async (sessionId: string) => {
         const known = [...sessions, created, toolSession].find((session) => session.id === sessionId);
         return {
-          session: sessionId === claudeSession.id ? (resumedSession ?? claudeSession) : (known ?? powershellSession),
+          session: sessionId === claudeSession.id ? (resumedSession ?? known ?? claudeSession) : (known ?? powershellSession),
           replay: `${sessionId} replay\r\n`,
           sequence: 0,
         };
@@ -663,6 +663,10 @@ function createApi(options?: {
       setVisibleSessions: vi.fn().mockResolvedValue(appState),
       setExposedSessions: vi.fn().mockResolvedValue(undefined),
       setSlotViews: vi.fn().mockResolvedValue(appState),
+      setFollowUp: vi.fn().mockImplementation(async ({ sessionId, followUp }: SetFollowUpInput) => {
+        const { followUp: _previous, ...known } = [...sessions, created, toolSession].find((session) => session.id === sessionId)!;
+        return followUp ? { ...known, followUp } : known;
+      }),
       onEvent: vi.fn((listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
@@ -1207,6 +1211,113 @@ describe("folder workspace", () => {
 
     fireEvent.click(within(screen.getByRole("region", { name: "바로가기" })).getByRole("button", { name: "파일 탐색기에서 열기" }));
     await waitFor(() => expect(harness.api.projects.reveal).toHaveBeenCalledWith(atlas.id));
+  });
+
+  it("follows a mark set elsewhere into the sidebar and the pane header", async () => {
+    const harness = createApi({
+      savedViews: {
+        workspace: { layoutId: "auto", slots: [powershellSession.id] },
+        hiddenPanes: { layoutId: "auto", slots: [claudeSession.id] },
+      },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "숨김 열기 (패인 1개)" }));
+    await screen.findByRole("region", { name: "Claude Code" });
+    // 숨김 선반 목록은 프로젝트 내비 밖에 서고, 트리와 다른 코드(renderShelfPane)가 그린다.
+    fireEvent.click(screen.getByRole("button", { name: "숨김 펼치기" }));
+    const shelf = () => screen.getByRole("group", { name: "숨김 패인" });
+    const group = () =>
+      within(screen.getByRole("navigation", { name: "프로젝트" })).getByRole("group", { name: "Atlas 패인" });
+
+    await act(async () => {
+      harness.emit({
+        type: "follow-up",
+        sessionId: claudeSession.id,
+        session: { ...claudeSession, followUp: "done" },
+      });
+    });
+    expect(within(group()).getByTitle("끝낸 세션")).toBeInTheDocument();
+    expect(within(shelf()).getByTitle("끝낸 세션")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Claude Code" })).getByTitle("끝낸 세션")).toBeInTheDocument();
+
+    await act(async () => {
+      harness.emit({ type: "follow-up", sessionId: claudeSession.id, session: { ...claudeSession } });
+    });
+    expect(within(group()).queryByTitle("끝낸 세션")).toBeNull();
+    expect(within(shelf()).queryByTitle("끝낸 세션")).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Claude Code" })).queryByTitle("끝낸 세션")).toBeNull();
+  });
+
+  it("marks a session from the sidebar menu and clears it from the pane's 🔒 button", async () => {
+    const harness = createApi();
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "Claude Code" });
+
+    fireEvent.contextMenu(screen.getByRole("button", { name: /Claude Code 세션 열기/ }), { clientX: 12, clientY: 20 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "이어서 할 세션으로 표시" }));
+    await waitFor(() =>
+      expect(harness.api.terminals.setFollowUp).toHaveBeenCalledWith({ sessionId: claudeSession.id, followUp: "continue" }),
+    );
+    const toggle = () => within(screen.getByRole("region", { name: "Claude Code" })).getByRole("button", { name: "이어서 할 세션" });
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-pressed", "true"));
+
+    fireEvent.click(toggle());
+    await waitFor(() =>
+      expect(harness.api.terminals.setFollowUp).toHaveBeenLastCalledWith({ sessionId: claudeSession.id, followUp: null }),
+    );
+    await waitFor(() => expect(toggle()).toHaveAttribute("aria-pressed", "false"));
+  });
+
+  it("lists 🔒 sessions first in their folder without moving any pane", async () => {
+    const harness = createApi({
+      sessions: [powershellSession, { ...claudeSession, followUp: "continue" }],
+      savedViews: { workspace: { layoutId: "auto", slots: [powershellSession.id, claudeSession.id] } },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "Claude Code" });
+
+    const group = within(screen.getByRole("navigation", { name: "프로젝트" })).getByRole("group", { name: "Atlas 패인" });
+    expect(within(group).getAllByRole("button", { name: / 세션 열기$/ }).map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Claude Code 세션 열기",
+      "PowerShell 세션 열기",
+    ]);
+    const saved = vi.mocked(harness.api.terminals.setSlotViews).mock.lastCall?.[0];
+    expect(saved).toBeDefined();
+    expect(saved?.workspace.slots).toEqual([powershellSession.id, claudeSession.id]);
+  });
+
+  it("asks once more before deleting a 🔒 session", async () => {
+    const harness = createApi({ sessions: [powershellSession, { ...claudeSession, followUp: "continue" }] });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    const pane = await screen.findByRole("region", { name: "Claude Code" });
+
+    fireEvent.click(within(pane).getByRole("button", { name: "세션 제거" }));
+    const dialog = await screen.findByRole("dialog", { name: "이어서 할 세션입니다. 삭제할까요?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(harness.api.terminals.remove).not.toHaveBeenCalled();
+
+    fireEvent.contextMenu(document.querySelector(".pane-header")!);
+    fireEvent.click(screen.getByRole("menuitem", { name: "제거" }));
+    const again = await screen.findByRole("dialog", { name: "이어서 할 세션입니다. 삭제할까요?" });
+    fireEvent.click(within(again).getByRole("button", { name: "삭제" }));
+    await waitFor(() => expect(harness.api.terminals.remove).toHaveBeenCalledWith(claudeSession.id));
+  });
+
+  it("shows why a mark could not be saved", async () => {
+    const harness = createApi();
+    window.multiCliWork = harness.api;
+    vi.mocked(harness.api.terminals.setFollowUp).mockRejectedValueOnce(new Error("세션 표시를 저장하지 못했습니다"));
+    render(<App />);
+    await screen.findByRole("region", { name: "Claude Code" });
+
+    fireEvent.click(within(screen.getByRole("region", { name: "Claude Code" })).getByRole("button", { name: "이어서 할 세션" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("세션 표시를 저장하지 못했습니다");
   });
 
   it("lists a session announced by a created event even though this window never started it", async () => {
@@ -1938,6 +2049,214 @@ describe("folder workspace", () => {
     render(<App />);
 
     expect(await screen.findByRole("region", { name: "gemini" })).toBeInTheDocument();
+  });
+});
+
+describe("done sessions", () => {
+  const doneClaude: TerminalSessionView = { ...claudeSession, followUp: "done" };
+  const auto = (slots: string[]) => ({ layoutId: "auto", slots });
+  /** ✓ Claude는 숨김에 있고, 작업공간과 Atlas 그리드에는 PowerShell만 있는 저장본. */
+  const putAway = () => {
+    const harness = createApi({
+      sessions: [powershellSession, doneClaude],
+      savedViews: {
+        workspace: auto([powershellSession.id]),
+        hiddenPanes: auto([claudeSession.id]),
+        folderViews: { [atlas.id]: auto([powershellSession.id]) },
+      },
+    });
+    // main의 attach는 지금 표시를 실은 view를 돌려준다. 기본 가짜는 Claude를 늘 표시 없는 사본으로
+    // 돌려주므로, 패인이 붙는 순간 ✓가 사라진 것처럼 보이지 않게 마지막으로 저장한 표시를 싣는다.
+    let claudeNow: TerminalSessionView = doneClaude;
+    const saveMark = vi.mocked(harness.api.terminals.setFollowUp).getMockImplementation()!;
+    vi.mocked(harness.api.terminals.setFollowUp).mockImplementation(async (input: SetFollowUpInput) => {
+      const saved = await saveMark(input);
+      if (saved.id === claudeSession.id) claudeNow = saved;
+      return saved;
+    });
+    vi.mocked(harness.api.terminals.attach).mockImplementation(async (sessionId: string) => ({
+      session: sessionId === claudeSession.id ? claudeNow : powershellSession,
+      replay: `${sessionId} replay\r\n`,
+      sequence: 0,
+    }));
+    return harness;
+  };
+  const lastSaved = (harness: ReturnType<typeof createApi>) =>
+    vi.mocked(harness.api.terminals.setSlotViews).mock.lastCall?.[0];
+
+  it("moves a session marked done to 숨김 and out of its folder grid", async () => {
+    const harness = createApi({
+      savedViews: {
+        workspace: auto([powershellSession.id, claudeSession.id]),
+        hiddenPanes: auto([]),
+        folderViews: { [atlas.id]: auto([powershellSession.id, claudeSession.id]) },
+      },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "Claude Code" });
+
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Claude Code 세션 열기" }), { clientX: 12, clientY: 20 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "끝냄으로 표시" }));
+
+    await waitFor(() => {
+      const saved = lastSaved(harness);
+      expect(saved?.workspace.slots).toEqual([powershellSession.id]);
+      expect(saved?.hiddenPanes.slots).toEqual([claudeSession.id]);
+      expect(saved?.folderViews[atlas.id]?.slots).toEqual([powershellSession.id]);
+    });
+    expect(screen.queryByRole("region", { name: "Claude Code" })).toBeNull();
+  });
+
+  it("files a done session that no shelf lists yet under 숨김", async () => {
+    const harness = createApi({
+      sessions: [powershellSession, doneClaude],
+      savedViews: { workspace: auto([powershellSession.id]), hiddenPanes: auto([]) },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "PowerShell" });
+
+    await waitFor(() => {
+      const saved = lastSaved(harness);
+      expect(saved?.hiddenPanes.slots).toEqual([claudeSession.id]);
+      expect(saved?.workspace.slots).toEqual([powershellSession.id]);
+    });
+  });
+
+  it("leaves a done session out when its folder grid catches up", async () => {
+    const harness = putAway();
+    window.multiCliWork = harness.api;
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "숨김 열기 (패인 1개)" }));
+    await screen.findByRole("region", { name: "Claude Code" });
+    fireEvent.click(screen.getByRole("button", { name: "Atlas 폴더 선택" }));
+
+    await screen.findByRole("region", { name: "PowerShell" });
+    expect(screen.queryByRole("region", { name: "Claude Code" })).toBeNull();
+    await waitFor(() => expect(lastSaved(harness)?.folderViews[atlas.id]?.slots).not.toContain(claudeSession.id));
+  });
+
+  it("opens a done session on 숨김 instead of its folder grid", async () => {
+    const harness = putAway();
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "PowerShell" });
+    expect(screen.queryByRole("region", { name: "Claude Code" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Claude Code 세션 열기" }));
+
+    expect(await screen.findByRole("region", { name: "Claude Code" })).toBeInTheDocument();
+    expect(lastSaved(harness)?.folderViews[atlas.id]?.slots).toEqual([powershellSession.id]);
+    expect(harness.api.terminals.setFollowUp).not.toHaveBeenCalled();
+
+    // 알림·트레이가 main을 거쳐 여는 길도 같다.
+    fireEvent.click(screen.getByRole("button", { name: "Atlas 폴더 선택" }));
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Claude Code" })).toBeNull());
+    act(() => harness.requestSession(claudeSession.id));
+
+    expect(await screen.findByRole("region", { name: "Claude Code" })).toBeInTheDocument();
+    expect(lastSaved(harness)?.folderViews[atlas.id]?.slots).toEqual([powershellSession.id]);
+    expect(harness.api.terminals.setFollowUp).not.toHaveBeenCalled();
+  });
+
+  it("brings a session back to 작업공간 and its folder grid when its ✓ is cleared", async () => {
+    const harness = putAway();
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "PowerShell" });
+
+    fireEvent.contextMenu(screen.getByRole("button", { name: "Claude Code 세션 열기" }), { clientX: 12, clientY: 20 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "표시 지우기" }));
+
+    await waitFor(() =>
+      expect(harness.api.terminals.setFollowUp).toHaveBeenCalledWith({ sessionId: claudeSession.id, followUp: null }),
+    );
+    await waitFor(() => {
+      const saved = lastSaved(harness);
+      expect(saved?.workspace.slots).toContain(claudeSession.id);
+      expect(saved?.hiddenPanes.slots).toEqual([]);
+      expect(saved?.folderViews[atlas.id]?.slots).toContain(claudeSession.id);
+    });
+    expect(await screen.findByRole("region", { name: "Claude Code" })).toBeInTheDocument();
+  });
+
+  it("lets a remote unhide put a done session back without moving it again", async () => {
+    const harness = putAway();
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "PowerShell" });
+
+    act(() => harness.requestShelfMove(claudeSession.id, "active"));
+    await waitFor(() =>
+      expect(lastSaved(harness)?.workspace.slots).toEqual([powershellSession.id, claudeSession.id]),
+    );
+
+    // main이 저장본을 보고 ✓를 지울 때까지(Task 3) 렌더러는 그 자리를 건드리지 않는다.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(lastSaved(harness)?.workspace.slots).toEqual([powershellSession.id, claudeSession.id]);
+    expect(lastSaved(harness)?.hiddenPanes.slots).toEqual([]);
+
+    await act(async () => {
+      harness.emit({ type: "follow-up", sessionId: claudeSession.id, session: { ...claudeSession } });
+    });
+    expect(lastSaved(harness)?.workspace.slots).toEqual([powershellSession.id, claudeSession.id]);
+    expect(lastSaved(harness)?.hiddenPanes.slots).toEqual([]);
+  });
+
+  it("keeps a second done pane put back while main clears only the first one's ✓", async () => {
+    const doneCodex: TerminalSessionView = { ...codexSession, followUp: "done" };
+    const harness = createApi({
+      sessions: [powershellSession, doneClaude, doneCodex],
+      savedViews: {
+        workspace: auto([powershellSession.id]),
+        hiddenPanes: auto([claudeSession.id, codexSession.id]),
+        folderViews: { [atlas.id]: auto([powershellSession.id]) },
+      },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "PowerShell" });
+
+    // 저장 한 번이 오가기 전에 두 ✓ 패인을 연달아 꺼낸다.
+    act(() => harness.requestShelfMove(claudeSession.id, "active"));
+    act(() => harness.requestShelfMove(codexSession.id, "active"));
+    await waitFor(() =>
+      expect(lastSaved(harness)?.workspace.slots).toEqual([powershellSession.id, claudeSession.id, codexSession.id]),
+    );
+
+    // main이 첫 패인의 ✓만 먼저 지웠다. 둘째 패인도 사람이 놓은 자리에 남는다.
+    await act(async () => {
+      harness.emit({ type: "follow-up", sessionId: claudeSession.id, session: { ...claudeSession } });
+    });
+    expect(lastSaved(harness)?.workspace.slots).toEqual([powershellSession.id, claudeSession.id, codexSession.id]);
+    expect(lastSaved(harness)?.hiddenPanes.slots).toEqual([]);
+  });
+
+  it("files a done session the reloaded arrangement leaves out under 숨김", async () => {
+    const harness = createApi({
+      sessions: [powershellSession, doneClaude],
+      savedViews: { workspace: auto([powershellSession.id]), hiddenPanes: auto([]) },
+    });
+    window.multiCliWork = harness.api;
+    render(<App />);
+    await screen.findByRole("region", { name: "PowerShell" });
+    await waitFor(() => expect(lastSaved(harness)?.hiddenPanes.slots).toEqual([claudeSession.id]));
+
+    // 다시 읽어도 ✓ 목록은 그대로라 ✓를 치우는 효과는 돌지 않는다. 어느 선반에도 없는 ✓ 패인을
+    // 숨김에 두는 것은 작업공간 따라잡기 몫이다.
+    const savesBefore = vi.mocked(harness.api.terminals.setSlotViews).mock.calls.length;
+    vi.mocked(harness.api.terminals.list).mockResolvedValueOnce([powershellSession, doneClaude]);
+    fireEvent.click(screen.getByRole("button", { name: "작업 영역 새로고침" }));
+
+    await waitFor(() => expect(harness.api.terminals.list).toHaveBeenCalledTimes(2));
+    await waitFor(() => {
+      const calls = vi.mocked(harness.api.terminals.setSlotViews).mock.calls;
+      expect(calls.length).toBeGreaterThan(savesBefore);
+      expect(calls.at(-1)?.[0].workspace.slots).toEqual([powershellSession.id]);
+      expect(calls.at(-1)?.[0].hiddenPanes.slots).toEqual([claudeSession.id]);
+    });
   });
 });
 

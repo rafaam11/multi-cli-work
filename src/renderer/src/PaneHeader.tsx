@@ -9,6 +9,7 @@ import {
   Folder,
   GitBranch,
   LoaderCircle,
+  Lock,
   Maximize2,
   Minimize2,
   RotateCcw,
@@ -22,6 +23,7 @@ import {
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { AgentIcon, agentAccentClass } from "./brand-icons";
+import { FollowUpMark } from "./FollowUpMark";
 import { MAX_LAYOUT_SLOTS } from "./grid-layouts";
 import type { PaneContext } from "./pane-context";
 import { SessionChips } from "./SessionChips";
@@ -130,6 +132,8 @@ interface PaneHeaderProps {
   /** 이 패인이 그리드 전체를 차지하고 있다. */
   zoomed?: boolean;
   onToggleZoom?(): void;
+  /** 🔒(이어서 할 세션) 켜기·끄기. 끝냄(✓)인 세션에서 누르면 🔒가 된다. */
+  onToggleFollowUp(): void;
   onStartRename(): void;
   onRename(name: string | null): void;
   onCancelRename(): void;
@@ -244,6 +248,7 @@ export function PaneHeader({
   indicators,
   zoomed = false,
   onToggleZoom,
+  onToggleFollowUp,
   clearAction,
   onStartRename,
   onRename,
@@ -278,6 +283,7 @@ export function PaneHeader({
             {label}
           </span>
         )}
+        {!renaming && session.followUp === "done" ? <FollowUpMark followUp="done" /> : null}
         {indicators ? <SessionChips chips={indicators.chips} /> : null}
         {remoteSizeDevice ? (
           // 원격에서 크기를 맞추는 동안 이 패인의 줄바꿈은 어긋나 보인다 — 왜 그런지와 되돌리는 길을 함께 둔다.
@@ -290,6 +296,16 @@ export function PaneHeader({
           </span>
         ) : null}
         <div className="pane-actions">
+          <button
+            className={`icon-button follow-up-toggle${session.followUp === "continue" ? " active" : ""}`}
+            type="button"
+            onClick={onToggleFollowUp}
+            aria-label="이어서 할 세션"
+            aria-pressed={session.followUp === "continue"}
+            title={session.followUp === "continue" ? "이어서 할 세션 — 누르면 표시를 지웁니다" : "이어서 할 세션으로 표시"}
+          >
+            <Lock size={13} />
+          </button>
           {onToggleZoom ? (
             <button
               className={`icon-button ${zoomed ? "active" : ""}`.trim()}

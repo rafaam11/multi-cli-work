@@ -113,6 +113,8 @@ export type TerminalEvent =
   | { type: "workspace"; sessionId: string; session: TerminalSessionView }
   // The user's name for the session changed — here, or from a remote screen.
   | { type: "renamed"; sessionId: string; session: TerminalSessionView }
+  // The user's follow-up mark (continue / done) on the session changed.
+  | { type: "follow-up"; sessionId: string; session: TerminalSessionView }
   // No paths on this one — the renderer never handles absolute paths; it re-fetches the changed set.
   | { type: "agent-edits"; sessionId: string };
 

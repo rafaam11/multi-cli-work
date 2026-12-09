@@ -22,6 +22,7 @@ import type {
   WindowZoomAction,
 } from "../shared/api-types";
 import type { BoardMessage, BoardPostInput } from "../shared/board-types";
+import type { SessionFollowUp } from "../shared/follow-up";
 import type { SessionIndicatorsUpdate } from "../shared/terminal-types";
 import type { UsageSnapshot } from "../shared/usage-types";
 import type { LocalHandoffSnapshot } from "../shared/handoff-types";
@@ -133,6 +134,7 @@ export interface TerminalCoordinatorGateway {
   remove(sessionId: string): Promise<void>;
   removeProjectSessions(projectId: string): Promise<void>;
   rename(sessionId: string, name: string | null): Promise<unknown>;
+  setFollowUp(sessionId: string, followUp: SessionFollowUp | null): Promise<unknown>;
   logText(sessionId: string): Promise<string>;
   select(projectId: string | null, sessionId: string | null): Promise<unknown>;
   setVisibleSessions(sessionIds: readonly string[]): Promise<unknown>;

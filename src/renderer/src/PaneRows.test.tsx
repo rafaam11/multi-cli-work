@@ -93,6 +93,25 @@ describe("SessionRow", () => {
     expect(screen.queryByRole("button", { name: "배포 준비 세션 열기" })).not.toBeInTheDocument();
   });
 
+  it("shows 🔒 or ✓ beside a marked session's name and nothing otherwise", () => {
+    renderSession({ session: { ...session, followUp: "continue" } });
+    expect(screen.getByTitle("이어서 할 세션")).toHaveClass("follow-up-continue");
+    expect(screen.queryByTitle("끝낸 세션")).toBeNull();
+    expect(screen.getByRole("button", { name: "배포 준비 세션 열기" })).toBeInTheDocument();
+
+    cleanup();
+    renderSession({ session: { ...session, followUp: "done" } });
+    expect(screen.getByTitle("끝낸 세션")).toHaveClass("follow-up-done");
+    expect(screen.queryByTitle("이어서 할 세션")).toBeNull();
+    expect(screen.getByRole("button", { name: "배포 준비 세션 열기" })).toBeInTheDocument();
+
+    cleanup();
+    renderSession();
+    expect(screen.queryByTitle("이어서 할 세션")).toBeNull();
+    expect(screen.queryByTitle("끝낸 세션")).toBeNull();
+    expect(screen.getByRole("button", { name: "배포 준비 세션 열기" })).toBeInTheDocument();
+  });
+
   it("읽지 않음은 이름 뒤에 붙고, 점은 이름에 새지 않는다", () => {
     renderSession({ attention: "approval" });
     const row = screen.getByRole("button", { name: "배포 준비 세션 열기 (읽지 않음)" });

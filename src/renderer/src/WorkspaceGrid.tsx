@@ -85,6 +85,8 @@ interface WorkspaceGridProps {
   onSessionContextMenu(session: TerminalSessionView, event: ReactMouseEvent): void;
   onStartRename(sessionId: string): void;
   onRenameSession(sessionId: string, name: string | null): void;
+  /** 패인의 🔒 버튼. 켤지 끌지는 최신 세션 값을 보고 호출한 쪽이 정한다. */
+  onToggleFollowUp(session: TerminalSessionView): void;
   onCancelRename(): void;
 }
 
@@ -136,6 +138,7 @@ export function WorkspaceGrid({
   onSessionContextMenu,
   onStartRename,
   onRenameSession,
+  onToggleFollowUp,
   onCancelRename,
 }: WorkspaceGridProps) {
   const [dropIndex, setDropIndex] = useState<number | null>(null);
@@ -358,6 +361,7 @@ export function WorkspaceGrid({
               indicators={sessionIndicators?.[session.id]}
               zoomed={index === zoomedIndex}
               onToggleZoom={onToggleZoom ? () => onToggleZoom(paneId) : undefined}
+              onToggleFollowUp={() => onToggleFollowUp(session)}
               clearAction={clearAction}
               onStartRename={() => onStartRename(session.id)}
               onRename={(name) => onRenameSession(session.id, name)}

@@ -3,6 +3,7 @@ import type { MultiCliWorkApi, TerminalSessionView, UpdaterStatus } from "@share
 import { emptyDriveStatus, type CrossPcClaim, type CrossPcEntry, type PcSessionSummary, type ResumePlan } from "@shared/cross-pc-types";
 import { emptyLocalHandoffSnapshot, type LocalSessionRecord } from "@shared/handoff-types";
 import type { SharedProject } from "@shared/project-types";
+import type { SharedWorktree } from "@shared/worktree-types";
 import { DEFAULT_PROJECT_CATEGORIES } from "@shared/settings-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -264,6 +265,54 @@ describe("HomeDashboard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "My session 세션으로 이동" }));
     expect(onSelectSession).toHaveBeenCalledWith(session);
+  });
+
+  it("puts 🔒 sessions at the top in both views and goes to one on click", () => {
+    installUpdatesApi();
+    const worktree: SharedWorktree = {
+      id: "w1",
+      projectId: atlas.id,
+      path: "C:/work/atlas-x",
+      branch: "feat/x",
+      createdAt: "2026-07-10T00:00:00.000Z",
+      updatedAt: "2026-07-10T00:00:00.000Z",
+    };
+    const a = makeSession({ id: "a", name: "Alpha", followUp: "continue", worktreeId: "w1", updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() });
+    const b = makeSession({ id: "b", name: "Bravo", followUp: "continue", updatedAt: new Date(Date.now() - 5 * 86_400_000).toISOString() });
+    const c = makeSession({ id: "c", name: "Charlie" });
+    const onSelectSession = vi.fn();
+    const props = { ...baseProps(), sessions: [c, b, a], worktrees: [worktree], onSelectSession };
+    const { unmount } = render(<HomeDashboard {...props} />);
+
+    const group = screen.getByRole("region", { name: "이어서 할 세션" });
+    const monitor = screen.getByRole("region", { name: "세션 모니터" });
+    expect(group.compareDocumentPosition(monitor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const rows = within(group).getAllByRole("button");
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["Alpha 이어서 하기", "Bravo 이어서 하기"]);
+    expect(rows[0].textContent).toContain("Atlas");
+    expect(rows[0].textContent).toContain("feat/x");
+    expect(rows[0].textContent).toMatch(/전$/);
+    fireEvent.click(rows[0]);
+    expect(onSelectSession).toHaveBeenCalledWith(a);
+    unmount();
+
+    localStorage.setItem(HOME_VIEW_KEY, "flow");
+    render(<HomeDashboard {...props} />);
+    expect(screen.getByRole("region", { name: "이어서 할 세션" })).toBeTruthy();
+  });
+
+  it("draws no follow-up group without 🔒 sessions", () => {
+    installUpdatesApi();
+    const sessions = [makeSession({ id: "d", followUp: "done" }), makeSession({ id: "e" })];
+    render(<HomeDashboard {...baseProps()} sessions={sessions} />);
+    expect(screen.queryByRole("region", { name: "이어서 할 세션" })).toBeNull();
+  });
+
+  it("marks 🔒 sessions in the session monitor", () => {
+    installUpdatesApi();
+    render(<HomeDashboard {...baseProps()} sessions={[makeSession({ id: "m", name: "Mon", followUp: "continue" })]} />);
+    const monitor = screen.getByRole("region", { name: "세션 모니터" });
+    expect(within(monitor).getByTitle("이어서 할 세션")).toBeTruthy();
   });
 
   it("shows the most recently active projects first in quick launch, capped at five", () => {

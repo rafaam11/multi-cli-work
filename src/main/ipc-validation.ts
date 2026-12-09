@@ -6,6 +6,7 @@ import type {
   HtmlPreviewBounds,
   ProjectMetadataPatch,
   ResumeTerminalInput,
+  SetFollowUpInput,
   SlotViewsInput,
   WindowZoomAction,
 } from "../shared/api-types";
@@ -28,6 +29,7 @@ import {
   type NotifiableStatus,
   type ProjectCategorySetting,
 } from "../shared/settings-types";
+import { isSessionFollowUp } from "../shared/follow-up";
 import { ACCENT_COLOR_COUNT } from "../shared/accent-palette";
 import {
   FOLDER_TEMPLATE_ID_PATTERN,
@@ -75,6 +77,15 @@ export function exactObject(value: unknown, allowed: readonly string[], label: s
 export function nonEmptyString(value: unknown, label: string): string {
   if (typeof value !== "string" || value.length === 0) throw new Error(`${label} must be a non-empty string`);
   return value;
+}
+
+/** 세션 표시 설정 입력. 표시는 "continue"·"done"이고 null이면 지운다. */
+export function followUpInput(value: unknown): SetFollowUpInput {
+  const input = exactObject(value, ["sessionId", "followUp"], "Follow-up input");
+  const sessionId = nonEmptyString(input.sessionId, "Session id");
+  const { followUp } = input;
+  if (followUp !== null && !isSessionFollowUp(followUp)) throw new Error("Follow-up must be continue, done or null");
+  return { sessionId, followUp };
 }
 
 /** 흐름 보기가 Linear 요약을 묻는 폴더 id 목록 상한. 화면에 그리는 폴더만 오니 넉넉하다. */
