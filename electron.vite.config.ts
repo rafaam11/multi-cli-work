@@ -5,6 +5,10 @@ import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 export default defineConfig({
   main: {
     plugins: [externalizeDepsPlugin()],
+    // harness 엔진(harness-manager에서 옮김)은 @shared 별칭으로 공유 타입을 import한다.
+    resolve: {
+      alias: { "@shared": resolve("src/shared") },
+    },
     build: {
       rollupOptions: {
         input: {
@@ -18,6 +22,9 @@ export default defineConfig({
   },
   preload: {
     plugins: [externalizeDepsPlugin()],
+    resolve: {
+      alias: { "@shared": resolve("src/shared") },
+    },
     build: {
       rollupOptions: {
         input: {
