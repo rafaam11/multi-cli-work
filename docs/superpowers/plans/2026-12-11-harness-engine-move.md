@@ -84,9 +84,12 @@
   - 이후 Task에서는 실패가 이 2개뿐이어야 하고, 통과 수는 HM에서 옮긴 테스트 수만큼만 늘어야 한다.
 
 ### Task 1: 빌드 기반
-- [ ] electron-vite main과 preload에 `@shared` 별칭을 넣는다. `tsconfig.node.json`에 `baseUrl`, `paths["@shared/*"]`, `resolveJsonModule`을 넣는다.
-- [ ] 옮긴 테스트 파일 머리에 `// @vitest-environment node`를 단다. git이나 파일 I/O가 많은 파일은 `vi.setConfig({ testTimeout: 20_000 })`를 쓴다.
+- [x] electron-vite main과 preload에 `@shared` 별칭을 넣는다. `tsconfig.node.json`에 `baseUrl`, `paths["@shared/*"]`, `resolveJsonModule`을 넣는다. (`b36d64c`)
+- [ ] 옮긴 테스트 파일 머리에 `// @vitest-environment node`를 단다. git이나 파일 I/O가 많은 파일은 `vi.setConfig({ testTimeout: 20_000 })`를 쓴다. 옮길 테스트가 생기는 Task 2부터 적용한다.
 - 검증: 공통 검증. 기존 테스트 수가 그대로여야 한다.
+  - 2026-12-11 검증(`b36d64c`, Node 22.23.5, Linux): `npm run typecheck` 통과, `electron-vite build` 통과, `npm test` 테스트 파일 289개(288 통과, 1 건너뜀), 테스트 3,123개 중 3,121개 통과·2개 건너뜀·실패 0. Task 0 기준선과 통과 수가 같다.
+  - 별칭 동작 확인: main에서 `@shared` 값 import와 `package.json` import, preload에서 `@shared` 값 import를 임시로 넣어 tsc, vitest(`// @vitest-environment node`), main·preload 번들이 모두 통과하는 것을 확인하고 되돌렸다. 지금 main·preload 코드는 아직 `@shared`를 쓰지 않는다.
+  - Linux 클라우드 환경이라 `postinstall`(electron-builder install-app-deps)은 건너뛰었다. node-pty 네이티브 빌드는 이 검증에 쓰이지 않는다.
 
 ### Task 2: 공유 타입과 잎 라이브러리
 - [ ] HM 타입을 `src/shared/harness/`로 옮긴다: manifest, doctor, install, setup-profile, cli-settings(카탈로그 JSON 포함), workbench, provider. 엔진이 쓰는 DTO는 `dto.ts`에 둔다.
