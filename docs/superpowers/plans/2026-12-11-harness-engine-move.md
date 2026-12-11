@@ -78,7 +78,10 @@
 ## 1단계. 엔진 이전 (MCW 앱 동작은 바뀌지 않음)
 
 ### Task 0: 기준선
-- [ ] `main`이 원격과 같은지 확인한다. `npm test` 통과 수(알려진 실패 2개 포함)를 기록한다.
+- [x] `main`이 원격과 같은지 확인한다. `npm test` 통과 수(알려진 실패 2개 포함)를 기록한다.
+  - 2026-12-11 측정(`c643024`, Node 22.20.0, Windows 11): 테스트 파일 289개(실패 1), 테스트 3,123개 중 3,121개 통과.
+  - 실패 2개는 모두 `claude-integration.test.ts`의 turn records("records the prompt with its turn key…", "truncates at 4,000 / 12,000 code units…")다. 이 PC 환경 문제이고 CI에서는 통과한다.
+  - 이후 Task에서는 실패가 이 2개뿐이어야 하고, 통과 수는 HM에서 옮긴 테스트 수만큼만 늘어야 한다.
 
 ### Task 1: 빌드 기반
 - [ ] electron-vite main과 preload에 `@shared` 별칭을 넣는다. `tsconfig.node.json`에 `baseUrl`, `paths["@shared/*"]`, `resolveJsonModule`을 넣는다.
