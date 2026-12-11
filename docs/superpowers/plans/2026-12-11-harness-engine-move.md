@@ -1,164 +1,193 @@
-# HM 엔진 이전(P2)과 hm CLI(P3) 실행 계획
+# HM 폐기 실행 계획: PC별 하네스 목록·설치·설정 맞추기
 
-> 작성 2026-12-11. 상위 계획: `2026-12-11-harness-manager-absorption.md` §4 P2·P3. 기준선: `2026-12-11-harness-absorption-baseline.md`.
+> 작성 2026-12-11, 같은 날 방향 변경. 상위 계획: `2026-12-11-harness-manager-absorption.md`. 기준선: `2026-12-11-harness-absorption-baseline.md`.
 
-**Goal:** HM의 핵심 엔진(doctor, install, 사용자 프로필, repo-sync)과 그 안전 원칙을 MCW `src/main/harness/`로 옮긴다. MCW 빌드에 `hm` CLI를 넣는다. 같은 PC에서 HM CLI와 MCW CLI의 출력이 같아야 한다.
+**Goal:** MCW 하나로 다음을 할 수 있게 한 뒤 harness-manager(HM)를 archive한다.
+1. 이 PC와 다른 PC의 하네스(플러그인·마켓플레이스, MCP, 외부 스킬, 전역 지침, CLI 관리 설정)를 본다.
+2. 다른 PC에는 있고 이 PC에는 빠진 항목을 설치한다.
+3. 다른 PC의 관리 설정(모델·언어 같은 관리 키, 공통 AGENTS.md 블록 등)을 이 PC에 맞춘다.
 
-**Architecture:**
-- 엔진은 Electron에 의존하지 않는 순수 Node 모듈이다. 앱(main), `out/main/hm-cli.js`, vitest가 같은 엔진을 쓴다.
-- HM 소스는 가능한 한 그대로 옮긴다. `@shared` 별칭과 `.js` 확장자 import도 유지한다. 동결 기간에 HM 버그 수정을 옮겨 오기 쉽게 하기 위해서다.
-- 상태 폴더 `~/.harness-manager/`와 `HM_*` 환경변수, 유지하는 CLI 명령의 인자와 `--json` 출력은 바꾸지 않는다.
-- **단일 브랜치 원칙(2026-12-11 사용자 결정).** 작업 브랜치와 PR을 만들지 않고 `main`에 바로 커밋한다. Task마다 공통 검증을 통과한 커밋을 쌓고, 단계(P2, P3)마다 MCW 마이너 릴리스 하나로 낸다. 푸시와 릴리스는 사용자 확인을 받고 한다.
+**방향 변경(2026-12-11 사용자 결정)**
+- 거창한 기능은 만들지 않는다. HM 전체를 옮기거나 HM CLI와 출력을 똑같이 맞추는 일은 목표에서 뺀다.
+- 설정 맞추기는 넣는다.
+- AI 셋업 경로("설치해줘" → `jinmin-setup` → CLI)는 간단할 때만 만든다(Task 13의 조건).
+- **단일 브랜치 원칙.** 작업 브랜치와 PR 없이 `main`에 바로 커밋한다. 푸시와 릴리스는 사용자 확인을 받고 한다.
 
-**공통 검증(모든 Task 끝):** `npm test` → `npm run typecheck` → `npm run build`
-- `src/main/providers/claude-integration.test.ts`의 turn records 2개 실패는 이 PC 환경 문제이므로 무시한다.
-- git을 쓰는 테스트가 시간 제한에 걸리면 그 파일만 다시 돌려 확인한다.
-
-## 범위 결정 (2026-12-11, 상위 계획 "결정 사항"의 범위를 대체)
-
-모든 기능을 옮기지 않는다. 핵심 기능과 철학만 옮긴다.
-
-| 구분 | 옮긴다 | 옮기지 않는다(HM archive와 함께 종료, 필요해지면 다시 정함) |
-|---|---|---|
-| 기능 | doctor, install(manifest step 엔진, JSON/TOML/마커 병합), 사용자 프로필(목록·선택·생성, 기본 프로필), 앱 설정(`settings.json`), repo-sync, manifest 검증 | AI 복구(repair), 외부 API, GitHub 프로필 동기화(profile-sync), 작업대 서비스(components, updates, history, restore, 예제·인식·PC 상태·MCP 검사), cli-settings 편집 서비스, 카탈로그·정리 실행(archive), capture CLI |
-| 의존 때문에 같이 오는 라이브러리 | capture/{capture, targets, exposure, text}(`writeFileChecked`와 템플릿 계산), cli-settings/{definition, catalog, toml, extensions, projection}, workbench/{definition, projection, history}, cleanup-targets(doctor의 검출만) | |
-| CLI | `doctor`, `install`, `settings`, `profiles list/use/create/rename/archive/restore`, `manifest validate`, `repos sync`, `repos summary` | `capture`, `components`, `updates`, `history`, `restore`, `profiles connect/export/import/github/sync`. 이 명령은 "Multi CLI Work로 옮기지 않은 명령입니다"를 출력하고 종료 코드 2로 끝낸다. |
+**Architecture: "PC 정의"**
+- 각 PC가 자기 하네스를 HM manifest 형식의 정의 폴더로 뽑는다. HM capture의 `TARGET_PLANNERS`가 출력 폴더를 인자로 받으므로 그대로 쓴다.
+- 이 폴더를 MCW가 이미 쓰는 Drive PC 공유 위치(`_config/multi-cli-work`, `src/main/handoff/drive-publisher.ts` 방식)에 PC별로 올린다.
+- 다른 PC의 정의를 **templateRoot**로 넘겨 HM doctor를 돌리면, 이 PC와의 차이가 step 상태(ok / missing / drift)로 나온다. 같은 정의로 HM install을 돌리면 고른 step만 설치하거나 맞춘다.
+- 새 동기화 방식이나 새 비교 엔진을 만들지 않는다. HM의 검증된 엔진(capture, doctor, install)과 MCW의 기존 Drive 공유를 잇기만 한다.
 
 **옮기는 철학(불변 원칙)**
-- 사용자 설정 불가침: 관리 키, 관리 줄, 마커 블록만 바꾼다.
-- 모든 쓰기는 `writeFileChecked`를 거친다: 원본 대조 → 백업 → temp → rename.
-- 렌더러와 CLI는 step id만 보낸다.
-- 엔진은 Electron에 의존하지 않는다. 테스트는 `HM_HOME` 임시 홈으로 격리한다.
-- public 노출을 점검한다.
-- MCW 소유 파일(`~/.codex/multi-cli-work.config.toml`, Codex profile toml)을 엔진이 쓰지 않는다.
-- 이 원칙은 Task 9에서 `docs/development.md`의 "개발환경 엔진" 절로 옮긴다.
+- **사용자 설정 불가침:** JSON은 관리 키만, TOML은 관리 줄만, 텍스트는 마커 블록만 바꾼다.
+- **쓰기 경로:** 모든 쓰기는 `writeFileChecked`를 거친다(원본 대조 → `~/.harness-manager/backups` 백업 → temp → rename).
+- **실행 명령은 main이 정한다:** 렌더러는 step id만 보낸다. 명령과 인자는 main이 정의에서 만든다.
+- **엔진은 Electron에 의존하지 않는다:** 테스트는 `HM_HOME`, `HM_CLAUDE_HOME`, `HM_CODEX_HOME` 임시 홈으로 격리한다.
+- **비밀값을 올리지 않는다:** MCP env는 `${이름}` 자리표시로 바꾼다. 인증 파일은 읽지 않는다.
+- **MCW 소유 파일:** `~/.codex/multi-cli-work.config.toml`과 Codex profile toml은 엔진이 쓰지 않는다.
+
+**공통 검증(모든 Task 끝):** `npm test` → `npm run typecheck` → `npm run build`
+- `src/main/providers/claude-integration.test.ts`의 turn records 2개 실패는 이 PC 환경 문제라 무시한다.
+- git을 쓰는 테스트가 시간 제한에 걸리면 그 파일만 다시 돌린다.
+
+## 옮기는 것과 버리는 것
+
+| 옮긴다 | 버린다(HM archive와 함께 끝냄) |
+|---|---|
+| capture/{capture, targets, exposure, text}, doctor/, install/{engine, exec, merge, journal, session}, manifest/validate, dotfiles, node-runtime, jinmin-source, settings | 사용자 프로필 UI와 CLI, GitHub 프로필 동기화(profile-sync), `.hmprofile.json` 이동 |
+| 엔진이 import해서 같이 오는 것: setup-profiles, profile-document, cli-settings/{definition, catalog, toml, extensions, projection}, workbench/{definition, projection, history}, cleanup-targets(검출만) | 작업대 서비스(components, updates, history, restore, 예제·인식·PC 상태 보고·MCP 검사), cli-settings 편집 서비스, 자동 적용 타이머 |
+| repo-sync(MCW 사본을 HM 원본으로 교체) | AI 복구(repair), 외부 API, 카탈로그, 정리 실행(archive), 셋업 위저드 |
+| manifest/·home/ → `resources/harness/`(extraResources 번들) | `hm` 심(`~/.harness-manager/bin`)과 writer 우선권, HM v5.3.2 패치, HM CLI와의 출력 동등성 비교 |
+
+**알려진 한계:** 플러그인이나 `npx skills`로 깔지 않은 로컬 스킬 폴더는 정의에 내용이 없으므로 다른 PC에 설치할 수 없다. 목록에는 "이 PC에만 있음"으로 보인다.
 
 ## 유틸 합치기 표
 
 | HM | MCW | 결정 |
 |---|---|---|
 | `storage/json-store.ts` | 같음 | MCW 것을 쓴다 |
-| `utf8.ts`, `quit-coordinator.ts` | 같음 | 엔진은 쓰지 않는다. 옮기지 않는다 |
-| `providers/provider-launch.ts`(`findOnPath`) | 같은 함수가 있음 | MCW `src/main/providers/provider-launch.ts`의 `findOnPath`를 쓴다. 옮기기 전에 HM 테스트 케이스로 동작이 같은지 확인한다 |
-| `platform-env.ts`(`refreshWindowsEnvironment`, `mergeWindowsEnvironment`) | 없음(앱 기동용 `discoverSessionEnvironment`만 있음) | `harness/lib/windows-env.ts`에 따로 둔다. 앱 기동 경로를 건드리지 않기 위해서다 |
-| `ipc-validation.ts`(`RequestError`, `exactObject` 등 70줄) | IPC 전용 815줄 | 합치지 않는다. `harness/lib/request.ts`로 옮긴다. 엔진이 MCW IPC 계층에 의존하지 않게 하기 위해서다 |
-| `lib/lock.ts`(`withLock`, 프로세스 안 뮤텍스) | 없음 | `harness/lib/lock.ts`. 엔진 쓰기만 직렬화한다 |
-| `lib/safe-write.ts`(`ConflictError`, `sha256`) | `handoff/atomic-write.ts`, `stable-hash.ts`(용도가 다름) | `harness/lib/safe-write.ts`에 따로 둔다 |
-| `window-progress.ts`(`ProgressReport`) | `SessionProgress` 타입 | install `session.ts`가 쓰는 `ProgressReport` 타입만 `harness/install/`에 둔다. 작업표시줄 연결은 P4에서 한다 |
-| `lib/{path-guard, path-scope, archive, cc-detect, process-detect, open-external, time, toml-validate}`, HM `providers/` | | 옮기지 않는다. 옮기는 모듈은 이것들을 쓰지 않는다 |
-| HM `src/shared/*` 타입 | `api-types.ts`, `workbench-types.ts`와 이름이 겹침 | `src/shared/harness/`에 둔다. HM `api-types.ts`에서는 엔진이 쓰는 DTO만 `src/shared/harness/dto.ts`로 옮긴다. `repo-sync-types.ts`는 HM 원본으로 바꾼다 |
+| `providers/provider-launch.ts`(`findOnPath`) | 같은 함수가 있음 | MCW 것을 쓴다. HM 테스트 케이스로 동작이 같은지 먼저 확인한다 |
+| `platform-env.ts`(`refreshWindowsEnvironment`, `mergeWindowsEnvironment`) | 없음 | `harness/lib/windows-env.ts`에 둔다. 앱 기동 경로를 건드리지 않기 위해서다 |
+| `ipc-validation.ts`(`RequestError` 등 70줄) | IPC 전용 815줄 | 합치지 않는다. `harness/lib/request.ts`로 옮긴다 |
+| `lib/lock.ts`, `lib/safe-write.ts` | 용도가 다른 `handoff/atomic-write.ts` | `harness/lib/`에 따로 둔다 |
+| `window-progress.ts`(`ProgressReport`) | `SessionProgress` | 타입만 `harness/install/`에 둔다. 작업표시줄은 Task 11에서 MCW 것을 쓴다 |
+| HM `src/shared/*` | `api-types.ts`, `workbench-types.ts`와 이름이 겹침 | `src/shared/harness/`에 둔다. `repo-sync-types.ts`는 HM 원본으로 바꾼다 |
+| `lib/{path-guard, path-scope, archive, cc-detect, process-detect, open-external, time, toml-validate}`, HM `providers/` | | 옮기지 않는다 |
 
-## 경로 규칙: `resources/harness`
+## 경로 규칙
 
-`src/main/harness/paths.ts`의 `harnessResourcesDir(mainDir = __dirname, env)` 함수 하나가 정한다. 앱과 CLI, 개발 실행과 설치본이 모두 이 함수를 쓴다. Electron은 import하지 않는다.
-1. `HM_HARNESS_RESOURCES`가 있으면 그 경로를 쓴다(테스트 격리).
-2. `mainDir`에 `app.asar`가 있으면 `<app.asar가 든 폴더>/harness`를 쓴다. 설치본의 `process.resourcesPath/harness`이고, extraResources `{ from: "resources/harness", to: "harness" }`와 짝이다.
-3. 그 밖에는 `<mainDir>/../../resources/harness`를 쓴다. 개발 실행에서 `out/main`의 위로 두 단계가 레포 루트다.
-4. 폴더에 `manifest/`가 없으면 null을 돌려준다.
+**`resources/harness`**: `src/main/harness/paths.ts`의 `harnessResourcesDir(mainDir = __dirname, env)` 하나가 정한다. Electron은 import하지 않는다.
+1. `HM_HARNESS_RESOURCES`가 있으면 그 경로를 쓴다.
+2. `mainDir`에 `app.asar`가 있으면 `<app.asar가 든 폴더>/harness`를 쓴다(extraResources `{ from: "resources/harness", to: "harness" }`).
+3. 그 밖에는 `<mainDir>/../../resources/harness`를 쓴다(개발 실행).
 
-번들 정의는 HM의 legacy 프로필 원본("기존 레포에서 가져오기") 자리에 들어간다. `SetupProfileStore(stateDir, harnessResourcesDir())`로 넘긴다. 프로필 선택, 기본 프로필(`BASE`), templateRoot 규칙은 HM과 같다.
+번들 정의에서 쓰는 것은 기본 관리 키 목록(`home/managed-keys.json`)과 템플릿뿐이다. PC 정의에 관리 키가 없을 때 이것을 기준으로 쓴다.
 
-jinmin directory 소스는 다음 순서로 찾는다.
-1. `HM_JINMIN_DIR`
-2. 개발 실행이면 레포 루트
-3. `~/.claude/plugins/known_marketplaces.json`의 `jinmin` directory 경로(`.claude-plugin/marketplace.json`이 있을 때만)
-4. 모두 없으면 null. 이때 GitHub 소스를 쓴다.
+**PC 정의**
+- 이 PC의 것은 `~/.harness-manager/pc-definition/`에 만든다. 정의(`definition/`)와 개인 오버레이(`local/`)로 나뉜다.
+- Drive에는 `<Drive>/_config/multi-cli-work/harness/<pcId>/`로 올린다. `pcId`는 MCW cross-PC id를 그대로 쓴다.
+- 다른 PC의 정의를 읽을 때는 `~/.harness-manager/pc-cache/<pcId>/`로 복사한 뒤 쓴다. Drive가 동기화하는 도중에 엔진이 파일을 읽지 않게 하기 위해서다.
+- Drive가 꺼진 PC에서는 이 PC 목록만 보인다.
+- `repo.json`은 읽지도 쓰지도 않는다.
 
-`--repo`는 호환을 위해 받는다. 값은 jinmin directory 후보로 쓴다.
-
-MCW는 `~/.harness-manager/repo.json`을 읽지도 쓰지도 않는다. 이전 기간에 HM이 이 파일을 쓰므로, 두 앱이 서로 덮어쓰지 않게 하기 위해서다.
+**jinmin directory 소스**: `HM_JINMIN_DIR` → 개발 실행이면 레포 루트 → `known_marketplaces.json`의 `jinmin` directory 경로 → 없으면 GitHub 소스 `rafaam11/multi-cli-work`.
 
 ---
 
-## P2. 엔진 이전
+## 1단계. 엔진 이전 (MCW 앱 동작은 바뀌지 않음)
 
 ### Task 0: 기준선
-- [ ] `main`이 원격과 같은지 확인한다(`git fetch` → `git status`).
-- [ ] MCW `npm test` 통과 수(이미 알려진 실패 2개 포함)를 기록한다. 이후 Task에서는 HM에서 옮긴 테스트 수만큼만 늘어야 한다.
+- [ ] `main`이 원격과 같은지 확인한다. `npm test` 통과 수(알려진 실패 2개 포함)를 기록한다.
 
 ### Task 1: 빌드 기반
-- [ ] `electron.vite.config.ts`의 main과 preload에 `@shared` 별칭을 넣는다.
-- [ ] `tsconfig.node.json`에 `baseUrl`, `paths["@shared/*"]`, `resolveJsonModule`을 넣는다.
-- [ ] HM 엔진 테스트가 node 환경에서 돌게 한다. 옮긴 테스트 파일 머리에 `// @vitest-environment node`를 달고, git이나 파일 I/O가 많은 파일은 `vi.setConfig({ testTimeout: 20_000 })`를 쓴다(MCW repo-sync 사본과 같은 방식).
+- [ ] electron-vite main과 preload에 `@shared` 별칭을 넣는다. `tsconfig.node.json`에 `baseUrl`, `paths["@shared/*"]`, `resolveJsonModule`을 넣는다.
+- [ ] 옮긴 테스트 파일 머리에 `// @vitest-environment node`를 단다. git이나 파일 I/O가 많은 파일은 `vi.setConfig({ testTimeout: 20_000 })`를 쓴다.
 - 검증: 공통 검증. 기존 테스트 수가 그대로여야 한다.
 
-### Task 2: 공유 타입
-- [ ] HM `src/shared/`에서 엔진이 쓰는 타입을 `src/shared/harness/`로 옮긴다: manifest-types, doctor-types, install-types, setup-profile-types, cli-settings-types, `cli-settings/catalog/*.json`, workbench-types, provider-types, 그리고 dto.ts.
-- [ ] `src/shared/repo-sync-types.ts`를 HM 원본으로 바꾼다.
-- 검증: typecheck.
+### Task 2: 공유 타입과 잎 라이브러리
+- [ ] HM 타입을 `src/shared/harness/`로 옮긴다: manifest, doctor, install, setup-profile, cli-settings(카탈로그 JSON 포함), workbench, provider. 엔진이 쓰는 DTO는 `dto.ts`에 둔다.
+- [ ] `harness/config.ts`(엔진이 쓰는 상수만)와 `harness/lib/{lock, safe-write, request, windows-env}.ts`를 테스트와 함께 옮긴다.
 
-### Task 3: 잎 라이브러리
-- [ ] `src/main/harness/config.ts`(HM `config.ts`에서 엔진이 쓰는 상수만), `harness/lib/{lock, safe-write, request, windows-env}.ts`와 그 테스트를 옮긴다.
-- [ ] 합치기 표에 따라 `findOnPath`와 json-store의 import를 MCW 경로로 바꾼다.
-
-### Task 4: repo-sync 원본으로 교체
-- [ ] `src/main/repo-sync/engine/*`를 HM `services/repo-sync/*` 원본으로 덮는다. 줄끝은 LF로 하고 "출처: harness-manager" 머리 주석을 지운다.
-- [ ] MCW에서만 한 테스트 보정 두 가지는 유지한다: 8.3 짧은 경로 처리와 testTimeout.
-- [ ] `repo-sync-service.ts`의 HM CLI 분기는 그대로 둔다(P6에서 지운다).
+### Task 3: repo-sync 원본으로 교체
+- [ ] `src/main/repo-sync/engine/*`를 HM 원본으로 덮는다. 줄끝은 LF로 하고 "출처" 주석을 지운다. MCW 테스트 보정 2건(8.3 경로, testTimeout)은 유지한다.
+- [ ] `repo-sync-service.ts`는 HM CLI 분기를 지우고 프로세스 안 엔진만 쓴다. 상태 파일과 잠금은 HM과 같은 자리라서, HM 앱이 함께 떠 있어도 중복 제거와 쿨다운이 이어진다.
 - 검증: `npx vitest run src/main/repo-sync`, 그다음 공통 검증.
 
-### Task 5: 엔진 잎 모듈
-- [ ] `capture/text`, `install/{exec, merge, journal}`, `dotfiles`, `jinmin-source`(위의 경로 규칙으로 고친다), `node-runtime`, `settings`, `manifest/validate`를 옮긴다.
-- [ ] 옮긴 모듈이 import하는 패키지만 `dependencies`에 추가한다. 후보는 `diff`, `smol-toml`, `toml-eslint-parser`, `ajv`이고 HM과 같은 버전을 쓴다.
+### Task 4: 엔진 모듈
+- [ ] 잎에서 위로 옮긴다: `capture/text` → `install/{exec, merge, journal}`, `dotfiles`, `jinmin-source`(경로 규칙대로 고침), `node-runtime`, `settings`, `manifest/validate` → 순환 묶음(`cli-settings/*`, `workbench/{definition, history, projection}`, `profile-document`, `capture/*`, `setup-profiles`) → `cleanup-targets`, `doctor/`, `install/{engine, session}`.
+- [ ] `capture.ts`에서 레포 탐색(`resolveRepoRoot`, `discoverRepoRoot`, `cloneRepo`)은 옮기지 않는다.
+- [ ] 옮긴 모듈이 import하는 패키지만 `dependencies`에 추가한다(`diff`, `smol-toml`, `toml-eslint-parser`, 필요하면 `ajv`). 버전은 HM과 같게 한다.
+- 검증: HM에서 옮긴 doctor·install·capture 테스트가 임시 홈에서 통과해야 한다.
 
-### Task 6: 프로필 계층(순환 묶음은 한 번에)
-- [ ] `cli-settings/{definition, catalog, toml, extensions, projection}`, `workbench/{definition, history, projection}`, `profile-document`, `capture/{exposure, targets, capture}`, `setup-profiles`를 옮긴다.
-- [ ] `extensions.ts`의 `mods/*/plugin.json` import는 경로 깊이가 같아서 그대로 둔다.
-- [ ] `capture.ts`에서 repoRoot 탐색(`resolveRepoRoot`, `discoverRepoRoot`, `cloneRepo`, repo.json)은 옮기지 않는다.
-
-### Task 7: doctor와 install
-- [ ] `cleanup-targets`(검출만), `doctor/`, `install/{engine, session}`을 옮긴다.
-- [ ] `session.ts`의 `ProgressReport` 의존은 Task 3의 표대로 처리한다.
-- 검증: HM에서 옮긴 doctor·install 통합 테스트가 임시 홈에서 통과해야 한다.
-
-### Task 8: `resources/harness`와 번들
+### Task 5: `resources/harness`와 번들
 - [ ] HM `manifest/`와 `home/`을 `resources/harness/`로 복사한다. 넣기 전에 노출 점검 스캔을 돌린다.
-- [ ] `harness/paths.ts`와 테스트를 만든다. 테스트는 세 갈래를 확인한다: env 지정, asar 경로, 개발 경로.
+- [ ] `harness/paths.ts`를 테스트와 함께 만든다. 테스트는 env 지정, asar 경로, 개발 경로 세 갈래를 확인한다.
 - [ ] `manifest/validate.test.ts`가 `resources/harness`를 검사하게 바꾼다.
-- [ ] `package.json` build 설정을 고친다: `extraResources`에 harness를 추가하고, `asarUnpack`에 `out/main/node-runtime.ps1`을 넣는다. `scripts/node-runtime.ps1`을 MCW로 복사하고 electron-vite main에서 emitFile한다.
-- [ ] `vitest.config.ts`와 tsconfig가 `resources/**`를 테스트 대상이나 소스로 보지 않는지 확인한다.
-- 검증: 공통 검증과 `npm run dist:win`. 설치본 `resources/harness/manifest`가 있는지 확인한다.
+- [ ] `package.json`의 build 설정을 고친다: `extraResources`에 harness를 넣고 `asarUnpack`에 `out/main/node-runtime.ps1`을 넣는다. `scripts/node-runtime.ps1`을 복사하고 main 빌드에서 emitFile한다.
+- 검증: 공통 검증, `npm run dist:win` 뒤 설치본의 `resources/harness/manifest`가 있는지 확인한다.
 
-### Task 9: 문서
-- [ ] `docs/development.md`에 "개발환경 엔진" 절을 넣는다. 불변 원칙, `HM_*` 환경변수, 경로 규칙, 범위 결정을 적는다.
-- [ ] HM `docs/contracts/{repo-sync, user-profiles, cli-settings}.md`를 MCW `docs/contracts/`로 옮긴다. `cli-recognition.md`는 범위 밖이라 옮기지 않는다.
-- [ ] 상위 흡수 계획의 §2 CLI 행, §3 표, §4 P4 범위를 이번 범위 결정에 맞게 고친다.
-- **P2 완료 기준:** 공통 검증을 통과하고, HM에서 옮긴 엔진 테스트가 모두 MCW `npm test`에서 임시 홈으로 통과한다. 이 시점의 MCW 앱 동작은 바뀌지 않는다.
+## 2단계. PC 정의 공유
 
----
+### Task 6: 이 PC의 정의 만들기
+- [ ] `harness/pc-definition.ts`의 `buildPcDefinition(ctx)`를 만든다. `TARGET_PLANNERS` 전부를 `repoRoot = pc-definition/definition`, `profileDir = pc-definition/local`로 돌리고, 계획한 파일을 `writeFileChecked`로 쓴다.
+- [ ] 노출 점검은 공개 레포용이므로 막지 않고 경고만 남긴다. 비밀값 차단(인증 파일 제외, MCP env 자리표시)은 그대로 둔다.
+- [ ] 정의에 메타 파일 `pc.json`을 더한다: pcId, PC 이름, 만든 시각, MCW 버전.
+- 검증: 임시 홈 fixture로 플러그인·MCP·관리 키가 정의에 들어가고, 비밀값이 들어가지 않는지 확인한다.
 
-## P3. hm CLI
+### Task 7: Drive에 올리고 읽기
+- [ ] `drive-publisher` 방식(임시 파일 → rename)으로 `harness/<pcId>/`에 올린다.
+  - 올리는 때는 앱 기동, 설치나 맞추기를 마친 뒤, 수동 새로고침이다.
+  - 내용 지문이 같으면 올리지 않는다.
+- [ ] `cross-pc-reader` 방식으로 다른 PC 목록과 정의를 읽고 `pc-cache/<pcId>/`로 복사한다.
+  - 깨진 정의는 건너뛰고 이유를 남긴다.
+  - 7일 넘게 갱신이 없는 PC는 "오래됨"으로 표시한다.
+- [ ] 개발 실행과 E2E에서는 `MULTI_CLI_WORK_HANDOFF_DIR`을 따라 실제 Drive를 쓰지 않는다.
 
-### Task 10: CLI 진입점
-- [ ] HM `cli.ts`, `cli-doctor`, `cli-install`, `cli-settings`, `cli-profiles`(범위 결정에 따라 줄인 것)를 `src/main/harness/cli/`로 옮긴다. `manifest validate`는 dispatch에 넣는다. 옮기지 않은 명령은 종료 코드 2로 끝낸다.
-- [ ] electron-vite main input에 `"hm-cli": src/main/harness/cli/hm-cli.ts`를 추가해 `out/main/hm-cli.js`를 만든다. npm 스크립트 `"hm": "node out/main/hm-cli.js"`를 추가한다.
-- [ ] Electron을 import하지 않는지 확인하는 테스트를 넣는다(HM `cli.test.ts` 방식).
+### Task 8: 차이 계산과 적용
+- [ ] `harness/compare.ts`를 만든다.
+  - `compareWith(pcId)`: 그 PC의 정의를 templateRoot로 해서 `runDoctor`와 `planInstallWith`를 돌린다. 결과는 항목별 상태(같음 / 이 PC에 없음 / 값이 다름 / 이 PC에만 있음)와 step id 목록이다.
+  - `applyFrom(pcId, stepIds)`: 같은 컨텍스트에서 install을 실행한다. 고른 step만 돌리고, 설치와 설정 맞추기 모두 같은 install 경로를 쓴다.
+- [ ] 실행 전에 미리보기 지문을 다시 확인한다. 정의가 그 사이 바뀌었으면 409로 거절한다.
+- [ ] 실행은 한 번에 하나만 한다(`InstallSession`). 끝나면 이 PC의 정의를 다시 만들어 올린다.
+- 검증: 임시 홈 두 개(PC A, PC B)를 만든다. B에만 있는 플러그인 1개와 MCP 1개가 A에서 "이 PC에 없음"으로 나와야 한다. 관리 키 1개는 "값이 다름"으로 나와야 한다. 설치 명령은 가짜 실행기로 돌려 명령과 인자가 정의대로인지 확인한다. 관리 키는 실제로 병합하고, 관리 키가 아닌 키는 그대로인지 확인한다.
 
-### Task 11: 심과 writer 우선권
-- [ ] `harness/cli/shim.ts`(HM `cli-shim.ts`)를 옮긴다. `hm-cli.json`에 `writer: { app: "multi-cli-work", version }`을 더한다. `schemaVersion`은 1로 둔다. 읽는 쪽은 모르는 키를 무시한다.
-- [ ] **writer 규칙:**
-  - MCW는 설치본이고 테스트용 userData 덮어쓰기가 없을 때만, 기동할 때마다 `hm-cli.json`과 `hm.cmd`를 쓴다. HM이 쓴 내용이 있어도 덮는다.
-  - HM v5.3.2부터는 기존 `writer.app`이 `multi-cli-work`이고 그 `command` 파일이 있으면 쓰지 않는다. MCW를 지워 `command`가 사라지면 HM이 다시 가져간다.
-- [ ] MCW `repo-sync/hm-cli.ts`의 `findHmCli`는 `writer.app`이 `multi-cli-work`인 항목을 무시한다. 자기 자신을 spawn하지 않고 프로세스 안 엔진을 쓰게 하기 위해서다.
+## 3단계. 하네스 화면
 
-### Task 12: HM v5.3.2 패치(HM `dev`)
-- [ ] `cli-shim.ts`에 양보 규칙과 테스트를 넣는다. HM 동결 규칙의 "이관에 필요한 변경"에 해당한다.
-- [ ] HM 검증(`npm test`, typecheck, build)을 돌린 뒤 `chore: release v5.3.2`를 만든다. 태그와 릴리스는 사용자 확인을 받고 한다.
+### Task 9: IPC
+- [ ] `src/shared/api-types.ts`에 채널을 추가하고 `ipc-validation.ts`에 입력 검증을 넣는다.
+  - `harness:pcs`: PC 목록, 마지막 갱신, Drive 상태
+  - `harness:compare`: pcId
+  - `harness:apply`: pcId와 step id 목록
+  - `harness:refresh`
+  - `harness:event`: 실행 로그
+- [ ] 렌더러는 pcId와 step id만 보낸다. 실행 중 앱 종료는 MCW `quit-coordinator`로 확인받는다. 진행 막대는 MCW `window-progress`를 쓴다.
 
-### Task 13: jinmin-setup 스킬
-- [ ] `plugins/jinmin-skills/skills/jinmin-setup/SKILL.md`의 "hm 찾기"에서 레포 클론 경로를 `node out/main/hm-cli.js`로 바꾼다. 클론 대상은 MCW다.
+### Task 10: 화면
+- [ ] 타이틀바 명령 레지스트리에서 여는 "하네스" 화면을 lazy load한다.
+- [ ] 구성
+  - 위쪽: 비교할 PC 선택("이 PC만" / 다른 PC들)과 마지막 갱신 시각
+  - 표: 종류 / 이름 / 이 PC / 고른 PC / 상태. "차이만 보기"가 기본이다.
+  - 아래쪽: 고른 항목을 "설치·맞추기"하는 버튼(앱 다이얼로그로 확인), 실행 로그
+- [ ] MCW 토큰과 공통 컴포넌트를 쓴다. 상태는 색과 글자를 함께 표시한다.
 
-### Task 14: 출력 동등성 확인
-- [ ] 비교 스크립트 `scripts/compare-hm-json.mjs`를 만든다. 두 JSON에서 버전·시각·경로 필드를 뺀 뒤 diff한다. 빼는 필드는 `generatedAt`, `repoRoot`, 앱 버전, `startedAt`/`finishedAt`, 프로필의 `root`/`localDir`다. 개인 출력은 커밋하지 않는다.
-- [ ] 같은 PC에서 HM CLI(`node D:\dev\harness-manager\out\main\cli.js`)와 MCW(`node out/main/hm-cli.js`)를 같은 명령으로 돌려 비교한다: `doctor --json`, `install --json`(미리보기), `settings --json`, `profiles list --json`, `repos summary --paths <업무 레포들> --json`.
-- [ ] doctor와 install 출력은 `~/.harness-manager/absorption-baseline/2026-12-11/`의 스냅샷과도 견준다. 그 사이 PC 상태가 바뀐 부분은 따로 적는다.
-- [ ] 설치본에서 `~/.harness-manager/bin/hm.cmd doctor --json`이 MCW를 실행하는지 확인한다. HM v5.3.2를 함께 띄운 뒤 `hm-cli.json`의 writer가 바뀌지 않는지도 확인한다.
-- **P3 완료 기준:** 위 비교에서 빼기로 한 필드 말고는 diff가 없다. 공통 검증을 통과한다.
+### Task 11: E2E
+- [ ] MCW Playwright에 스펙 하나를 더한다. 임시 홈과 임시 Drive 폴더에 가짜 PC 정의를 하나 넣고 다음을 확인한다.
+  - 화면을 연다
+  - 차이가 보인다
+  - 관리 키 하나를 맞춘다
+  - 임시 홈의 settings.json에서 그 키만 바뀐다
+- [ ] 실제 설치 명령은 가짜 bin으로 대신한다.
+- **2·3단계 완료 기준:** 공통 검증과 이 E2E를 통과한다. MCW 마이너 릴리스로 낸다(사용자 확인).
+
+## 4단계. CLI (간단할 때만)
+
+### Task 12: 판단
+- [ ] 2단계까지 끝난 엔진으로 `out/main/harness-cli.js`의 크기를 가늠한다. 명령은 `pcs --json`, `compare --from <pc> --json`, `apply --from <pc> --only <ids> --yes` 세 개이고 심은 만들지 않는다.
+- [ ] 진입점이 200줄 안팎이면 Task 13을 한다. 그보다 커지면 하지 않고 `jinmin-setup` 스킬을 "MCW 하네스 화면을 여세요" 안내로 바꾼다.
+
+### Task 13: CLI와 스킬(조건부)
+- [ ] electron-vite main input에 `harness-cli`를 추가한다. Electron을 import하지 않는지 확인하는 테스트를 넣는다.
+- [ ] `jinmin-setup` 스킬이 MCW 클론의 `node out/main/harness-cli.js`를 쓰게 고친다.
+
+## 5단계. HM 폐기
+
+### Task 14: 실사용 확인
+- [ ] PC 3대에 새 MCW를 설치한다. 각 PC의 하네스 화면에서 나머지 두 PC가 보이는지, 빠진 항목 하나를 설치할 수 있는지, 관리 설정 하나를 맞출 수 있는지 확인한다.
+- [ ] 나머지 PC 2대의 `jinmin` 마켓플레이스 소스가 MCW로 바뀌었는지 `claude plugin list`로 확인한다(P1의 남은 일).
+
+### Task 15: 정리
+- [ ] 상위 흡수 계획과 `docs/development.md`에 "개발환경 엔진" 절을 쓴다. 불변 원칙, `HM_*` 환경변수, 경로 규칙, PC 정의를 적는다. HM `docs/contracts/repo-sync.md`를 MCW `docs/contracts/`로 옮긴다.
+- [ ] HM README 맨 위에 이전 안내를 적고 HM 레포를 GitHub에서 archive한다(사용자 확인).
+- [ ] 각 PC에서 HM 앱을 제거한다. `~/.harness-manager/`는 지우지 않는다(MCW가 쓴다). 남은 `bin/hm-cli.json`은 실행 파일이 없으면 무시된다.
+- [ ] 업무 프로젝트 레포 목록에서 harness-manager를 뺀다. 로컬 폴더는 사용자가 지운다.
+
+**폐기 완료 기준:** Task 14의 확인이 PC 3대에서 모두 통과한다.
 
 ## 위험
 | 위험 | 대응 |
 |---|---|
-| MCW가 심을 가져간 뒤 옮기지 않은 명령(`components` 등)을 부르는 사람 | 종료 코드 2와 안내 문구를 낸다. jinmin-setup은 옮긴 명령만 쓴다 |
-| 번들 정의와 개발 레포 정의가 갈라진다 | 정의 원본은 레포 `resources/harness` 하나다. 설치본은 릴리스 시점의 복사본이다 |
-| `profiles list`가 기본 프로필 파일을 만든다(쓰기) | HM과 같은 동작이다. 비교는 두 CLI를 같은 상태에서 연달아 돌린다 |
-| jsdom 기본 환경에서 엔진 테스트가 깨진다 | Task 1의 node 환경 지정 |
+| Drive 동기화 중에 반쯤 쓰인 정의를 읽는다 | 임시 파일 → rename으로 올리고, 읽을 때는 캐시로 복사한 뒤 검증한다. 실패하면 그 PC는 건너뛴다 |
+| 다른 PC의 개인 경로가 이 PC에 맞지 않는다 | 정의는 `~`와 자리표시로 쓴다(capture 규칙). 개인 오버레이(`local/`)는 비교에만 보이고, 실행할 때는 경로 항목을 이 PC 기준으로 다시 확인한다 |
+| HM 앱과 MCW가 이전 기간에 함께 돈다 | MCW는 HM의 `profiles/`, `repo.json`, `bin/`에 쓰지 않는다. 함께 쓰는 것은 repo-sync 상태와 잠금뿐이고 형식이 같다 |
+| 로컬 스킬 폴더는 옮겨지지 않는다 | "이 PC에만 있음"으로 보여 준다. 필요하면 `jinmin-skills` 플러그인에 넣는다 |
