@@ -98,3 +98,14 @@ PR 리뷰 세션은 일반 Claude Code/Codex 세션과 동일하게 승인 및 �
 저장소에 문서화된 테스트를 자동 실행하도록 지시한다. 이 설정은 **신뢰할 수 없는 PR 코드를 격리
 없이 실행할 수 있으므로** 격리된 개발 환경에서만 쓰는 것을 권장한다. 앱은 GitHub 토큰이나
 PR 본문·코멘트를 저장하지 않으며 인증은 `gh` CLI가 관리한다.
+
+## 마켓플레이스와 mod
+
+레포 루트의 `.claude-plugin/marketplace.json`이 Claude Code 마켓플레이스 `jinmin`이다. mod는 `mods/`, 스킬 플러그인은 `plugins/`에 있다. harness-manager에서 옮겨 왔으며(2026-12-11, 히스토리 없이 복사), 계획은 `docs/superpowers/plans/2026-12-11-harness-manager-absorption.md`에 있다.
+
+- 앱 빌드와 상관없다. tsconfig는 `src/`만, electron-builder는 `out/**`만 본다. vitest도 `mods/**`, `plugins/**`를 제외한다. mod 테스트는 `claude plugin test mods/<mod>`로 돌린다.
+- `mods/*/.claude-plugin/plugin.json`에는 version이 있다. **mod를 고칠 때마다 version을 올린다.** GitHub 소스에서 version이 그대로면 `claude plugin update`가 업데이트를 건너뛴다. `plugins/*`(스킬 플러그인)에는 version을 두지 않는다.
+- 마켓플레이스 이름 `jinmin`과 플러그인 ID(`guard@jinmin` 등)는 바꾸지 않는다. 같은 이름의 마켓플레이스는 하나만 둘 수 있으므로, 소스를 바꿀 때는 `claude plugin marketplace remove jinmin` 뒤에 `add`한다.
+- 소스는 PC마다 고른다. 개발 PC는 이 레포 폴더(directory 소스, 고친 뒤 `/reload-plugins`로 바로 반영), 그 밖의 PC는 GitHub 소스 `rafaam11/multi-cli-work`를 쓴다.
+- Codex도 같은 마켓플레이스를 읽는다. Claude 전용 `hooks.json`의 `modules`는 Codex에서 실행되지 않는다. Codex용은 `mods/jinmin-codex`(선택 설치, hook 신뢰 필요)다.
+- 검증 기준선: `claude plugin validate .`와 mod별 validate가 모두 통과하고, `claude plugin test` 합계가 112개(jinmin-hud 47, mcw-chips 53, guard 7, codex-watch 3, mcw-companion 2)다.
