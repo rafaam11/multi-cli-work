@@ -58,7 +58,11 @@ function rowsOf(entry: CrossPcEntry, now: number): CrossPcProjectRow[] {
   return [...groups].map(([key, [summary, ...others]]) => ({ key, hostId: entry.hostId, summary, others }));
 }
 
-export function buildCrossPcView(entries: CrossPcEntry[], hosts: RemoteHostView[], now: number): CrossPcPcView[] {
+export function buildCrossPcView(
+  entries: readonly CrossPcEntry[],
+  hosts: readonly Pick<RemoteHostView, "hostId" | "link">[],
+  now: number,
+): CrossPcPcView[] {
   const linkByHost = new Map(hosts.map((host) => [host.hostId, host.link]));
   const pcs: { view: CrossPcPcView; latest: number }[] = [];
   for (const entry of entries) {

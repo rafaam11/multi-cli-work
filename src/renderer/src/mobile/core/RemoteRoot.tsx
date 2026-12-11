@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { RemoteCatalog, RemoteMirror, RemoteSessionSummary } from "@shared/remote-types";
+import { REMOTE_FLOW_CAPABILITY } from "@shared/remote-flow-types";
 import { setHostTheme } from "../color-scheme";
 import { PairScreen } from "../PairScreen";
 import {
@@ -28,6 +29,8 @@ export interface RemoteConnection {
   refusal: string | null;
   clearRefusal(): void;
   seenCapable: boolean;
+  /** 호스트가 흐름 보기(flow-v1)를 보낼 수 있다. 아니면 흐름 토글을 숨긴다. */
+  flowCapable: boolean;
   onStarted(listener: (sessionId: string) => void): () => void;
   leave(): void;
   leaveLabel: string;
@@ -51,6 +54,7 @@ export function RemoteRoot({ children }: { children(connection: RemoteConnection
   const [sessions, setSessions] = useState<RemoteSessionSummary[]>([]);
   const [hostId, setHostId] = useState(window.location.origin);
   const [seenCapable, setSeenCapable] = useState(false);
+  const [flowCapable, setFlowCapable] = useState(false);
   const [catalog, setCatalog] = useState<RemoteCatalog | null>(null);
   /** 호스트가 거절한 이유 — 이미 끝난 세션, 지울 수 없는 세션 같은 것. */
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -72,6 +76,7 @@ export function RemoteRoot({ children }: { children(connection: RemoteConnection
       if (message.type === "welcome") {
         setHostId(message.hostId);
         setSeenCapable(message.capabilities?.includes("session-seen-v1") ?? false);
+        setFlowCapable(message.capabilities?.includes(REMOTE_FLOW_CAPABILITY) ?? false);
       } else if (message.type === "catalog") setCatalog({ projects: message.projects, agents: message.agents });
       // 이 화면이 만들거나 다시 시작한 세션 — 어떻게 열지는 앱이 정한다.
       else if (message.type === "started") startedListeners.current.forEach((listener) => listener(message.sessionId));
@@ -168,6 +173,7 @@ export function RemoteRoot({ children }: { children(connection: RemoteConnection
         refusal,
         clearRefusal,
         seenCapable,
+        flowCapable,
         onStarted,
         leave,
         leaveLabel: bridge ? "호스트 목록" : "연결 해제",

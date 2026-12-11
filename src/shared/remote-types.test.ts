@@ -42,6 +42,11 @@ describe("parseRemoteClientMessage", () => {
     }
   });
 
+  it("accepts the flow subscription messages", () => {
+    expect(parseRemoteClientMessage('{"type":"flow-subscribe"}')).toEqual({ type: "flow-subscribe" });
+    expect(parseRemoteClientMessage('{"type":"flow-unsubscribe","extra":1}')).toEqual({ type: "flow-unsubscribe" });
+  });
+
   it("drops unknown extra fields", () => {
     expect(parseRemoteClientMessage('{"type":"list","extra":1}')).toEqual({ type: "list" });
   });

@@ -9,11 +9,14 @@ export type IconComponent = (props: { size?: number; className?: string }) => JS
  * A session outlives the agent that started it: removing an agent from `agents.json` must not take
  * its sessions' scrollback with it. So every lookup here tolerates an agent that is no longer known.
  */
-export function findAgent(agents: readonly AgentView[], agentId: AgentId): AgentView | undefined {
+export function findAgent<T extends Pick<AgentView, "id">>(agents: readonly T[], agentId: AgentId): T | undefined {
   return agents.find((agent) => agent.id === agentId);
 }
 
-export function agentLabel(agents: readonly AgentView[], agentId: AgentId): string {
+/** 이름표에 쓰는 에이전트 필드만. 폰 원격의 흐름 보기도 같은 이름표를 쓴다. */
+export type LabelAgent = Pick<AgentView, "id" | "label">;
+
+export function agentLabel(agents: readonly LabelAgent[], agentId: AgentId): string {
   return findAgent(agents, agentId)?.label ?? agentId;
 }
 
@@ -46,7 +49,7 @@ export const statusLabels: Record<TerminalStatus, string> = {
   error: "오류",
 };
 
-export function projectName(project: SharedProject): string {
+export function projectName(project: Pick<SharedProject, "rootPath" | "displayName">): string {
   const fallback = project.rootPath.split(/[\\/]/).filter(Boolean).at(-1);
   return project.displayName?.trim() || fallback || project.rootPath;
 }
@@ -79,8 +82,11 @@ export function updaterStatusLabel(status: UpdaterStatus): string {
   }
 }
 
+/** 세션 이름표에 쓰는 필드만. 폰 원격의 흐름 보기는 세션 전체가 아니라 이것만 받는다. */
+export type LabelSession = Pick<TerminalSessionView, "id" | "kind" | "createdAt" | "name" | "title" | "tool">;
+
 /** A session shows what it is working on: the name the user gave it, else the provider's title. */
-function ownName(session: TerminalSessionView): string | null {
+function ownName(session: LabelSession): string | null {
   const name = session.name?.trim();
   if (name) return name;
   if (session.tool) return toolDetails[session.tool].label;
@@ -92,9 +98,9 @@ function ownName(session: TerminalSessionView): string | null {
  * tellable apart. Numbering only counts the other fallbacks, so it stays contiguous as titles arrive.
  */
 export function sessionLabel(
-  session: TerminalSessionView,
-  peers: TerminalSessionView[],
-  agents: readonly AgentView[],
+  session: LabelSession,
+  peers: readonly LabelSession[],
+  agents: readonly LabelAgent[],
 ): string {
   const own = ownName(session);
   if (own) return own;

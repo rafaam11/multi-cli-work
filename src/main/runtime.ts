@@ -146,6 +146,7 @@ import { RemoteAccess } from "./remote/remote-access";
 import { RemoteDeviceStore } from "./remote/device-store";
 import { PairingCodes } from "./remote/pairing-codes";
 import { RemoteSessionHub } from "./remote/remote-session-hub";
+import { FLOW_BOARD_LIMIT, RemoteFlowFeed } from "./remote/remote-flow-feed";
 import type { RemoteMirror } from "../shared/remote-types";
 import { readShellArtifact } from "./remote/shell-artifact";
 import { TerminalSizeArbiter } from "./remote/size-arbiter";
@@ -314,6 +315,16 @@ export async function createDesktopRuntime(
       if (prjKey) keys[projectId] = prjKey;
     }
     return keys;
+  };
+  // 흐름 보기의 Linear 노드(홈 흐름 보기와 폰 원격). 폴더 해석 실패는 "PRJ 없음"으로 끝나고, 키가 없으면 Linear에 묻지 않는다.
+  const linearFlowSummary = async (projectIds: string[]) => {
+    const { registry } = await readProjectRegistry({ registryPath });
+    const rootPaths: Record<string, string> = {};
+    for (const projectId of projectIds) {
+      const folder = registry.projects[projectId];
+      if (folder) rootPaths[projectId] = folder.rootPath;
+    }
+    return linearService.flowSummary(await prjKeysForFolders(rootPaths).catch(() => ({})));
   };
   const workspaceRegistryOptions = workspaceRegistryPath ? { registryPath: workspaceRegistryPath } : {};
   const workspaceSnapshot = async () =>
@@ -597,13 +608,18 @@ export async function createDesktopRuntime(
     clearChips: (sessionId, key) => indicators.clearChips(sessionId, key),
     idFactory: () => crypto.randomUUID(),
   });
+  // 폰 원격 흐름 보기의 피드. 보드·인계·Drive·다른 PC의 바뀜이 여기로도 온다(아래 remoteHub 옆에서 만든다).
+  let remoteFlow: RemoteFlowFeed | null = null;
   const board = new BoardService({
     store: new BoardStore(path.join(userData, "board")),
     delivery,
     sessions: () => coordinator.list(),
     idFactory: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
-    publish: (message) => sendToMainWindow(host.getMainWindow(), "board:changed", message),
+    publish: (message) => {
+      sendToMainWindow(host.getMainWindow(), "board:changed", message);
+      remoteFlow?.boardMessage(message);
+    },
   });
   const controlContext: ControlCommandContext = {
     sessions: () => coordinator.list(),
@@ -638,6 +654,7 @@ export async function createDesktopRuntime(
     onChange: () => {
       sendToMainWindow(host.getMainWindow(), "handoff:local-changed");
       crossPc?.notify();
+      remoteFlow?.notify();
     },
   });
   void handoff.start().catch((error) => console.error("[handoff] start failed", error));
@@ -780,7 +797,10 @@ export async function createDesktopRuntime(
     appVersion: app.getVersion(),
     userDataDir: userData,
     hostname: os.hostname,
-    send: (channel) => sendToMainWindow(host.getMainWindow(), channel),
+    send: (channel) => {
+      sendToMainWindow(host.getMainWindow(), channel);
+      remoteFlow?.notify();
+    },
     log: logCrossPc,
   });
   void crossPc.start().catch((error) => logCrossPc("start failed", error));
@@ -831,7 +851,36 @@ export async function createDesktopRuntime(
     return window && !window.isDestroyed() ? window : null;
   };
   let mobileExposedSessions = new Set<string>();
+  remoteFlow = new RemoteFlowFeed({
+    source: {
+      sessions: () => coordinator.list(),
+      projects: async () => Object.values((await readProjectRegistry({ registryPath })).registry.projects),
+      workProjects: async () =>
+        Object.values(
+          (
+            await readWorkProjectRegistry({
+              ...(workProjectRegistryPath ? { registryPath: workProjectRegistryPath } : {}),
+            })
+          ).workProjects,
+        ),
+      agents: async () => (await listAgents()).agents,
+      excludedWorkProjects: () => settingsService.current().handoff.excludedWorkProjects,
+      records: () => handoff.local().sessions,
+      board: (projectId) => board.list(projectId, { limit: FLOW_BOARD_LIMIT }),
+      drive: () => crossPc?.status() ?? emptyDriveStatus(),
+      pcs: () => crossPc?.listPcs() ?? [],
+      // 다른 PC로의 연결 상태만 싣는다. 주소·토큰은 폰에 가지 않는다.
+      hostLinks: async () => Object.fromEntries((await remoteHosts.list()).map((remote) => [remote.hostId, remote.link])),
+      linear: (projectIds) => linearFlowSummary(projectIds),
+      appVersion: app.getVersion(),
+    },
+    log: (message, error) => console.error(`[remote-flow] ${message}`, error),
+  });
+  coordinator.onEvent((event) => {
+    if (event.type !== "data") remoteFlow?.notify();
+  });
   const remoteHub = new RemoteSessionHub({
+    flow: remoteFlow,
     attention: new MobileAttentionStore(path.join(userData, "mobile-attention.json")),
     gateway: {
       list: () => coordinator.list(),
@@ -960,7 +1009,10 @@ export async function createDesktopRuntime(
     deviceName: os.hostname(),
     // 서버를 loopback에 띄우는 e2e·개발 실행에서만 loopback 호스트를 받는다.
     allowLoopback: Boolean(process.env.MULTI_CLI_WORK_REMOTE_BIND),
-    announce: (hosts) => sendToMainWindow(host.getMainWindow(), "remote-hosts:changed", hosts),
+    announce: (hosts) => {
+      sendToMainWindow(host.getMainWindow(), "remote-hosts:changed", hosts);
+      remoteFlow?.notify();
+    },
   });
   void remoteHosts.start().catch((error) => console.error("Failed to link the paired remote hosts", error));
 
@@ -998,6 +1050,7 @@ export async function createDesktopRuntime(
       void crossPc?.setPublish(next.handoff.publish).catch((error) => logCrossPc("publish change failed", error));
     }
     if (patch.handoff?.pcName !== undefined) crossPc?.pcNameChanged();
+    if (patch.handoff?.excludedWorkProjects !== undefined) remoteFlow?.notify();
     // 제외를 켜면 다음 발행이 그 프로젝트 세션을 pc.json에서 빼고 Drive의 handoff 파일을 지운다.
     if (patch.handoff?.excludedWorkProjects !== undefined) crossPc?.notify();
     if (patch.pcRoots) void crossPc?.rootsChanged().catch((error) => logCrossPc("roots change failed", error));
@@ -1081,16 +1134,8 @@ export async function createDesktopRuntime(
       status: () => linearService.status(),
       setKey: (key) => linearService.setKey(key),
       clearKey: () => linearService.clearKey(),
-      // 홈 흐름 보기가 열려 있을 때만 온다. 폴더 해석 실패는 "PRJ 없음"으로 끝나고, 키가 없으면 Linear에 묻지 않는다.
-      flowSummary: async (projectIds) => {
-        const { registry } = await readProjectRegistry({ registryPath });
-        const rootPaths: Record<string, string> = {};
-        for (const projectId of projectIds) {
-          const folder = registry.projects[projectId];
-          if (folder) rootPaths[projectId] = folder.rootPath;
-        }
-        return linearService.flowSummary(await prjKeysForFolders(rootPaths).catch(() => ({})));
-      },
+      // 홈 흐름 보기가 열려 있을 때만 온다.
+      flowSummary: linearFlowSummary,
     },
     remote: {
       status: () => remoteAccess.status(),
@@ -1480,6 +1525,7 @@ export async function createDesktopRuntime(
     () => hostStatusLinks.closeAll(),
     () => remoteWindows.closeAll(),
     () => remoteAccess.dispose(),
+    () => remoteFlow?.dispose(),
     () => statusWatcher.close(),
     () => stopWatchingClaudeSettings(),
     () => void nativeTheme.off("updated", syncClaudeTheme),

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { Ellipsis, PanelLeftClose, PanelLeftOpen, Plus } from "lucide-react";
+import { Ellipsis, PanelLeftClose, PanelLeftOpen, Plus, Waypoints } from "lucide-react";
 import type { RemoteSessionSummary, RemoteShelf, SizeOwner } from "@shared/remote-types";
 import { BottomSheet } from "../BottomSheet";
 import { RemoteRoot, type RemoteConnection } from "../core/RemoteRoot";
 import type { SizeMode, TerminalGrid } from "../core/size-policy";
 import { startSize } from "../core/start-size";
 import { TerminalView, type TerminalViewHandle } from "../core/TerminalView";
+import { MobileFlowView } from "../flow/MobileFlowView";
 import { CONNECTION_LABEL, HostMenu } from "../HostMenu";
 import { listOrder, SessionList } from "../list/SessionList";
 import { NewSessionForm } from "../NewSessionForm";
@@ -90,6 +91,7 @@ function Phone({ connection }: { connection: RemoteConnection }) {
   const menu = useOverlayEntry("session-menu");
   const hostMenu = useOverlayEntry("host-menu");
   const newSheet = useOverlayEntry("new-session");
+  const flow = useOverlayEntry("flow");
   const [railCollapsed, setRailCollapsed] = useState(() => loadPhonePref("railCollapsed"));
   const [pinned, setPinned] = useState(() => loadPhonePref("keepHostSize"));
   const [fontIndex, setFontIndex] = useState(() => clampFontIndex(loadPhoneNumber("fontIndex", PHONE_FONT_INDEX)));
@@ -140,7 +142,7 @@ function Phone({ connection }: { connection: RemoteConnection }) {
    * 서랍과 입력 패널은 함께 서지 않는다(☰는 패널부터 닫는다).
    */
   const afterOverlays = (next: () => void) =>
-    menu.close(() => hostMenu.close(() => newSheet.close(() => composer.close(() => drawer.close(next)))));
+    flow.close(() => menu.close(() => hostMenu.close(() => newSheet.close(() => composer.close(() => drawer.close(next))))));
   const open = (sessionId: string) => {
     if (sessionId !== openId) afterOverlays(() => showSession(sessionId));
     else drawer.close();
@@ -298,6 +300,11 @@ function Phone({ connection }: { connection: RemoteConnection }) {
               >
                 <Plus size={16} aria-hidden="true" />
               </button>
+              {connection.flowCapable ? (
+                <button type="button" className="p-icon" aria-label="흐름 보기" aria-haspopup="dialog" onClick={() => fromList(flow.open)}>
+                  <Waypoints size={16} aria-hidden="true" />
+                </button>
+              ) : null}
               <button type="button" className="p-icon" aria-label="호스트 메뉴" aria-haspopup="dialog" onClick={() => fromList(hostMenu.open)}>
                 <Ellipsis size={16} aria-hidden="true" />
               </button>
@@ -404,6 +411,9 @@ function Phone({ connection }: { connection: RemoteConnection }) {
             닫기
           </button>
         </div>
+      ) : null}
+      {flow.isOpen && connection.flowCapable ? (
+        <MobileFlowView client={client} onClose={() => flow.close()} onOpenSession={(sessionId) => flow.close(() => open(sessionId))} />
       ) : null}
       {menu.isOpen && openSession ? (
         <SessionMenu

@@ -17,6 +17,13 @@ import {
 import type { RemoteDevice } from "./device-store";
 import type { SizeState, TerminalSizeArbiter } from "./size-arbiter";
 import type { MobileAttentionStore } from "./mobile-attention-store";
+import { REMOTE_FLOW_CAPABILITY } from "../../shared/remote-flow-types";
+import type { RemoteFlowListener } from "./remote-flow-feed";
+
+/** 흐름 보기 피드(remote-flow-feed.ts). 없으면 호스트는 flow-v1을 알리지 않는다. */
+export interface RemoteHubFlowSource {
+  subscribe(listener: RemoteFlowListener): () => void;
+}
 
 export interface RemoteHubGateway {
   list(): TerminalSessionView[];
@@ -90,6 +97,7 @@ export interface RemoteHubOptions {
   helloTimeoutMs?: number;
   shellLatest?: () => ShellRelease | null;
   attention?: MobileAttentionStore;
+  flow?: RemoteHubFlowSource;
 }
 
 interface Client {
@@ -102,6 +110,8 @@ interface Client {
   /** 떼어 냈지만 크기는 쥔 채로 두는 세션(keepSize). 연결이 닫힐 때 돌려준다. */
   held: Set<string>;
   helloTimer: ReturnType<typeof setTimeout>;
+  /** 흐름 보기를 구독 중이면 그 해지 함수. */
+  flowUnsubscribe: (() => void) | null;
 }
 
 export function toSessionSummary(
@@ -170,6 +180,7 @@ export class RemoteSessionHub {
         () => connection.close(REMOTE_CLOSE.retry, "hello timeout"),
         this.options.helloTimeoutMs ?? 10_000,
       ),
+      flowUnsubscribe: null,
     };
     this.clients.add(client);
     let queue = Promise.resolve();
@@ -200,6 +211,7 @@ export class RemoteSessionHub {
       // 닫힘 핸드셰이크를 기다리는 동안에도 입력이 통하면 안 된다 — 여기서 바로 끊어 둔다.
       client.closed = true;
       client.attached.clear();
+      this.stopFlow(client);
       client.connection.close(REMOTE_CLOSE.revoked, "revoked");
     }
   }
@@ -208,6 +220,7 @@ export class RemoteSessionHub {
     for (const unsubscribe of this.unsubscribes) unsubscribe();
     for (const client of this.clients) {
       clearTimeout(client.helloTimer);
+      this.stopFlow(client);
       client.connection.close(1001, "host shutting down");
     }
     this.clients.clear();
@@ -338,7 +351,30 @@ export class RemoteSessionHub {
         if (!this.options.gateway.rename) throw new Error("이 호스트는 이름 변경을 지원하지 않습니다");
         await this.options.gateway.rename(message.sessionId, message.name);
         return;
+      case "flow-subscribe": {
+        const flow = this.options.flow;
+        if (!flow) throw new Error("이 호스트는 흐름 보기를 지원하지 않습니다");
+        if (client.flowUnsubscribe) return;
+        client.flowUnsubscribe = flow.subscribe({
+          snapshot: (snapshot) => {
+            if (!client.closed) client.connection.send({ type: "flow", flow: snapshot });
+          },
+          signals: (signals) => {
+            if (!client.closed) client.connection.send({ type: "flow-signal", signals });
+          },
+        });
+        return;
+      }
+      case "flow-unsubscribe":
+        this.stopFlow(client);
+        return;
     }
+  }
+
+  private stopFlow(client: Client): void {
+    const unsubscribe = client.flowUnsubscribe;
+    client.flowUnsubscribe = null;
+    unsubscribe?.();
   }
 
   private requireSession(sessionId: string): TerminalSessionView {
@@ -377,7 +413,7 @@ export class RemoteSessionHub {
       deviceId: device.deviceId,
       protocolVersion: REMOTE_PROTOCOL_VERSION,
       shellLatest: this.options.shellLatest?.() ?? null,
-      ...(this.options.attention ? { capabilities: ["session-seen-v1"] } : {}),
+      ...(this.capabilities().length > 0 ? { capabilities: this.capabilities() } : {}),
     });
     await this.ordered(async () => {
       const sessions = await this.summaries();
@@ -402,8 +438,16 @@ export class RemoteSessionHub {
     return false;
   }
 
+  private capabilities(): string[] {
+    return [
+      ...(this.options.attention ? ["session-seen-v1"] : []),
+      ...(this.options.flow ? [REMOTE_FLOW_CAPABILITY] : []),
+    ];
+  }
+
   private async drop(client: Client): Promise<void> {
     clearTimeout(client.helloTimer);
+    this.stopFlow(client);
     this.clients.delete(client);
     if (!client.device) return;
     const deviceId = client.device.deviceId;

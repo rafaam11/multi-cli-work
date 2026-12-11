@@ -114,6 +114,21 @@ afterEach(() => {
 });
 
 describe("DeskApp", () => {
+  it("offers the flow in the host menu only for a host with flow-v1", () => {
+    start();
+    fireEvent.click(screen.getByRole("button", { name: "호스트 메뉴" }));
+    expect(screen.queryByRole("menuitem", { name: "흐름 보기" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "호스트 메뉴" }));
+    receive({ ...WELCOME, capabilities: ["flow-v1"] });
+    fireEvent.click(screen.getByRole("button", { name: "호스트 메뉴" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "흐름 보기" }));
+    expect(screen.getByRole("dialog", { name: "실시간 흐름" })).toBeInTheDocument();
+    expect(sentOf("flow-subscribe")).toHaveLength(1);
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("dialog", { name: "실시간 흐름" })).toBeNull();
+    expect(sentOf("flow-unsubscribe")).toHaveLength(1);
+  });
+
   it("is a header, a list and one terminal with no input box or key row", () => {
     const { container } = start("#session=s1");
     expect(container.querySelector(".d-app")).not.toBeNull();

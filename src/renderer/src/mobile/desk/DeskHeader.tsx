@@ -22,6 +22,8 @@ interface DeskHeaderProps {
   onNewSession(): void;
   leaveLabel: string;
   onLeave(): void;
+  /** 호스트가 흐름 보기를 지원할 때만 — 없으면 메뉴에 항목을 두지 않는다. */
+  onShowFlow?: () => void;
 }
 
 /**
@@ -38,6 +40,7 @@ export function DeskHeader({
   onNewSession,
   leaveLabel,
   onLeave,
+  onShowFlow,
 }: DeskHeaderProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const listLabel = listCollapsed ? "목록 펼치기" : "목록 접기";
@@ -78,6 +81,16 @@ export function DeskHeader({
           <Plus size={14} aria-hidden="true" />
         </button>
         <DeskMenu label="호스트 메뉴" open={menuOpen} onOpenChange={setMenuOpen}>
+          {onShowFlow ? (
+            <DeskMenuItem
+              onSelect={() => {
+                setMenuOpen(false);
+                onShowFlow();
+              }}
+            >
+              흐름 보기
+            </DeskMenuItem>
+          ) : null}
           <DeskMenuItem
             onSelect={() => {
               setMenuOpen(false);
