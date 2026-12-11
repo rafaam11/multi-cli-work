@@ -8,7 +8,7 @@
 - 엔진은 Electron에 의존하지 않는 순수 Node 모듈이다. 앱(main), `out/main/hm-cli.js`, vitest가 같은 엔진을 쓴다.
 - HM 소스는 가능한 한 그대로 옮긴다. `@shared` 별칭과 `.js` 확장자 import도 유지한다. 동결 기간에 HM 버그 수정을 옮겨 오기 쉽게 하기 위해서다.
 - 상태 폴더 `~/.harness-manager/`와 `HM_*` 환경변수, 유지하는 CLI 명령의 인자와 `--json` 출력은 바꾸지 않는다.
-- 브랜치는 P2가 `feat/harness-engine`, P3가 `feat/hm-cli`다. 단계마다 PR 하나와 MCW 마이너 릴리스 하나로 낸다. 푸시, 머지, 릴리스는 사용자 확인을 받고 한다.
+- **단일 브랜치 원칙(2026-12-11 사용자 결정).** 작업 브랜치와 PR을 만들지 않고 `main`에 바로 커밋한다. Task마다 공통 검증을 통과한 커밋을 쌓고, 단계(P2, P3)마다 MCW 마이너 릴리스 하나로 낸다. 푸시와 릴리스는 사용자 확인을 받고 한다.
 
 **공통 검증(모든 Task 끝):** `npm test` → `npm run typecheck` → `npm run build`
 - `src/main/providers/claude-integration.test.ts`의 turn records 2개 실패는 이 PC 환경 문제이므로 무시한다.
@@ -72,8 +72,8 @@ MCW는 `~/.harness-manager/repo.json`을 읽지도 쓰지도 않는다. 이전 �
 
 ## P2. 엔진 이전
 
-### Task 0: 브랜치와 기준선
-- [ ] `main`에서 `feat/harness-engine`을 딴다.
+### Task 0: 기준선
+- [ ] `main`이 원격과 같은지 확인한다(`git fetch` → `git status`).
 - [ ] MCW `npm test` 통과 수(이미 알려진 실패 2개 포함)를 기록한다. 이후 Task에서는 HM에서 옮긴 테스트 수만큼만 늘어야 한다.
 
 ### Task 1: 빌드 기반
@@ -130,7 +130,6 @@ MCW는 `~/.harness-manager/repo.json`을 읽지도 쓰지도 않는다. 이전 �
 ## P3. hm CLI
 
 ### Task 10: CLI 진입점
-- [ ] `feat/hm-cli` 브랜치를 딴다.
 - [ ] HM `cli.ts`, `cli-doctor`, `cli-install`, `cli-settings`, `cli-profiles`(범위 결정에 따라 줄인 것)를 `src/main/harness/cli/`로 옮긴다. `manifest validate`는 dispatch에 넣는다. 옮기지 않은 명령은 종료 코드 2로 끝낸다.
 - [ ] electron-vite main input에 `"hm-cli": src/main/harness/cli/hm-cli.ts`를 추가해 `out/main/hm-cli.js`를 만든다. npm 스크립트 `"hm": "node out/main/hm-cli.js"`를 추가한다.
 - [ ] Electron을 import하지 않는지 확인하는 테스트를 넣는다(HM `cli.test.ts` 방식).
