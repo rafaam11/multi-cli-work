@@ -85,15 +85,26 @@
 
 ### Task 1: 빌드 기반
 - [x] electron-vite main과 preload에 `@shared` 별칭을 넣는다. `tsconfig.node.json`에 `baseUrl`, `paths["@shared/*"]`, `resolveJsonModule`을 넣는다. (`b36d64c`)
-- [ ] 옮긴 테스트 파일 머리에 `// @vitest-environment node`를 단다. git이나 파일 I/O가 많은 파일은 `vi.setConfig({ testTimeout: 20_000 })`를 쓴다. 옮길 테스트가 생기는 Task 2부터 적용한다.
+- [x] 옮긴 테스트 파일 머리에 `// @vitest-environment node`를 단다. git이나 파일 I/O가 많은 파일은 `vi.setConfig({ testTimeout: 20_000 })`를 쓴다. 옮길 테스트가 생기는 Task 2부터 적용한다. (Task 2의 `harness/lib/windows-env.test.ts`에 적용. 이후 Task에서도 계속 지킨다)
 - 검증: 공통 검증. 기존 테스트 수가 그대로여야 한다.
   - 2026-12-11 검증(`b36d64c`, Node 22.23.5, Linux): `npm run typecheck` 통과, `electron-vite build` 통과, `npm test` 테스트 파일 289개(288 통과, 1 건너뜀), 테스트 3,123개 중 3,121개 통과·2개 건너뜀·실패 0. Task 0 기준선과 통과 수가 같다.
   - 별칭 동작 확인: main에서 `@shared` 값 import와 `package.json` import, preload에서 `@shared` 값 import를 임시로 넣어 tsc, vitest(`// @vitest-environment node`), main·preload 번들이 모두 통과하는 것을 확인하고 되돌렸다. 지금 main·preload 코드는 아직 `@shared`를 쓰지 않는다.
   - Linux 클라우드 환경이라 `postinstall`(electron-builder install-app-deps)은 건너뛰었다. node-pty 네이티브 빌드는 이 검증에 쓰이지 않는다.
 
 ### Task 2: 공유 타입과 잎 라이브러리
-- [ ] HM 타입을 `src/shared/harness/`로 옮긴다: manifest, doctor, install, setup-profile, cli-settings(카탈로그 JSON 포함), workbench, provider. 엔진이 쓰는 DTO는 `dto.ts`에 둔다.
-- [ ] `harness/config.ts`(엔진이 쓰는 상수만)와 `harness/lib/{lock, safe-write, request, windows-env}.ts`를 테스트와 함께 옮긴다.
+- [x] HM 타입을 `src/shared/harness/`로 옮긴다: manifest, doctor, install, setup-profile, cli-settings(카탈로그 JSON 포함), workbench, provider. 엔진이 쓰는 DTO는 `dto.ts`에 둔다.
+- [x] `harness/config.ts`(엔진이 쓰는 상수만)와 `harness/lib/{lock, safe-write, request, windows-env}.ts`를 테스트와 함께 옮긴다.
+- 상세 지시서: `2026-12-11-harness-engine-move-task2.md`
+- 결과(HM `c96f23c` 기준):
+  - 타입 7개는 파일 이름(`*-types.ts`)을 HM 그대로 두었다. Task 4에서 import를 `@shared/X` → `@shared/harness/X`로 바꾸기만 하면 된다. 타입 7개, 카탈로그 JSON 3개, `lock.ts`, `safe-write.ts`는 HM 원본과 바이트까지 같다.
+  - `dto.ts`: 엔진이 HM `api-types.ts`에서 쓰는 것은 `CleanupCandidate` 하나다.
+  - `config.ts`: 엔진과 repo-sync가 쓰는 상수 9개(`HM_USER_HOME`, `CLAUDE_HOME`, `CLAUDE_JSON`, `CODEX_HOME`, `APP_STATE_DIR`, `PROFILE_DIR`, `APP_SETTINGS_FILE`, `AGENTS_SKILL_LOCK`, `BACKUP_DIR`). `REPO_LOCATION_FILE`은 레포 탐색 전용이라 뺐다.
+  - `request.ts`: 엔진이 쓰는 `RequestError`, `exactObject`, `nonEmptyString`만 옮겼다. IPC 검증은 Task 9에서 MCW `ipc-validation.ts`에 넣는다.
+  - `windows-env.ts`: `refreshWindowsEnvironment`, `mergeWindowsEnvironment`만 옮겼다. `prependPath`, `discoverSessionEnvironment`는 MCW `platform-env.ts`에 이미 있다. HM 테스트는 이 두 함수를 검사하는 1개만 옮겼다(`lock`, `safe-write`, `request`는 HM에 테스트가 없다).
+  - 카탈로그가 Apache-2.0이라 `THIRD_PARTY_NOTICES.md`와 `docs/licenses/`를 HM에서 가져왔다.
+  - 앱 코드는 아직 `src/shared/harness`, `src/main/harness`를 import하지 않는다. `package.json` 변경 없음.
+- 검증: 공통 검증. 옮긴 테스트 수(1개)만큼만 통과 수가 늘어야 한다.
+  - 2026-12-11 검증(Node 22.23.5, Linux): `npm test` 테스트 파일 290개(289 통과, 1 건너뜀), 테스트 3,124개 중 3,122개 통과·2개 건너뜀·실패 0. `npm run typecheck` 통과, `electron-vite build` 통과. `npx vitest run src/main/harness` 1개 통과.
 
 ### Task 3: repo-sync 원본으로 교체
 - [ ] `src/main/repo-sync/engine/*`를 HM 원본으로 덮는다. 줄끝은 LF로 하고 "출처" 주석을 지운다. MCW 테스트 보정 2건(8.3 경로, testTimeout)은 유지한다.
