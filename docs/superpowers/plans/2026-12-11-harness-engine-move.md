@@ -118,10 +118,22 @@
   - 2026-12-12 검증(Node 22.23.5, Linux): `npx vitest run src/main/repo-sync` 통과. `npm test` 테스트 파일 291개(290 통과, 1 건너뜀), 테스트 3,139개 중 3,137개 통과·2개 건너뜀·실패 0(v1.72.0 3,143개 − hm-cli 7개 + 서비스 1개). `npm run typecheck` 통과, `npm run build` 통과.
 
 ### Task 4: 엔진 모듈
-- [ ] 잎에서 위로 옮긴다: `capture/text` → `install/{exec, merge, journal}`, `dotfiles`, `jinmin-source`(경로 규칙대로 고침), `node-runtime`, `settings`, `manifest/validate` → 순환 묶음(`cli-settings/*`, `workbench/{definition, history, projection}`, `profile-document`, `capture/*`, `setup-profiles`) → `cleanup-targets`, `doctor/`, `install/{engine, session}`.
-- [ ] `capture.ts`에서 레포 탐색(`resolveRepoRoot`, `discoverRepoRoot`, `cloneRepo`)은 옮기지 않는다.
-- [ ] 옮긴 모듈이 import하는 패키지만 `dependencies`에 추가한다(`diff`, `smol-toml`, `toml-eslint-parser`, 필요하면 `ajv`). 버전은 HM과 같게 한다.
+- [x] 잎에서 위로 옮긴다: `capture/text` → `install/{exec, merge, journal}`, `dotfiles`, `jinmin-source`(경로 규칙대로 고침), `node-runtime`, `settings`, `manifest/validate` → 순환 묶음(`cli-settings/*`, `workbench/{definition, history, projection}`, `profile-document`, `capture/*`, `setup-profiles`) → `cleanup-targets`, `doctor/`, `install/{engine, session}`.
+- [x] `capture.ts`에서 레포 탐색(`resolveRepoRoot`, `discoverRepoRoot`, `cloneRepo`)은 옮기지 않는다.
+- [x] 옮긴 모듈이 import하는 패키지만 `dependencies`에 추가한다(`diff`, `smol-toml`, `toml-eslint-parser`, 필요하면 `ajv`). 버전은 HM과 같게 한다.
 - 검증: HM에서 옮긴 doctor·install·capture 테스트가 임시 홈에서 통과해야 한다.
+- 결과(HM `c96f23c` 기준):
+  - 소스 26개를 `src/main/services/X` → `src/main/harness/X`로 옮겼다. 20개는 import 줄만 다르다(`@shared/X` → `@shared/harness/X`, `@shared/api-types` → `@shared/harness/dto`, `config`·`lib/*` → `harness/config`·`harness/lib/*`, `ipc-validation` → `harness/lib/request`, `platform-env` → `harness/lib/windows-env`). `providers/provider-launch`(`findOnPath`)와 `mods/*/plugin.json`은 깊이가 같아 경로가 그대로다. MCW `findOnPath`는 HM 것과 본문이 같다.
+  - import 말고 바뀐 곳은 세 군데다. `capture.ts`는 "레포 위치" 절(`isHarnessRepo`, `resolveRepoRoot`, `REPO_CLONE_URL`, `defaultCloneTarget`, `cloneRepo`, `discoverRepoRoot`, `rememberRepoRoot`)을 지웠다. `jinmin-source.ts`는 경로 규칙(`HM_JINMIN_DIR` → 개발 실행이면 레포 루트(`out/main`의 두 단계 위, `app.asar` 밖) → `known_marketplaces.json`의 `jinmin` directory → GitHub)으로 다시 썼고, 인자가 `repoRoot` 대신 `claudeHome`이다. package.json 이름이 `harness-manager`인 폴더는 마켓플레이스가 있어도 후보에서 뺀다. doctor·install은 이 함수에 `ctx.claudeHome`을 넘긴다.
+  - `window-progress.ts`의 `ProgressReport`는 타입만 `harness/install/progress.ts`에 두었다.
+  - `scripts/node-runtime.ps1`을 HM에서 바이트 그대로 가져왔다(BOM 포함). `node-runtime.ts`의 개발 실행 경로와 Windows 테스트가 이 파일을 쓴다. 번들(asarUnpack·emitFile)은 Task 5에서 한다.
+  - `dependencies`에 `ajv` 8.20.0, `diff` 8.0.4, `smol-toml` 1.7.0, `toml-eslint-parser` 1.0.3을 HM lock과 같은 버전으로 고정해 넣었다.
+  - 테스트 15개 파일을 옮기고 머리에 `// @vitest-environment node`를 달았다. git·파일 I/O가 많은 8개는 `vi.setConfig({ testTimeout: 20_000 })`를 쓴다. 옮기지 않은 모듈을 쓰는 케이스는 뺐다: `capture` 레포 판별 1개, `settings` CLI 인자 1개, `cleanup-targets` 아카이브 2개(나머지 2개는 `scan.ts` 대신 `scanV3Candidates`를 직접 부른다), `cli-settings`는 작업대 서비스를 거치지 않는 TOML 패치 3개만, `node-runtime`의 bootstrap.ps1 검사(BOM 검사만 남김). `workbench.test.ts`는 작업대 서비스 테스트라 옮기지 않았다.
+  - `manifest/validate.test.ts`의 "레포에 커밋된 manifest" 케이스는 `it.skip`이다. Task 5에서 `resources/harness`를 검사하게 바꾸면서 되살린다.
+  - `install/engine.test.ts`는 jinmin 폴더를 "레포 옆 multi-cli-work" 대신 `HM_JINMIN_DIR`로 준다. 새 경로 규칙은 `jinmin-source.test.ts`(5개)가 검사한다.
+  - `src/main/harness/test-setup.ts`를 vitest `setupFiles` 맨 앞에 넣었다. HM 테스트 설정처럼 `HM_HOME`을 임시 폴더로 바꾸고 `HM_CLAUDE_HOME`·`HM_CODEX_HOME`·`HM_JINMIN_DIR`·`CODEX_HOME`을 지운다. `standalone.test.ts`처럼 `config.ts` 상수를 그대로 쓰는 테스트가 실제 홈을 건드리지 않게 하기 위해서다.
+  - 앱 코드는 아직 `src/main/harness`의 엔진을 import하지 않는다. 앱 동작은 그대로다.
+  - 2026-12-12 검증(Node 22.23.5, Linux): `npx vitest run src/main/harness` 94개 통과·12개 건너뜀(Windows 전용 `node-runtime` 10개, `exec` .cmd 1개, manifest 1개). `npm test` 테스트 파일 313개(311 통과, 2 건너뜀), 테스트 3,273개 통과·14개 건너뜀·실패 0(Task 3 뒤 3,180개 + 93개). `npm run typecheck` 통과, `electron-vite build` 통과.
 
 ### Task 5: `resources/harness`와 번들
 - [ ] HM `manifest/`와 `home/`을 `resources/harness/`로 복사한다. 넣기 전에 노출 점검 스캔을 돌린다.

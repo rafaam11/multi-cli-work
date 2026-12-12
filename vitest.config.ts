@@ -14,7 +14,8 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
-    setupFiles: ["src/renderer/src/test/setup.ts"],
+    // harness 엔진 테스트가 실제 홈을 건드리지 않게 임시 홈을 먼저 잡는다.
+    setupFiles: ["src/main/harness/test-setup.ts", "src/renderer/src/test/setup.ts"],
     clearMocks: true,
     exclude: [...configDefaults.exclude, "e2e/**", ".worktrees/**", "worktrees/**", "mods/**", "plugins/**"],
   },
