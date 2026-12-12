@@ -12,8 +12,8 @@ function result(patch: Partial<RepoResult>): RepoResult {
   return { path: "D:\\dev\\alpha", status: "up-to-date", finishedAt: AT, cached: false, ...patch };
 }
 
-function sync(results: RepoResult[], pending: string[] = [], source: WorkProjectRepoSync["source"] = "fallback"): WorkProjectRepoSync {
-  return { source, report: { schemaVersion: 1, startedAt: AT, finishedAt: AT, results, pending, summary: "" } };
+function sync(results: RepoResult[], pending: string[] = []): WorkProjectRepoSync {
+  return { report: { schemaVersion: 1, startedAt: AT, finishedAt: AT, results, pending, summary: "" } };
 }
 
 describe("repoStatus", () => {
@@ -65,10 +65,10 @@ describe("WorkProjectRepoSyncCard", () => {
     await waitFor(() => expect(button.disabled).toBe(true));
     expect(syncRepos).toHaveBeenCalledWith("wp-1");
 
-    finish(sync([result({ status: "updated", commits: 3 }), result({ path: "D:\\dev\\beta", status: "failed", failKind: "network", error: "Could not resolve host" })], [], "hm"));
+    finish(sync([result({ status: "updated", commits: 3 }), result({ path: "D:\\dev\\beta", status: "failed", failKind: "network", error: "Could not resolve host" })]));
     expect(await screen.findByText("최신화됨 (3커밋)")).toBeTruthy();
     expect(screen.getByText("실패 · 네트워크 오류").getAttribute("title")).toBe("Could not resolve host");
-    expect(screen.getByText(/Harness Manager/)).toBeTruthy();
+    expect(screen.getByText(/내장 엔진/)).toBeTruthy();
     expect(button.disabled).toBe(false);
   });
 

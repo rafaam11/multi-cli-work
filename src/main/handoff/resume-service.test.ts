@@ -95,7 +95,6 @@ function gitOf(branch: string, changedCount: number | null = 0): GitContext {
 
 function reportOf(result: Partial<WorkProjectRepoSync["report"]["results"][number]>): WorkProjectRepoSync {
   return {
-    source: "fallback",
     report: {
       schemaVersion: 1,
       startedAt: "2026-12-07T12:00:00.000Z",

@@ -337,7 +337,7 @@ export async function createDesktopRuntime(
   const workspaceRegistryOptions = workspaceRegistryPath ? { registryPath: workspaceRegistryPath } : {};
   const workspaceSnapshot = async () =>
     workspaceIndex.snapshot(await readWorkspaceRegistry(workspaceRegistryOptions));
-  // 업무 프로젝트 레포 일괄 최신화. 엔진·정책은 harness-manager 것이고(설치돼 있으면 그 CLI를 부른다),
+  // 업무 프로젝트 레포 일괄 최신화. 엔진·정책은 harness-manager에서 옮겨 온 원본이고(프로세스 안에서 돈다),
   // 업무 프로젝트 → 레포 경로 풀기만 여기서 한다.
   const passRepoSyncNotice = createNoticeGate();
   const repoSync = createRepoSyncService({

@@ -10,7 +10,6 @@ function service(sync: RepoSyncService["sync"]): RepoSyncService {
 }
 
 const result: WorkProjectRepoSync = {
-  source: "fallback",
   report: {
     schemaVersion: 1,
     startedAt: "2026-10-26T00:00:00.000Z",

@@ -1,17 +1,15 @@
-// 출처: harness-manager src/main/services/repo-sync/runner.ts — 계약 harness-manager docs/contracts/repo-sync.md.
-// HM이 없는 PC의 대체 구현이다. 판정 순서·잠금·state.json이 HM과 같아야 하므로 HM 쪽이 바뀌면 같이 고친다.
 import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import lockfile from "proper-lockfile";
-import type { RepoResult, RepoSyncReport } from "../../../shared/repo-sync-types";
-import { readCloudRoots } from "./cloud";
-import type { GitRunner } from "./git";
-import { repoSyncKey } from "./paths";
-import { readRepoSyncSettings } from "./settings";
-import { readRepoSyncState, recordRepoResult } from "./state";
-import { summarizeRepoSync } from "./summary";
-import { syncRepo } from "./sync-repo";
+import type { RepoResult, RepoSyncReport } from "@shared/repo-sync-types";
+import { readCloudRoots } from "./cloud.js";
+import type { GitRunner } from "./git.js";
+import { repoSyncKey } from "./paths.js";
+import { readRepoSyncSettings } from "./settings.js";
+import { readRepoSyncState, recordRepoResult } from "./state.js";
+import { summarizeRepoSync } from "./summary.js";
+import { syncRepo } from "./sync-repo.js";
 
 export const DEFAULT_CONCURRENCY = 4;
 export const DEFAULT_COOLDOWN_MS = 10 * 60_000;

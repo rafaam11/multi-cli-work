@@ -1,7 +1,5 @@
-// 출처: harness-manager src/main/services/repo-sync/git.ts — 계약 harness-manager docs/contracts/repo-sync.md.
-// HM이 없는 PC의 대체 구현이다. 판정 순서·잠금·state.json이 HM과 같아야 하므로 HM 쪽이 바뀌면 같이 고친다.
 import { execFile } from "node:child_process";
-import type { RepoFailKind } from "../../../shared/repo-sync-types";
+import type { RepoFailKind } from "@shared/repo-sync-types";
 
 /** 상태 조회는 디스크만 본다. */
 export const QUERY_TIMEOUT_MS = 10_000;

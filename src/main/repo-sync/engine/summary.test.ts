@@ -1,11 +1,9 @@
 // @vitest-environment node
-// 출처: harness-manager src/main/services/repo-sync/summary.test.ts — 계약 harness-manager docs/contracts/repo-sync.md.
-// HM이 없는 PC의 대체 구현이다. 판정 순서·잠금·state.json이 HM과 같아야 하므로 HM 쪽이 바뀌면 같이 고친다.
 import { describe, expect, it } from "vitest";
-import type { RepoResult } from "../../../shared/repo-sync-types";
-import { isCloudSynced, parseMountPoints } from "./cloud";
-import { isWithin, repoSyncKey } from "./paths";
-import { summarizeRepoSync } from "./summary";
+import type { RepoResult } from "@shared/repo-sync-types";
+import { isCloudSynced, parseMountPoints } from "./cloud.js";
+import { isWithin, repoSyncKey } from "./paths.js";
+import { summarizeRepoSync } from "./summary.js";
 
 const at = "2026-10-26T00:00:00.000Z";
 const result = (fields: Partial<RepoResult> & Pick<RepoResult, "path" | "status">): RepoResult => ({
@@ -37,6 +35,8 @@ describe("summarizeRepoSync", () => {
       "레포 2개 중 0개 최신화, 1개 이미 최신, 1개 진행 중\n- 진행 중: b",
     );
     expect(summarizeRepoSync([])).toBe("최신화할 레포가 없습니다.");
+    // 어느 OS에서 돌아도 Windows 경로의 이름만 남긴다(multi-cli-work Linux CI에서 드러남).
+    expect(summarizeRepoSync([result({ path: "D:\\dev\\alpha", status: "updated", commits: 1 })])).toContain("- 최신화: alpha(1커밋)");
   });
 });
 

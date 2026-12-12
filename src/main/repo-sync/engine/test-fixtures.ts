@@ -1,5 +1,3 @@
-// 출처: harness-manager src/main/services/repo-sync/test-fixtures.ts — 계약 harness-manager docs/contracts/repo-sync.md.
-// HM이 없는 PC의 대체 구현이다. 판정 순서·잠금·state.json이 HM과 같아야 하므로 HM 쪽이 바뀌면 같이 고친다.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -58,7 +56,7 @@ export function createRemoteFixture(): RemoteFixture {
       git(other, "push", "-q");
     },
     head: (cwd) => git(cwd, "rev-parse", "HEAD").trim(),
-    // mcw: Windows는 git이 막 놓은 파일을 잠깐 잡고 있다(EBUSY) — git-commands.test와 같은 재시도.
+    // Windows에서는 막 끝난 git 프로세스가 파일을 잠깐 쥐고 있어 EBUSY가 난다.
     cleanup: () => fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
   };
 }

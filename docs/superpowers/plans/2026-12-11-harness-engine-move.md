@@ -107,9 +107,15 @@
   - 2026-12-11 검증(Node 22.23.5, Linux): `npm test` 테스트 파일 290개(289 통과, 1 건너뜀), 테스트 3,124개 중 3,122개 통과·2개 건너뜀·실패 0. `npm run typecheck` 통과, `electron-vite build` 통과. `npx vitest run src/main/harness` 1개 통과.
 
 ### Task 3: repo-sync 원본으로 교체
-- [ ] `src/main/repo-sync/engine/*`를 HM 원본으로 덮는다. 줄끝은 LF로 하고 "출처" 주석을 지운다. MCW 테스트 보정 2건(8.3 경로, testTimeout)은 유지한다.
-- [ ] `repo-sync-service.ts`는 HM CLI 분기를 지우고 프로세스 안 엔진만 쓴다. 상태 파일과 잠금은 HM과 같은 자리라서, HM 앱이 함께 떠 있어도 중복 제거와 쿨다운이 이어진다.
+- [x] `src/main/repo-sync/engine/*`를 HM 원본으로 덮는다. 줄끝은 LF로 하고 "출처" 주석을 지운다. MCW 테스트 보정 2건(8.3 경로, testTimeout)은 유지한다.
+- [x] `repo-sync-service.ts`는 HM CLI 분기를 지우고 프로세스 안 엔진만 쓴다. 상태 파일과 잠금은 HM과 같은 자리라서, HM 앱이 함께 떠 있어도 중복 제거와 쿨다운이 이어진다.
 - 검증: `npx vitest run src/main/repo-sync`, 그다음 공통 검증.
+- 결과(HM `c96f23c` 기준):
+  - 엔진 소스 9개는 HM 원본과 바이트까지 같다(`@shared/repo-sync-types`, `./x.js` import 그대로). 테스트 3개는 HM 원본에 머리 `// @vitest-environment node`와 MCW 보정 2건(`vi.setConfig({ testTimeout: 30_000 })`, `sync-repo.test.ts`의 링크 종류 `win32 ? "junction" : "dir"`)만 더했다. `runner.test.ts`의 빠른 레포 대기는 HM 쪽 수정(고정 시계, 결과가 나올 때까지 보는 루프)을 그대로 쓴다.
+  - `src/shared/repo-sync-types.ts`는 HM 원본 뒤에 MCW 전용 타입(`WorkProjectRepoSync`, `RepoSyncSessionNotice`)만 남겼다. 결과를 만든 쪽을 뜻하던 `WorkProjectRepoSync.source`(`"hm" | "fallback"`)는 지웠다.
+  - `hm-cli.ts`와 테스트를 지웠다. `~/.harness-manager/bin/hm-cli.json`이 있어도 MCW는 읽지 않는다. 서비스 옵션은 `findCli`·`runCli`·`startFallback` 대신 `start` 하나다.
+  - 업무 프로젝트 화면의 최신화 카드는 항상 "내장 엔진"으로 표시한다.
+  - 2026-12-12 검증(Node 22.23.5, Linux): `npx vitest run src/main/repo-sync` 통과. `npm test` 테스트 파일 291개(290 통과, 1 건너뜀), 테스트 3,139개 중 3,137개 통과·2개 건너뜀·실패 0(v1.72.0 3,143개 − hm-cli 7개 + 서비스 1개). `npm run typecheck` 통과, `npm run build` 통과.
 
 ### Task 4: 엔진 모듈
 - [ ] 잎에서 위로 옮긴다: `capture/text` → `install/{exec, merge, journal}`, `dotfiles`, `jinmin-source`(경로 규칙대로 고침), `node-runtime`, `settings`, `manifest/validate` → 순환 묶음(`cli-settings/*`, `workbench/{definition, history, projection}`, `profile-document`, `capture/*`, `setup-profiles`) → `cleanup-targets`, `doctor/`, `install/{engine, session}`.

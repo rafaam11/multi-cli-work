@@ -1,4 +1,3 @@
-// 출처: harness-manager src/shared/repo-sync-types.ts — 계약 harness-manager docs/contracts/repo-sync.md. HM과 같이 고친다.
 /**
  * 레포 일괄 최신화(repo-sync) 계약. HM의 `hm repos sync` 출력과 `~/.harness-manager/repo-sync/state.json`이
  * 이 형태이고, multi-cli-work가 같은 형태로 읽는다 — 전문은 `docs/contracts/repo-sync.md`.
@@ -70,10 +69,9 @@ export const REPO_FAIL_LABELS: Record<RepoFailKind, string> = {
   git: "git 오류",
 };
 
-/** multi-cli-work 전용(HM 계약 밖). 보고서와 그것을 만든 쪽 — 설치된 HM CLI인지, mcw 대체 구현인지. */
+/** multi-cli-work 전용(HM 계약 밖). 업무 프로젝트 하나의 최신화 보고서. */
 export interface WorkProjectRepoSync {
   report: RepoSyncReport;
-  source: "hm" | "fallback";
 }
 
 /**
