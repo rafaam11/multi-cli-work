@@ -115,4 +115,23 @@ describe("WorkProjectCreateDialog", () => {
     await waitFor(() => expect(api.drive.importFolders).toHaveBeenCalledWith(["G_전략연구과제"]));
     expect(onDone).toHaveBeenCalledWith(after, null);
   });
+
+  it("채널 폴더 안 프로젝트 폴더는 채널과 함께 보이고 미리 고르지 않는다", async () => {
+    const nested: DriveOverview = {
+      ...DRIVE,
+      folders: [
+        ...DRIVE.folders,
+        { name: "D_DOTORI2", code: "D", category: null, workProjectId: null, parent: "D_수행프로젝트" },
+      ],
+    };
+    const { api } = setup(nested);
+    fireEvent.click(await screen.findByRole("tab", { name: "드라이브에서 가져오기 (3)" }));
+    const box = screen.getByRole("checkbox", { name: /D_수행프로젝트 › D_DOTORI2/ });
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    fireEvent.click(screen.getByRole("button", { name: "3개 가져오기" }));
+    await waitFor(() =>
+      expect(api.drive.importFolders).toHaveBeenCalledWith(["G_전략연구과제", "S_커리어", "D_DOTORI2"]),
+    );
+  });
 });

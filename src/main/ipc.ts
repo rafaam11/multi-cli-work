@@ -58,6 +58,7 @@ import { EMPTY_DUET_SNAPSHOT } from "../shared/duet-types";
 import {
   createDriveProjectFolder,
   driveNameKey,
+  driveFolderPath,
   driveProjectStatus,
   scanDriveFolders,
 } from "./projects/drive-service";
@@ -400,7 +401,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
         ...(folder.category !== null ? { category: folder.category } : {}),
       });
       const created = Object.keys(registry.workProjects).find((id) => !before.has(id));
-      if (created) await registerMemberFolder(created, path.join(root, folder.name), "docs");
+      if (created) await registerMemberFolder(created, driveFolderPath(root, folder), "docs");
     }
     return dependencies.readWorkProjectRegistry();
   });

@@ -3300,6 +3300,7 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   padding: 0;
   list-style: none;
 }
+.work-project-import-parent { color: var(--muted); }
 .worktree-create-dialog select { min-width: 0; }
 .worktree-mode-tabs { display: flex; gap: 4px; margin-bottom: 12px; }
 .worktree-mode-tabs button[aria-selected="true"] { background: var(--surface-raised); color: var(--text); }

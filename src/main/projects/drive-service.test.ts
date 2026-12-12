@@ -11,6 +11,7 @@ import { DEFAULT_FOLDER_TEMPLATES } from "../../shared/folder-template";
 import {
   assertDriveFolderName,
   createDriveProjectFolder,
+  driveFolderPath,
   driveProjectStatus,
   scanDriveFolders,
 } from "./drive-service";
@@ -87,6 +88,36 @@ describe("scanDriveFolders", () => {
     expect(overview.folders.find((folder) => folder.code === "U")?.workProjectId).toBe("wp-w");
   });
 
+  it("최상위 채널 폴더 안의 같은 코드 프로젝트 폴더도 고르고 채널을 적는다", async () => {
+    await mkdir(path.join(drive, "D_수행프로젝트", "D_전략연구과제"), { recursive: true });
+    await mkdir(path.join(drive, "D_수행프로젝트", "회의록"), { recursive: true });
+    await mkdir(path.join(drive, "D_수행프로젝트", "R_다른코드"), { recursive: true });
+    const overview = await scanDriveFolders(drive, CATEGORIES, [workProject({ id: "wp-g", name: "G_전략연구과제" })]);
+    expect(overview.folders.map((folder) => folder.name)).toEqual([
+      "D_수행프로젝트",
+      "D_전략연구과제",
+      "G_보건의료과제",
+      "R_DOTORI",
+      "U_결혼식",
+      "X_모르는코드",
+    ]);
+    expect(overview.folders.find((folder) => folder.name === "D_수행프로젝트")).not.toHaveProperty("parent");
+    // 접두어만 바뀐 폴더(G_ → D_)는 기존 업무 프로젝트에 이어져 가져오기 대상이 아니다.
+    expect(overview.folders.find((folder) => folder.name === "D_전략연구과제")).toEqual({
+      name: "D_전략연구과제",
+      code: "D",
+      category: null,
+      workProjectId: "wp-g",
+      parent: "D_수행프로젝트",
+    });
+  });
+
+  it("접두어만 같은 폴더가 둘 이상이면 이름이 다른 업무 프로젝트에 잇지 않는다", async () => {
+    await mkdir(path.join(drive, "P_결혼식"), { recursive: true });
+    const overview = await scanDriveFolders(drive, CATEGORIES, [workProject({ id: "wp-s", name: "S_결혼식" })]);
+    expect(overview.folders.filter((folder) => folder.workProjectId !== null)).toEqual([]);
+  });
+
   it("루트가 없거나 열리지 않으면 비어 있다", async () => {
     await expect(scanDriveFolders(null, CATEGORIES, [])).resolves.toEqual({ root: null, available: false, folders: [] });
     const missing = path.join(base, "없음");
@@ -144,9 +175,50 @@ describe("driveProjectStatus", () => {
     expect(status.legacyDocs[0]?.suggestedPath).toBeNull();
   });
 
+  it("채널 폴더 안으로 옮기고 접두어가 바뀐 폴더를 찾고, 사라진 옛 드라이브 경로는 새 자리로 옮기길 제안한다", async () => {
+    await rm(path.join(drive, "R_DOTORI"), { recursive: true });
+    await mkdir(path.join(drive, "D_수행프로젝트", "D_DOTORI", "3. 개발"), { recursive: true });
+    const moved = path.join(drive, "D_수행프로젝트", "D_DOTORI");
+    const old = folderProject("p-old", path.join(drive, "R_DOTORI"));
+    const status = await driveProjectStatus({
+      root: drive,
+      workProject: workProject({ members: [{ projectId: "p-old", role: "docs" }] }),
+      projects: { [old.id]: old },
+    });
+    expect(status).toMatchObject({ folderPath: moved, exists: true, linkedProjectId: null });
+    expect(status.subfolders.map((folder) => folder.name)).toEqual(["3. 개발"]);
+    expect(status.legacyDocs).toEqual([{ projectId: "p-old", rootPath: old.rootPath, suggestedPath: moved, exists: false }]);
+  });
+
+  it("이름이 같은 최상위 폴더가 있으면 그 폴더가 먼저다", async () => {
+    await mkdir(path.join(drive, "R_수행", "R_DOTORI"), { recursive: true });
+    const status = await driveProjectStatus({ root: drive, workProject: workProject({}), projects: {} });
+    expect(status.folderPath).toBe(path.join(drive, "R_DOTORI"));
+  });
+
+  it("드라이브 안에서 아직 열리는 문서 폴더는 옮기길 제안하지 않는다", async () => {
+    await mkdir(path.join(drive, "R_DOTORI", "하위"), { recursive: true });
+    const inside = folderProject("p-in", path.join(drive, "R_DOTORI", "하위"));
+    const status = await driveProjectStatus({
+      root: drive,
+      workProject: workProject({ members: [{ projectId: "p-in", role: "docs" }] }),
+      projects: { [inside.id]: inside },
+    });
+    expect(status.legacyDocs).toEqual([]);
+  });
+
   it("드라이브 루트가 없으면 폴더 경로도 없다", async () => {
     const status = await driveProjectStatus({ root: null, workProject: workProject({}), projects: {} });
     expect(status).toMatchObject({ folderPath: null, exists: false, subfolders: [], linkedProjectId: null });
+  });
+});
+
+describe("driveFolderPath", () => {
+  it("채널 안 폴더는 채널을 거친 경로다", () => {
+    expect(driveFolderPath(drive, { name: "R_DOTORI" })).toBe(path.join(drive, "R_DOTORI"));
+    expect(driveFolderPath(drive, { name: "D_DOTORI", parent: "D_수행프로젝트" })).toBe(
+      path.join(drive, "D_수행프로젝트", "D_DOTORI"),
+    );
   });
 });
 
