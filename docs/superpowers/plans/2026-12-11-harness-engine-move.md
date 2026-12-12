@@ -136,11 +136,18 @@
   - 2026-12-12 검증(Node 22.23.5, Linux): `npx vitest run src/main/harness` 94개 통과·12개 건너뜀(Windows 전용 `node-runtime` 10개, `exec` .cmd 1개, manifest 1개). `npm test` 테스트 파일 313개(311 통과, 2 건너뜀), 테스트 3,273개 통과·14개 건너뜀·실패 0(Task 3 뒤 3,180개 + 93개). `npm run typecheck` 통과, `electron-vite build` 통과.
 
 ### Task 5: `resources/harness`와 번들
-- [ ] HM `manifest/`와 `home/`을 `resources/harness/`로 복사한다. 넣기 전에 노출 점검 스캔을 돌린다.
-- [ ] `harness/paths.ts`를 테스트와 함께 만든다. 테스트는 env 지정, asar 경로, 개발 경로 세 갈래를 확인한다.
-- [ ] `manifest/validate.test.ts`가 `resources/harness`를 검사하게 바꾼다.
-- [ ] `package.json`의 build 설정을 고친다: `extraResources`에 harness를 넣고 `asarUnpack`에 `out/main/node-runtime.ps1`을 넣는다. `scripts/node-runtime.ps1`을 복사하고 main 빌드에서 emitFile한다.
+- [x] HM `manifest/`와 `home/`을 `resources/harness/`로 복사한다. 넣기 전에 노출 점검 스캔을 돌린다.
+- [x] `harness/paths.ts`를 테스트와 함께 만든다. 테스트는 env 지정, asar 경로, 개발 경로 세 갈래를 확인한다.
+- [x] `manifest/validate.test.ts`가 `resources/harness`를 검사하게 바꾼다.
+- [x] `package.json`의 build 설정을 고친다: `extraResources`에 harness를 넣고 `asarUnpack`에 `out/main/node-runtime.ps1`을 넣는다. `scripts/node-runtime.ps1`을 복사하고 main 빌드에서 emitFile한다.
 - 검증: 공통 검증, `npm run dist:win` 뒤 설치본의 `resources/harness/manifest`가 있는지 확인한다.
+- 결과(HM `c96f23c` 기준):
+  - `resources/harness/`에 HM `manifest/` 5개와 `home/` 7개를 바이트 그대로 복사했다. 노출 점검은 `capture/exposure.ts`의 `scanExposure`를 홈 경로 4가지(`C:\Users\jinmin` 등)와 회사·기관 낱말로 돌렸다. 걸린 것은 `tools.json`의 npm 패키지 지정(`@schpet/linear-cli@3.1.0`)을 이메일로 본 1건뿐이고 개인 정보가 아니다. 토큰·키 같은 비밀값 문자열도 없다. HM이 이미 공개 레포라 새로 드러나는 내용은 없다.
+  - `harness/paths.ts`의 `harnessResourcesDir(mainDir, env)`는 경로 규칙 그대로다. `app.asar`는 두 구분자를 모두 보고, `app.asar.unpacked`는 asar로 보지 않는다. 앱 코드와 doctor·install은 아직 이 함수를 부르지 않는다(연결은 2·3단계).
+  - `manifest/validate.test.ts`의 커밋된 manifest 케이스를 되살려 `resources/harness`의 5개 파일을 검사한다(순서와 상관없이 5개가 모두 있어야 한다).
+  - `electron.vite.config.ts` main에 `bundle-node-runtime-script` 플러그인을 넣어 `out/main/node-runtime.ps1`을 내보낸다(HM과 같은 방식). `package.json` `build.asarUnpack`에 그 파일을, `build.extraResources`에 `{ from: "resources/harness", to: "harness" }`를 넣었다.
+  - 2026-12-12 검증(Node 22.23.5, Linux): `npx vitest run src/main/harness` 98개 통과·11개 건너뜀. `npm test` 테스트 파일 314개(312 통과, 2 건너뜀), 테스트 3,277개 통과·13개 건너뜀·실패 0(Task 4 뒤 3,273개 + manifest 1개 + paths 3개). `npm run typecheck` 통과, `electron-vite build` 통과, `out/main/node-runtime.ps1`은 `scripts/` 것과 바이트가 같다.
+  - 설치본 확인은 Linux 클라우드라 `npm run dist:win` 대신 `electron-builder --linux dir`로 했다. `resources/harness/`에 12개 파일이 원본과 같게 들어가고, `resources/app.asar.unpacked/out/main/node-runtime.ps1`이 풀려 있다. Windows 설치본(`dist:win`) 확인은 Windows PC에서 한다(남은 일).
 
 ## 2단계. PC 정의 공유
 

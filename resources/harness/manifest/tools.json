@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "tools": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "profiles": ["core", "dev", "full"],
+      "install": { "kind": "powershell-script", "ref": "https://claude.ai/install.ps1" },
+      "verify": { "command": "claude", "args": ["--version"] }
+    },
+    {
+      "id": "codex",
+      "name": "Codex CLI",
+      "profiles": ["core", "dev", "full"],
+      "install": { "kind": "npm", "ref": "@openai/codex" },
+      "verify": { "command": "codex", "args": ["--version"] }
+    },
+    {
+      "id": "cua-driver",
+      "name": "cua-driver",
+      "profiles": ["dev", "full"],
+      "version": "0.37.0",
+      "install": { "kind": "powershell-script", "ref": "https://cua.ai/driver/install.ps1" },
+      "verify": { "command": "cua-driver", "args": ["doctor"] },
+      "notes": "설치 위치 ~/.cua-driver/packages/current. 텔레메트리는 끈다"
+    },
+    {
+      "id": "linear",
+      "name": "Linear CLI",
+      "profiles": ["dev", "full"],
+      "version": "3.1.0",
+      "install": { "kind": "npm", "ref": "@schpet/linear-cli@3.1.0" },
+      "verify": { "command": "linear", "args": ["--version"] },
+      "notes": "schpet/linear-cli. 인증은 PC마다 `linear auth login`(키는 Windows 자격 증명 관리자). 버전은 plugins.json의 linear-cli 마켓플레이스 ref와 맞춘다"
+    }
+  ]
+}

@@ -4,9 +4,9 @@ import { describe, expect, it } from "vitest";
 import { validateManifest, validateManifestValue } from "./validate.js";
 
 describe("manifest 검사", () => {
-  // manifest/는 아직 MCW에 없다. HM 폐기 Task 5에서 resources/harness로 옮긴 뒤 그 폴더를 검사하게 바꾼다.
-  it.skip("레포에 커밋된 manifest/*.json은 모두 통과한다", async () => {
-    const reports = await validateManifest(path.resolve(__dirname, "../../../.."));
+  it("번들 정의 resources/harness/manifest/*.json은 모두 통과한다", async () => {
+    const reports = await validateManifest(path.resolve(__dirname, "../../../../resources/harness"));
+    expect(reports.map((report) => report.path).sort()).toEqual(["manifest/mcp.json", "manifest/packages.json", "manifest/plugins.json", "manifest/skills.json", "manifest/tools.json"]);
     for (const report of reports) expect(report, report.path).toMatchObject({ ok: true, errors: [] });
   });
 

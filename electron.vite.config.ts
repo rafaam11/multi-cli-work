@@ -1,10 +1,21 @@
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
+    plugins: [
+      externalizeDepsPlugin(),
+      {
+        // harness 엔진의 Node 보호 검사(node-runtime.ts)가 out/main/node-runtime.ps1을 PowerShell로 돌린다.
+        // 설치본에서는 package.json build.asarUnpack으로 app.asar.unpacked에 풀린다.
+        name: "bundle-node-runtime-script",
+        generateBundle() {
+          this.emitFile({ type: "asset", fileName: "node-runtime.ps1", source: readFileSync(resolve("scripts/node-runtime.ps1")) });
+        },
+      },
+    ],
     // harness 엔진(harness-manager에서 옮김)은 @shared 별칭으로 공유 타입을 import한다.
     resolve: {
       alias: { "@shared": resolve("src/shared") },

@@ -84,7 +84,14 @@
     "files": [
       "out/**"
     ],
+    "asarUnpack": [
+      "out/main/node-runtime.ps1"
+    ],
     "extraResources": [
+      {
+        "from": "resources/harness",
+        "to": "harness"
+      },
       {
         "from": "build/mobile",
         "to": "mobile",
