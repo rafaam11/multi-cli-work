@@ -29,6 +29,7 @@ const KIND_TITLES: Record<FlowNode["kind"], string> = {
   folder: "작업 대상",
   linear: "Linear",
   pc: "다른 PC",
+  duet: "클라우드 Claude 커밋",
 };
 
 const DRIVE_STATE_LABELS: Record<DriveState, string> = {
@@ -266,6 +267,28 @@ function PcDetail({ node, pcs, now }: { node: FlowNode; pcs: readonly CrossPcPcV
   );
 }
 
+function DuetDetail({ flow, now }: { flow: RemoteFlowSnapshot; now: number }) {
+  const repos = (flow.duet?.repos ?? []).filter((repo) => repo.recent > 0 || repo.overlap > 0);
+  return (
+    <>
+      {repos.length === 0 ? <p className="mf-empty">최근 24시간에 Duet 커밋이 없습니다</p> : null}
+      <ul className="mf-pc-rows">
+        {repos.map((repo) => (
+          <li key={repo.label}>
+            <span className="mf-pc-project">
+              {repo.label} · {repo.pending > 0 ? `받을 커밋 ${repo.pending}` : `최근 커밋 ${repo.recent}`}
+              {repo.overlap > 0 ? ` · 겹친 파일 ${repo.overlap}` : ""}
+            </span>
+            <time>{ago(repo.latestAt, now)}</time>
+            {repo.latestSubject ? <span className="mf-quote">{cut(repo.latestSubject, 120)}</span> : null}
+          </li>
+        ))}
+      </ul>
+      <p className="mf-note">클라우드 Claude(Duet)가 원격에 올린 커밋입니다. 호스트 PC는 fetch만 하고, 반영은 PC에서 직접 합니다.</p>
+    </>
+  );
+}
+
 function McwDetail({ flow, now }: { flow: RemoteFlowSnapshot; now: number }) {
   const count = (status: RemoteFlowSession["status"]) => flow.sessions.filter((session) => session.status === status).length;
   const published = ago(flow.drive.lastPublishedAt, now);
@@ -305,6 +328,7 @@ export function MobileFlowDetail({ node, flow, pcs, now, mode, onOpenSession, on
         {node.kind === "folder" ? <FolderDetail node={node} flow={flow} onOpenSession={onOpenSession} /> : null}
         {node.kind === "linear" ? <LinearDetail flow={flow} /> : null}
         {node.kind === "pc" ? <PcDetail node={node} pcs={pcs} now={now} /> : null}
+        {node.kind === "duet" ? <DuetDetail flow={flow} now={now} /> : null}
         {node.kind === "mcw" ? <McwDetail flow={flow} now={now} /> : null}
         {node.kind === "user" ? (
           <Block title="나를 기다리는 세션">

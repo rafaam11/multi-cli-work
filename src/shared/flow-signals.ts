@@ -8,6 +8,8 @@ import type { BoardMessage } from "./board-types";
 export const USER_NODE_ID = "user";
 export const MCW_NODE_ID = "mcw";
 export const LINEAR_NODE_ID = "linear";
+/** Duet 커밋 수신 노드. 클라우드 Claude가 올린 커밋이 이 노드에서 MCW로 들어온다. */
+export const DUET_NODE_ID = "duet";
 
 export const sessionNodeId = (sessionId: string): string => `session:${sessionId}`;
 export const folderNodeId = (projectId: string): string => `folder:${projectId}`;

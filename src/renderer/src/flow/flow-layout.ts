@@ -1,4 +1,4 @@
-import { MCW_NODE_ID, USER_NODE_ID, type FlowGraph } from "./flow-model";
+import { DUET_NODE_ID, MCW_NODE_ID, USER_NODE_ID, type FlowGraph } from "./flow-model";
 
 /**
  * 흐름 그래프의 화면 배치. 의존성 없는 결정적 열 배치다 — 같은 그래프와 폭이면 언제나 같은 좌표가 나와서
@@ -7,6 +7,7 @@ import { MCW_NODE_ID, USER_NODE_ID, type FlowGraph } from "./flow-model";
  * - 넓음: 나 | MCW | 세션 | 자원 4열. 자원은 이어진 세션들의 가운데 높이 근처에 둔다(선 교차를 줄인다).
  * - 좁음: 왼쪽 좁은 열에 나와 MCW를 위아래로 쌓고, 세션 | 자원 2열을 둔다.
  * 타 PC는 자원 열 맨 아래, 세션들보다 아래에 둔다 — MCW에서 내려와 세션 밑을 지나가는 선이 노드를 가르지 않게.
+ * Duet(클라우드 Claude 커밋 수신)도 MCW 밖의 손님이라 타 PC 줄에 맨 앞으로 같이 선다.
  */
 
 export const FLOW_NARROW_BREAKPOINT = 720;
@@ -85,7 +86,7 @@ export function layoutFlow(graph: FlowGraph, width: number): FlowLayout {
   const rects: Record<string, FlowRect> = {};
   const sessions = graph.nodes.filter((node) => node.kind === "session");
   const resources = graph.nodes.filter((node) => node.kind === "folder" || node.kind === "linear");
-  const pcs = graph.nodes.filter((node) => node.kind === "pc");
+  const pcs = [...graph.nodes.filter((node) => node.kind === "duet"), ...graph.nodes.filter((node) => node.kind === "pc")];
 
   let hubWidth: number;
   let hubHeight: number;
@@ -180,7 +181,7 @@ export function layoutFlow(graph: FlowGraph, width: number): FlowLayout {
     if (!from || !to) continue;
     if (edge.kind === "user-mcw" && narrow) {
       paths[edge.id] = `${move(bottomOf(from))} ${verticalCurve(bottomOf(from), topOf(to))}`;
-    } else if (edge.kind === "mcw-pc") {
+    } else if (edge.kind === "mcw-pc" || edge.kind === "mcw-duet") {
       paths[edge.id] = dropPath(bottomOf(from), leftOf(to));
     } else {
       paths[edge.id] = `${move(rightOf(from))} ${horizontalCurve(rightOf(from), leftOf(to))}`;
@@ -192,7 +193,8 @@ export function layoutFlow(graph: FlowGraph, width: number): FlowLayout {
 }
 
 const isSession = (id: string): boolean => id.startsWith("session:");
-const isPc = (id: string): boolean => id.startsWith("pc:");
+/** MCW 밑에서 내려가는 길로 잇는 노드: 타 PC와 Duet. */
+const isPc = (id: string): boolean => id.startsWith("pc:") || id === DUET_NODE_ID;
 
 /**
  * 신호 하나가 지나갈 길(SVG path `d`). 세션끼리는 세션 열 왼쪽으로 부푼 호, 나 → 세션은 MCW를 거쳐 가는 길,

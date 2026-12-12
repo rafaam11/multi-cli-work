@@ -90,10 +90,18 @@ import {
 } from "./projects/work-project-brief";
 import { buildWorkspaceBrief } from "./projects/workspace-brief";
 import { WorkspaceIndex, resolveWorkspaceRoots } from "./projects/workspace-index";
-import { createRepoSyncService } from "./repo-sync/repo-sync-service";
+import { createRepoSyncService, harnessManagerRoot } from "./repo-sync/repo-sync-service";
 import { repoSyncForSession } from "./repo-sync/repo-sync-brief";
 import { createNoticeGate, sessionNotice } from "./repo-sync/repo-sync-notice";
 import { resolveWorkProjectRepoPaths } from "./repo-sync/work-project-repos";
+import { readCloudRoots } from "./repo-sync/engine/cloud";
+import { readRepoSyncSettings } from "./repo-sync/engine/settings";
+import { DuetWatcher } from "./duet/duet-watcher";
+import { DuetStateStore } from "./duet/duet-state";
+import { createDuetLock } from "./duet/duet-lock";
+import { listDuetTargets } from "./duet/duet-targets";
+import { duetNotificationText } from "./duet/duet-notify";
+import { duetFlowSummary } from "../shared/duet-types";
 import {
   addWorkspaceRoot,
   readWorkspaceRegistry,
@@ -851,6 +859,52 @@ export async function createDesktopRuntime(
     return window && !window.isDestroyed() ? window : null;
   };
   let mobileExposedSessions = new Set<string>();
+  // Duet(클라우드 Claude) 커밋 수신. 레포에 git fetch만 하고 merge는 하지 않는다 — 원격에 도착한 커밋과
+  // 지금 고치는 파일의 겹침을 미리 알리는 읽기 위주 감시다. 레포 잠금은 최신화(repo-sync)와 같은 것을 쓴다.
+  const repoSyncStateDir = path.join(harnessManagerRoot(), "repo-sync");
+  let duetCloudRoots: Promise<string[]> | null = null;
+  const duetWatcher = new DuetWatcher({
+    targets: () =>
+      listDuetTargets({
+        workProjects: async () =>
+          Object.values(
+            (
+              await readWorkProjectRegistry({
+                ...(workProjectRegistryPath ? { registryPath: workProjectRegistryPath } : {}),
+              })
+            ).workProjects,
+          ),
+        registry: async () => (await readProjectRegistry({ registryPath })).registry,
+        snapshot: async () => {
+          const workspaceRegistry = await readWorkspaceRegistry(workspaceRegistryOptions);
+          return workspaceRegistry.roots.length > 0 ? workspaceIndex.snapshot(workspaceRegistry) : null;
+        },
+        cloudRoots: () => (duetCloudRoots ??= readCloudRoots(process.env).catch(() => [])),
+        excludePaths: async () => (await readRepoSyncSettings(repoSyncStateDir)).excludePaths,
+      }),
+    settings: () => {
+      const general = settingsService.current().general;
+      return { enabled: general.duetWatch, intervalMinutes: general.duetWatchMinutes };
+    },
+    store: new DuetStateStore(path.join(userData, "duet-watch.json")),
+    withLock: createDuetLock(repoSyncStateDir),
+    onChange: (snapshot) => {
+      sendToMainWindow(host.getMainWindow(), "duet:changed", snapshot);
+      remoteFlow?.notify();
+    },
+    onEvents: (events) => {
+      const notifications = settingsService.current().notifications;
+      if (!Notification.isSupported() || !notifications.desktop || notificationsMuted(notifications, new Date())) return;
+      for (const event of events) {
+        const text = duetNotificationText(event);
+        const notification = new Notification({ title: text.title, body: text.body, silent: false });
+        notification.on("click", () => showMainWindow());
+        notification.show();
+      }
+    },
+    log: (message, error) => console.error(`[duet] ${message}`, error ?? ""),
+  });
+  duetWatcher.start();
   remoteFlow = new RemoteFlowFeed({
     source: {
       sessions: () => coordinator.list(),
@@ -872,6 +926,7 @@ export async function createDesktopRuntime(
       // 다른 PC로의 연결 상태만 싣는다. 주소·토큰은 폰에 가지 않는다.
       hostLinks: async () => Object.fromEntries((await remoteHosts.list()).map((remote) => [remote.hostId, remote.link])),
       linear: (projectIds) => linearFlowSummary(projectIds),
+      duet: () => duetFlowSummary(duetWatcher.snapshot()),
       appVersion: app.getVersion(),
     },
     log: (message, error) => console.error(`[remote-flow] ${message}`, error),
@@ -1050,6 +1105,7 @@ export async function createDesktopRuntime(
       void crossPc?.setPublish(next.handoff.publish).catch((error) => logCrossPc("publish change failed", error));
     }
     if (patch.handoff?.pcName !== undefined) crossPc?.pcNameChanged();
+    if (patch.general?.duetWatch !== undefined || patch.general?.duetWatchMinutes !== undefined) duetWatcher.reschedule();
     if (patch.handoff?.excludedWorkProjects !== undefined) remoteFlow?.notify();
     // 제외를 켜면 다음 발행이 그 프로젝트 세션을 pc.json에서 빼고 Drive의 handoff 파일을 지운다.
     if (patch.handoff?.excludedWorkProjects !== undefined) crossPc?.notify();
@@ -1172,6 +1228,7 @@ export async function createDesktopRuntime(
       recordDirect: (record) => board.recordDirect(record, undefined, { kind: "user" }),
     },
     usage: { state: () => usageService.snapshot(), refresh: () => usageService.refresh() },
+    duet: { snapshot: () => duetWatcher.snapshot(), refresh: () => duetWatcher.runNow() },
     handoff: {
       local: () => handoff.local(),
       driveStatus: () => crossPc?.status() ?? emptyDriveStatus(),
@@ -1526,6 +1583,7 @@ export async function createDesktopRuntime(
     () => remoteWindows.closeAll(),
     () => remoteAccess.dispose(),
     () => remoteFlow?.dispose(),
+    () => duetWatcher.dispose(),
     () => statusWatcher.close(),
     () => stopWatchingClaudeSettings(),
     () => void nativeTheme.off("updated", syncClaudeTheme),

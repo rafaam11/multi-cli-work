@@ -54,6 +54,7 @@ import { PC_ROOT_KEYS, type PcRootKey } from "../shared/settings-types";
 import type { WorkProjectRole } from "../shared/work-project-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
 import { emptyDriveStatus } from "../shared/cross-pc-types";
+import { EMPTY_DUET_SNAPSHOT } from "../shared/duet-types";
 import {
   createDriveProjectFolder,
   driveNameKey,
@@ -804,6 +805,8 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("usage:state", () => dependencies.usage.state());
   ipc.handle("usage:history", () => dependencies.usageHistory?.list() ?? { samples: [] });
   ipc.handle("usage:refresh", () => dependencies.usage.refresh());
+  ipc.handle("duet:snapshot", () => dependencies.duet?.snapshot() ?? EMPTY_DUET_SNAPSHOT);
+  ipc.handle("duet:refresh", () => dependencies.duet?.refresh() ?? EMPTY_DUET_SNAPSHOT);
   ipc.handle("handoff:local", () => dependencies.handoff?.local() ?? emptyLocalHandoffSnapshot());
   ipc.handle("handoff:drive-status", () => dependencies.handoff?.driveStatus() ?? emptyDriveStatus());
   ipc.handle("handoff:list-pcs", () => dependencies.handoff?.listPcs() ?? []);

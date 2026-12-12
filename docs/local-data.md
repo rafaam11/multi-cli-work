@@ -52,6 +52,7 @@
 | `bin/` | jk-coding-cli 클라이언트와 명령 shim. 앱이 띄운 세션의 PATH 앞에 붙는다 |
 | `worktree-scripts/` | 워크트리 스크립트를 실행할 때 쓴 스크립트 파일(worktree id별) |
 | `usage-snapshot.json` | 마지막으로 읽은 Claude·Codex 구독 사용량(퍼센트·초기화 시각·플랜). 토큰은 담지 않는다 |
+| `duet-watch.json` | Duet 커밋 수신이 레포별로 이미 알린 커밋 SHA(최근 300개)와 마지막 겹침. 지우면 다음 확인 때 그때 있던 커밋을 기준으로 삼고 다시 알리지 않는다. 레포 쪽에는 아무것도 쓰지 않는다 |
 
 ## 설정 프로필 — Google Drive
 

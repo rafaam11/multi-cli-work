@@ -1,4 +1,5 @@
 import type { CrossPcEntry, DriveStatus, PcSessionSummary } from "./cross-pc-types";
+import type { DuetFlowSummary } from "./duet-types";
 import type { LinearFlowSummary } from "./linear-types";
 import type { RemoteHostLink } from "./remote-types";
 import type { TerminalKind, TerminalStatus, ToolCommand } from "./terminal-types";
@@ -70,6 +71,8 @@ export interface RemoteFlowSnapshot {
   records: Record<string, RemoteFlowRecord>;
   /** 세션 id → 마지막 jk 메시지. */
   latestJk: Record<string, RemoteFlowJk>;
+  /** Duet 커밋 수신 요약(레포 이름과 개수만). 꺼져 있으면 null, 구버전 호스트는 싣지 않는다. */
+  duet?: DuetFlowSummary | null;
 }
 
 /** 그래프 위를 한 번 지나가는 신호. 노드 id는 shared/flow-signals.ts를 따른다. */

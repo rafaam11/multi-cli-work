@@ -8,6 +8,7 @@ import type { PcRootsInfo } from "../shared/pc-roots-types";
 import { registerMainIpc, type IpcRegistrar } from "./ipc";
 import type { DeliveryRecord } from "../shared/delivery-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
+import { EMPTY_DUET_SNAPSHOT, type DuetSnapshot } from "../shared/duet-types";
 import {
   emptyDriveStatus,
   type CrossPcClaim,
@@ -23,6 +24,7 @@ function setup(
     onSessionOpened?: (sessionId: string) => void;
     isTrustedSender?: (event: unknown) => boolean;
     noHandoff?: boolean;
+    duet?: { snapshot(): DuetSnapshot; refresh(): Promise<DuetSnapshot> };
   } = {},
 ) {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
@@ -364,6 +366,7 @@ function setup(
     worktreeScripts: { get: vi.fn(async () => null), set: vi.fn(async () => undefined), forget: vi.fn(async () => undefined) },
     usage: { state: () => ({ claude: null, codex: null }), refresh: async () => ({ claude: null, codex: null }) },
     handoff: options.noHandoff ? undefined : handoffGateway,
+    duet: options.duet,
   });
   return {
     handlers,
@@ -436,6 +439,19 @@ describe("main IPC boundary", () => {
 
     handoffGateway.clearOwn.mockRejectedValueOnce(new Error("publishing is on"));
     await expect(handlers.get("handoff:clear-own")!({})).rejects.toThrow("publishing is on");
+  });
+
+  it("serves the Duet snapshot and refresh, and an empty one without a watcher", async () => {
+    const live = { ...EMPTY_DUET_SNAPSHOT, enabled: true, lastRunAt: "2026-12-12T00:00:00.000Z" };
+    const refresh = vi.fn(async () => live);
+    const { handlers } = setup({ duet: { snapshot: () => live, refresh } });
+    await expect(Promise.resolve(handlers.get("duet:snapshot")!({}))).resolves.toBe(live);
+    await expect(Promise.resolve(handlers.get("duet:refresh")!({}))).resolves.toBe(live);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    const bare = setup();
+    await expect(Promise.resolve(bare.handlers.get("duet:snapshot")!({}))).resolves.toEqual(EMPTY_DUET_SNAPSHOT);
+    await expect(Promise.resolve(bare.handlers.get("duet:refresh")!({}))).resolves.toEqual(EMPTY_DUET_SNAPSHOT);
   });
 
   it("falls back when the handoff gateway is missing", async () => {
@@ -1239,6 +1255,18 @@ describe("main IPC boundary", () => {
 
     expect(() => handlers.get("settings:update")!({}, { general: { linearBrief: "no" } })).toThrow(/linearBrief/);
     expect(() => handlers.get("settings:update")!({}, { general: { linearRecordReminder: 1 } })).toThrow(/linearRecordReminder/);
+  });
+
+  it("accepts the Duet watch toggle and interval, and rejects bad values", async () => {
+    const { handlers, settingsGateway } = setup();
+
+    await handlers.get("settings:update")!({}, { general: { duetWatch: false, duetWatchMinutes: 15 } });
+    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { duetWatch: false, duetWatchMinutes: 15 } });
+
+    expect(() => handlers.get("settings:update")!({}, { general: { duetWatch: "on" } })).toThrow(/duetWatch/);
+    expect(() => handlers.get("settings:update")!({}, { general: { duetWatchMinutes: 0 } })).toThrow(/duetWatchMinutes/);
+    expect(() => handlers.get("settings:update")!({}, { general: { duetWatchMinutes: 61 } })).toThrow(/duetWatchMinutes/);
+    expect(() => handlers.get("settings:update")!({}, { general: { duetWatchMinutes: 2.5 } })).toThrow(/duetWatchMinutes/);
   });
 
   it("accepts quiet hours and a snooze, and rejects malformed ones", async () => {

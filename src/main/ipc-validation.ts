@@ -16,6 +16,7 @@ import {
   PC_ROOT_KEYS,
   MAX_FAN_OUT_TEMPLATE_NAME_LENGTH,
   MAX_FAN_OUT_TEMPLATE_TEXT_LENGTH,
+  DUET_WATCH_MINUTES_RANGE,
   REMOTE_PORT_RANGE,
   MAX_EXCLUDED_WORK_PROJECT_ID_LENGTH,
   MAX_EXCLUDED_WORK_PROJECTS,
@@ -432,7 +433,7 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.general !== undefined) {
     const general = exactObject(
       raw.general,
-      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder"],
+      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder", "duetWatch", "duetWatchMinutes"],
       "Settings general",
     );
     patch.general = {};
@@ -458,6 +459,15 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
     }
     if (general.linearRecordReminder !== undefined) {
       patch.general.linearRecordReminder = booleanValue(general.linearRecordReminder, "Settings linearRecordReminder");
+    }
+    if (general.duetWatch !== undefined) patch.general.duetWatch = booleanValue(general.duetWatch, "Settings duetWatch");
+    if (general.duetWatchMinutes !== undefined) {
+      patch.general.duetWatchMinutes = numberInRange(
+        integer(general.duetWatchMinutes, "Settings duetWatchMinutes"),
+        DUET_WATCH_MINUTES_RANGE.min,
+        DUET_WATCH_MINUTES_RANGE.max,
+        "Settings duetWatchMinutes",
+      );
     }
     if (general.summonShortcut !== undefined) {
       const shortcut = general.summonShortcut;

@@ -1,6 +1,7 @@
-import { ArrowLeft, GitBranch, LayoutGrid, ListTodo, Lock, Monitor, User, Waypoints, Zap, ZapOff } from "lucide-react";
+import { ArrowLeft, CloudDownload, GitBranch, LayoutGrid, ListTodo, Lock, Monitor, User, Waypoints, Zap, ZapOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { MCW_NODE_ID, pcNodeId, type FlowSignal } from "@shared/flow-signals";
+import { DUET_NODE_ID, MCW_NODE_ID, pcNodeId, type FlowSignal } from "@shared/flow-signals";
+import { duetHasNewCommits } from "@shared/duet-types";
 import type { RemoteFlowSignal, RemoteFlowSnapshot } from "@shared/remote-flow-types";
 import { AgentIcon, GoogleDriveIcon } from "../../brand-icons";
 import { buildCrossPcView, type CrossPcPcView } from "../../cross-pc-model";
@@ -67,6 +68,8 @@ function NodeIcon({ node }: { node: FlowNode }): ReactNode {
       return <ListTodo size={14} aria-hidden="true" />;
     case "pc":
       return <Monitor size={14} aria-hidden="true" />;
+    case "duet":
+      return <CloudDownload size={14} aria-hidden="true" />;
   }
 }
 
@@ -127,6 +130,8 @@ export function MobileFlowView({ client, onClose, onOpenSession }: MobileFlowVie
       const was = written.get(entry.hostId);
       if (was !== undefined && was !== entry.writtenAt) emit({ from: pcNodeId(entry.hostId), to: MCW_NODE_ID, tone: "arrive" });
     }
+    // Duet이 새 커밋을 올렸으면 Duet에서 MCW로 도착. 구버전 호스트는 duet을 싣지 않는다.
+    if (duetHasNewCommits(before.duet ?? null, flow.duet ?? null)) emit({ from: DUET_NODE_ID, to: MCW_NODE_ID, tone: "arrive" });
     const published = flow.drive.lastPublishedAt;
     if (published && before.drive.lastPublishedAt && published > before.drive.lastPublishedAt) {
       for (const pc of pcs) if (pc.status === "on") emit({ from: MCW_NODE_ID, to: pcNodeId(pc.hostId), tone: "publish" });
@@ -145,6 +150,7 @@ export function MobileFlowView({ client, onClose, onOpenSession }: MobileFlowVie
             excludedWorkProjects: flow.excludedWorkProjects,
             pcs,
             linear: flow.linear,
+            duet: flow.duet ?? null,
           })
         : null,
     [flow, pcs],

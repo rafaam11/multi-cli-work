@@ -3,7 +3,8 @@ import type { LinearFlowSummary } from "@shared/linear-types";
 import type { SharedProject } from "@shared/project-types";
 import type { TerminalStatus } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
-import { LINEAR_NODE_ID, MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId } from "@shared/flow-signals";
+import type { DuetFlowSummary } from "@shared/duet-types";
+import { DUET_NODE_ID, LINEAR_NODE_ID, MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId } from "@shared/flow-signals";
 import type { CrossPcPcView } from "../cross-pc-model";
 import { projectName, sessionLabel, statusLabels, type LabelAgent, type LabelSession } from "../session-labels";
 
@@ -12,10 +13,10 @@ import { projectName, sessionLabel, statusLabels, type LabelAgent, type LabelSes
  * 정한다 — 렌더러가 이미 받는 세션·폴더·인계·Linear 요약만 쓰는 순수 함수다.
  */
 
-export { LINEAR_NODE_ID, MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId };
+export { DUET_NODE_ID, LINEAR_NODE_ID, MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId };
 export { latestJkMessageBySession, replyExcerpt, signalsFromBoardMessage, type FlowSignal } from "@shared/flow-signals";
 
-export type FlowNodeKind = "user" | "mcw" | "session" | "folder" | "linear" | "pc";
+export type FlowNodeKind = "user" | "mcw" | "session" | "folder" | "linear" | "pc" | "duet";
 
 /**
  * 노드·엣지가 그려지는 상태. 세션 상태를 그대로 따르되 starting·idle은 정지(`idle`), exited는 흐림(`off`)이다.
@@ -44,7 +45,7 @@ export interface FlowNode {
   agentId?: string;
 }
 
-export type FlowEdgeKind = "user-mcw" | "mcw-session" | "session-folder" | "session-linear" | "mcw-pc";
+export type FlowEdgeKind = "user-mcw" | "mcw-session" | "session-folder" | "session-linear" | "mcw-pc" | "mcw-duet";
 
 export interface FlowEdge {
   id: string;
@@ -74,6 +75,8 @@ export interface FlowGraphInput {
   pcs: readonly CrossPcPcView[];
   /** Linear 요약. 아직 모르면 null — Linear 노드는 "확인 중"으로 그린다. */
   linear: LinearFlowSummary | null;
+  /** Duet 커밋 수신 요약. 꺼져 있거나 최근 24시간에 Duet 커밋·겹침이 없으면 노드를 그리지 않는다. */
+  duet?: DuetFlowSummary | null;
   /** 세션 id → " · 40%" 같은 진행률 꼬리. 없으면 빈 문자열. */
   progressSuffix?(sessionId: string): string;
 }
@@ -256,5 +259,33 @@ export function buildFlowGraph(input: FlowGraphInput): FlowGraph {
     edges.push({ id: `mcw-${id}`, kind: "mcw-pc", from: MCW_NODE_ID, to: id, tone: pc.status === "on" ? "idle" : "off" });
   }
 
+  const duetNode = buildDuetNode(input.duet ?? null);
+  if (duetNode) {
+    nodes.push(duetNode);
+    edges.push({ id: `mcw-${DUET_NODE_ID}`, kind: "mcw-duet", from: MCW_NODE_ID, to: DUET_NODE_ID, tone: duetNode.tone });
+  }
+
   return { nodes, edges };
+}
+
+/**
+ * Duet 노드: 겹침이 있으면 승인 대기 색(앰버), 받을 커밋이 있으면 작업 색, 이미 반영된 최근 커밋만 있으면 정지.
+ * 최근 24시간에 아무것도 없으면 그리지 않는다.
+ */
+function buildDuetNode(duet: DuetFlowSummary | null): FlowNode | null {
+  if (!duet) return null;
+  const repos = duet.repos.filter((repo) => repo.recent > 0 || repo.overlap > 0);
+  if (repos.length === 0) return null;
+  const pending = repos.reduce((sum, repo) => sum + repo.pending, 0);
+  const recent = repos.reduce((sum, repo) => sum + repo.recent, 0);
+  const overlapRepos = repos.filter((repo) => repo.overlap > 0).length;
+  const parts = [pending > 0 ? `받을 커밋 ${pending}` : `최근 커밋 ${recent}`];
+  if (overlapRepos > 0) parts.push(`겹침 ${overlapRepos}`);
+  return {
+    id: DUET_NODE_ID,
+    kind: "duet",
+    label: "Duet",
+    sublabel: parts.join(" · "),
+    tone: overlapRepos > 0 ? "awaiting-approval" : pending > 0 ? "working" : "idle",
+  };
 }

@@ -2,6 +2,7 @@ import type { AgentView } from "@shared/agent-types";
 import type { GitStatusResult, TerminalSessionView } from "@shared/api-types";
 import type { BoardMessage } from "@shared/board-types";
 import type { DriveStatus } from "@shared/cross-pc-types";
+import type { DuetSnapshot } from "@shared/duet-types";
 import type { LocalSessionRecord } from "@shared/handoff-types";
 import type { SharedProject } from "@shared/project-types";
 import type { SessionIndicators } from "@shared/terminal-types";
@@ -27,6 +28,8 @@ export interface FlowDetailContext {
   drive: DriveStatus;
   excludedWorkProjects: readonly string[];
   appVersion: string;
+  /** Duet 커밋 수신 스냅샷. 없으면 Duet 상세는 빈 안내만 보인다. */
+  duet?: DuetSnapshot | null;
 }
 
 interface FlowDetailPanelProps extends FlowDetailContext {
@@ -50,6 +53,7 @@ const KIND_TITLES: Record<FlowNode["kind"], string> = {
   folder: "작업 대상",
   linear: "Linear",
   pc: "다른 PC",
+  duet: "클라우드 Claude 커밋",
 };
 
 function cut(text: string, limit: number): string {
@@ -370,6 +374,44 @@ function PcDetail({ node, context }: { node: FlowNode; context: FlowDetailContex
   );
 }
 
+const DUET_COMMITS_SHOWN = 5;
+
+function DuetDetail({ context }: { context: FlowDetailContext }) {
+  const repos = context.duet?.enabled ? context.duet.repos : [];
+  return (
+    <>
+      {repos.length === 0 ? <p className="flow-detail-empty">최근 24시간에 Duet 커밋이 없습니다</p> : null}
+      {repos.map((repo) => (
+        <Block key={repo.path} title={repo.label}>
+          <dl className="flow-detail-list">
+            <Row label="브랜치">{repo.upstream ? `${repo.branch ?? "—"} ← ${repo.upstream}` : (repo.branch ?? "—")}</Row>
+            {repo.overlap.length > 0 ? <Row label="겹침">{repo.overlap.join(", ")}</Row> : null}
+            {repo.error ? <Row label="fetch">{repo.error}</Row> : null}
+          </dl>
+          <ul className="flow-detail-pc-rows">
+            {repo.commits.slice(0, DUET_COMMITS_SHOWN).map((commit) => (
+              <li key={commit.sha}>
+                <span className="flow-detail-pc-project">
+                  {commit.shortSha} · {commit.pending ? "받을 커밋" : "반영됨"}
+                  {commit.source === "cloud-claude" ? " · 꼬리말 없음" : ""}
+                </span>
+                <time>{relativeTime(commit.committedAt)}</time>
+                <span className="flow-detail-quote">{cut(commit.subject, 120)}</span>
+              </li>
+            ))}
+          </ul>
+          {repo.commits.length > DUET_COMMITS_SHOWN ? (
+            <p className="flow-detail-empty">외 {repo.commits.length - DUET_COMMITS_SHOWN}개</p>
+          ) : null}
+        </Block>
+      ))}
+      <p className="flow-detail-note">
+        커밋 꼬리말 Via: duet, 또는 작성자 noreply@anthropic.com으로 알아봅니다. MCW는 fetch만 하고 반영(pull)은 하지 않습니다.
+      </p>
+    </>
+  );
+}
+
 function McwDetail({ context }: { context: FlowDetailContext }) {
   const count = (status: TerminalSessionView["status"]) => context.sessions.filter((session) => session.status === status).length;
   return (
@@ -418,6 +460,7 @@ export function FlowDetailPanel({ node, mode, onSelectSession, onClose, ...conte
         {node.kind === "folder" ? <FolderDetail node={node} context={context} onSelectSession={onSelectSession} /> : null}
         {node.kind === "linear" ? <LinearDetail context={context} /> : null}
         {node.kind === "pc" ? <PcDetail node={node} context={context} /> : null}
+        {node.kind === "duet" ? <DuetDetail context={context} /> : null}
         {node.kind === "mcw" ? <McwDetail context={context} /> : null}
         {node.kind === "user" ? <UserDetail context={context} onSelectSession={onSelectSession} /> : null}
       </div>

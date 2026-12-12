@@ -353,6 +353,13 @@ export interface MultiCliWorkApi {
     refresh(): Promise<UsageSnapshot>;
     onChange(listener: (snapshot: UsageSnapshot) => void): () => void;
   };
+  /** Duet 커밋 수신: 원격에 올라온 Duet·클라우드 Claude 커밋과 로컬 미커밋 변경과의 겹침(fetch만, merge 없음). */
+  duet: {
+    snapshot(): Promise<import("./duet-types").DuetSnapshot>;
+    /** 지금 한 바퀴 돈다. 돌고 있으면 그 바퀴를 기다린다. 꺼져 있으면 그대로 돌려준다. */
+    refresh(): Promise<import("./duet-types").DuetSnapshot>;
+    onChanged(listener: (snapshot: import("./duet-types").DuetSnapshot) => void): () => void;
+  };
   /** 세션별 마지막 턴·git 상태의 로컬 인계 스냅샷(읽기 전용). */
   handoff: {
     local(): Promise<import("./handoff-types").LocalHandoffSnapshot>;

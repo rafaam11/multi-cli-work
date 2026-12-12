@@ -12,6 +12,9 @@ import { AgentIcon, GitHubIcon, agentAccentClass } from "./brand-icons";
 import { motionDuration, motionEase } from "./motion-tokens";
 import { FollowUpMark } from "./FollowUpMark";
 import { HomeFollowUp } from "./HomeFollowUp";
+import { HomeDuetNotice } from "./HomeDuetNotice";
+import { refreshDuet, useDuetSnapshot } from "./use-duet";
+import { duetRepoForPath } from "@shared/duet-types";
 import { SessionChips } from "./SessionChips";
 import { ControlOverview } from "./ControlOverview";
 import { CrossPcCard } from "./CrossPcCard";
@@ -163,6 +166,8 @@ export function HomeDashboard({
   onResumed,
 }: HomeDashboardProps) {
   const resumeClaims = useResumeClaims();
+  const duet = useDuetSnapshot();
+  const duetOverlaps = duet.enabled ? duet.repos.filter((repo) => repo.overlap.length > 0) : [];
   const [appVersion, setAppVersion] = useState("");
   const [updaterStatus, setUpdaterStatus] = useState<UpdaterStatus>({ state: "idle" });
   const [viewMode, setViewMode] = useState<HomeViewMode>(readHomeView);
@@ -191,6 +196,7 @@ export function HomeDashboard({
   return (
     <section className="home-dashboard" aria-label="홈 대시보드">
       <HomeFollowUp sessions={sessions} projects={projects} worktrees={worktrees} agents={agents} onSelectSession={onSelectSession} />
+      <HomeDuetNotice snapshot={duet} onRefresh={refreshDuet} />
       <ControlOverview sessions={sessions} onSelectSession={onSelectSession} />
       <div className="home-view-toggle" role="group" aria-label="홈 보기 방식">
         <button type="button" aria-pressed={viewMode === "cards"} onClick={() => chooseView("cards")}>
@@ -213,6 +219,7 @@ export function HomeDashboard({
           excludedWorkProjects={excludedWorkProjects}
           reduceMotion={reduceMotion}
           appVersion={appVersion}
+          duet={duet}
           onSelectSession={onSelectSession}
         />
       ) : (
@@ -282,6 +289,7 @@ export function HomeDashboard({
                       ? null
                       : latestClaim(resumeClaims.claims, resumeClaims.ownHostId, session.id);
                   const badge = claim ? claimBadge(claim, resumeClaims.ownActivity[session.id] ?? null) : null;
+                  const duetRepo = duetRepoForPath(duetOverlaps, session.cwd);
                   return (
                     <li key={session.id}>
                       <button
@@ -305,6 +313,11 @@ export function HomeDashboard({
                           {badge ? (
                             <span className="monitor-claim" title={badge}>
                               {badge}
+                            </span>
+                          ) : null}
+                          {duetRepo ? (
+                            <span className="monitor-duet" title={`겹친 파일: ${duetRepo.overlap.join(", ")}`}>
+                              Duet 커밋과 겹침 · 파일 {duetRepo.overlap.length}개
                             </span>
                           ) : null}
                         </span>

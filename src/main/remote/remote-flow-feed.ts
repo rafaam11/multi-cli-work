@@ -1,6 +1,7 @@
 import type { TerminalSessionView } from "../../shared/api-types";
 import type { BoardMessage } from "../../shared/board-types";
 import type { CrossPcEntry, DriveStatus } from "../../shared/cross-pc-types";
+import type { DuetFlowSummary } from "../../shared/duet-types";
 import { latestJkMessageBySession, replyExcerpt, signalsFromBoardMessage } from "../../shared/flow-signals";
 import type { LocalSessionRecord } from "../../shared/handoff-types";
 import type { LinearFlowSummary } from "../../shared/linear-types";
@@ -37,6 +38,8 @@ export interface RemoteFlowFeedSource {
   pcs(): CrossPcEntry[];
   hostLinks(): Promise<Record<string, RemoteHostLink>>;
   linear(projectIds: string[]): Promise<LinearFlowSummary>;
+  /** Duet 커밋 수신 요약. 없으면(꺼짐·초기화 전) null. */
+  duet?(): DuetFlowSummary | null;
   appVersion: string;
 }
 
@@ -281,6 +284,8 @@ export class RemoteFlowFeed {
         : { state: "off", lastPublishedAt: null, lastError: null },
       records,
       latestJk,
+      // 감시기가 없는 호스트(테스트·구성 전)는 필드를 싣지 않는다 — 폰은 없으면 Duet 노드를 그리지 않는다.
+      ...(source.duet ? { duet: safely(() => source.duet?.() ?? null, null, log("duet")) } : {}),
     };
   }
 

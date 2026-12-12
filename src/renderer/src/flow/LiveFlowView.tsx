@@ -4,7 +4,8 @@ import type { BoardMessage } from "@shared/board-types";
 import type { SharedProject } from "@shared/project-types";
 import type { SessionIndicators } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
-import { GitBranch, LayoutGrid, ListTodo, Lock, Monitor, User, Waypoints, Zap, ZapOff } from "lucide-react";
+import { duetFlowSummary, duetHasNewCommits, type DuetSnapshot } from "@shared/duet-types";
+import { CloudDownload, GitBranch, LayoutGrid, ListTodo, Lock, Monitor, User, Waypoints, Zap, ZapOff } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { AgentIcon, GoogleDriveIcon } from "../brand-icons";
 import { buildCrossPcView } from "../cross-pc-model";
@@ -16,6 +17,7 @@ import { useTransientSet } from "../use-transient-set";
 import { FlowDetailPanel } from "./FlowDetailPanel";
 import { layoutFlow, signalPath } from "./flow-layout";
 import {
+  DUET_NODE_ID,
   MCW_NODE_ID,
   buildFlowGraph,
   pcNodeId,
@@ -55,6 +57,8 @@ interface LiveFlowViewProps {
   /** 앱 설정의 "애니메이션 줄이기". */
   reduceMotion: boolean;
   appVersion: string;
+  /** Duet 커밋 수신 스냅샷. 없으면 Duet 노드를 그리지 않는다. */
+  duet?: DuetSnapshot | null;
   onSelectSession(session: TerminalSessionView): void;
 }
 
@@ -98,6 +102,8 @@ function NodeIcon({ node, agents }: { node: FlowNode; agents: readonly AgentView
       return <ListTodo size={15} aria-hidden="true" />;
     case "pc":
       return <Monitor size={15} aria-hidden="true" />;
+    case "duet":
+      return <CloudDownload size={15} aria-hidden="true" />;
   }
 }
 
@@ -118,6 +124,7 @@ export function LiveFlowView({
   excludedWorkProjects,
   reduceMotion,
   appVersion,
+  duet = null,
   onSelectSession,
 }: LiveFlowViewProps) {
   const [viewRef, viewWidth] = useElementWidth<HTMLElement>();
@@ -184,6 +191,14 @@ export function LiveFlowView({
   const latestJk = useFlowBoard(folderIds, onBoardMessage);
   const linear = useFlowLinear(folderIds);
 
+  // Duet이 새 커밋을 올렸으면 Duet에서 MCW로 신호가 들어온다. 처음 받은 목록은 신호가 아니다.
+  const duetSummary = useMemo(() => duetFlowSummary(duet), [duet]);
+  const lastDuet = useRef<typeof duetSummary>(null);
+  useEffect(() => {
+    if (duetHasNewCommits(lastDuet.current, duetSummary)) emit({ from: DUET_NODE_ID, to: MCW_NODE_ID, tone: "arrive" });
+    if (duetSummary) lastDuet.current = duetSummary;
+  }, [duetSummary, emit]);
+
   const graph = useMemo(
     () =>
       buildFlowGraph({
@@ -195,9 +210,10 @@ export function LiveFlowView({
         excludedWorkProjects,
         pcs,
         linear: linear.summary,
+        duet: duetSummary,
         progressSuffix: progressSuffixFor(sessionIndicators),
       }),
-    [sessions, projects, workProjects, projectMembership, agents, excludedWorkProjects, pcs, linear.summary, sessionIndicators],
+    [sessions, projects, workProjects, projectMembership, agents, excludedWorkProjects, pcs, linear.summary, duetSummary, sessionIndicators],
   );
 
   const selected = graph.nodes.find((node) => node.id === selectedId) ?? null;
@@ -339,6 +355,7 @@ export function LiveFlowView({
             drive={drive}
             excludedWorkProjects={excludedWorkProjects}
             appVersion={appVersion}
+            duet={duet}
             onSelectSession={onSelectSession}
             onClose={() => setSelectedId(null)}
           />

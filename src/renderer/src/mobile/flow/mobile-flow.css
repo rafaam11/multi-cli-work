@@ -111,7 +111,8 @@
   transition: stroke 180ms, opacity 180ms;
 }
 
-.mf-edge.kind-mcw-pc { stroke-dasharray: 2 5; }
+.mf-edge.kind-mcw-pc,
+.mf-edge.kind-mcw-duet { stroke-dasharray: 2 5; }
 .mf-edge.tone-off { opacity: 0.35; }
 
 .mf-edge.tone-working {
@@ -176,7 +177,8 @@
 .mf-node.kind-user .mf-node-copy,
 .mf-node.kind-mcw .mf-node-copy { align-items: center; max-width: 100%; }
 .mf-node.kind-mcw { background: linear-gradient(160deg, color-mix(in srgb, var(--flow-teal) 18%, var(--flow-node)), var(--flow-node)); }
-.mf-node.kind-pc { border-style: dashed; }
+.mf-node.kind-pc,
+.mf-node.kind-duet { border-style: dashed; }
 
 .mf-node-icon { display: inline-flex; flex: 0 0 auto; color: var(--flow-muted); }
 .mf-node-copy { display: flex; flex-direction: column; min-width: 0; }

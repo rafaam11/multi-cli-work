@@ -88,7 +88,9 @@ headless 환경은 현재 공식 범위가 아니다.
 앱은 사용자가 요청한 GitHub PR 조회·댓글, `git fetch`/`pull`/`push`, GitHub 링크 열기와
 자동 업데이트 확인·다운로드를 위해서만 네트워크를 사용한다. Linear API 키를 넣었다면 세션 시작 브리프와
 홈 흐름 보기가 `api.linear.app`에서 PRJ별 열린 이슈를 읽는다(같은 PRJ는 5분 캐시, 흐름 보기는 열려 있는 동안만).
-구독 사용량 게이지를 켜 두면 `api.anthropic.com`에 사용량을 묻는다. 그 밖의 통신은 없다.
+구독 사용량 게이지를 켜 두면 `api.anthropic.com`에 사용량을 묻는다. Duet 커밋 수신(설정 › 일반, 기본 켜짐)은
+앱이 켜져 있는 동안 업무 프로젝트·등록 폴더 레포에 정해진 간격(기본 5분)마다 `git fetch`만 한다 —
+merge·pull은 하지 않고, 클라우드 동기화 폴더와 최신화 제외 경로는 건너뛴다. 그 밖의 통신은 없다.
 PR Files의 비공개 line note는 GitHub에 게시하지 않고 로컬 registry에서 현재 review PTY로만
 전달한다. GitHub 인증 정보는 앱이 저장하지 않으며 시스템 `git`과 `gh` CLI가 관리한다.
 

@@ -49,6 +49,13 @@ export interface GeneralSettings {
   linearBrief: boolean;
   /** Linear 맥락이 실린 Claude 세션이 새 커밋 뒤에 멈추면, Linear에 기록을 남기라고 한 번 일러 준다. */
   linearRecordReminder: boolean;
+  /**
+   * Duet 커밋 수신: 앱이 켜져 있는 동안 업무 프로젝트·등록 프로젝트 레포를 주기적으로 `git fetch`(merge 없음)해서
+   * Duet(클라우드 Claude)이 올린 커밋과 로컬 미커밋 변경과의 겹침을 알린다.
+   */
+  duetWatch: boolean;
+  /** Duet 커밋 수신 간격(분). */
+  duetWatchMinutes: number;
 }
 
 export interface TerminalSettings {
@@ -271,6 +278,7 @@ export interface AppSettingsPatch {
 export const TERMINAL_FONT_SIZE_RANGE = { min: 8, max: 32 } as const;
 export const TERMINAL_LINE_HEIGHT_RANGE = { min: 1, max: 2 } as const;
 export const TERMINAL_SCROLLBACK_RANGE = { min: 1_000, max: 100_000 } as const;
+export const DUET_WATCH_MINUTES_RANGE = { min: 1, max: 60 } as const;
 export const MAX_CATEGORY_NAME_LENGTH = 32;
 export const CATEGORY_CODE_PATTERN = /^[A-Z]$/;
 const MAX_ROOT_PATH_LENGTH = 1024;
@@ -294,7 +302,7 @@ const MAX_FILE_OPEN_WITH_ENTRIES = 200;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   language: "ko",
-  general: { closeToTray: true, autoResumeSessions: true, autoCheckUpdates: true, summonShortcut: null, taskbarProgress: true, reduceMotion: false, jkMcp: true, repoSyncOnSessionStart: true, linearBrief: true, linearRecordReminder: true },
+  general: { closeToTray: true, autoResumeSessions: true, autoCheckUpdates: true, summonShortcut: null, taskbarProgress: true, reduceMotion: false, jkMcp: true, repoSyncOnSessionStart: true, linearBrief: true, linearRecordReminder: true, duetWatch: true, duetWatchMinutes: 5 },
   terminal: {
     fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
     fontSize: 13,
@@ -523,6 +531,15 @@ export function parseSettings(value: unknown): AppSettings {
       repoSyncOnSessionStart: readBoolean(general.repoSyncOnSessionStart, defaults.general.repoSyncOnSessionStart),
       linearBrief: readBoolean(general.linearBrief, defaults.general.linearBrief),
       linearRecordReminder: readBoolean(general.linearRecordReminder, defaults.general.linearRecordReminder),
+      duetWatch: readBoolean(general.duetWatch, defaults.general.duetWatch),
+      duetWatchMinutes: Math.floor(
+        readNumber(
+          general.duetWatchMinutes,
+          DUET_WATCH_MINUTES_RANGE.min,
+          DUET_WATCH_MINUTES_RANGE.max,
+          defaults.general.duetWatchMinutes,
+        ),
+      ),
       summonShortcut:
         typeof general.summonShortcut === "string" &&
         general.summonShortcut.length > 0 &&

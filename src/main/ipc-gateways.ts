@@ -373,6 +373,11 @@ export interface MainIpcDependencies {
     resume(token: string, agentKind: string): Promise<ResumeResult>;
   };
   usageHistory?: { list(): Promise<import("../shared/usage-types").UsageHistorySnapshot> };
+  /** Duet 커밋 수신. 없으면(테스트·초기화 전) 꺼진 빈 스냅샷을 돌려준다. */
+  duet?: {
+    snapshot(): import("../shared/duet-types").DuetSnapshot;
+    refresh(): Promise<import("../shared/duet-types").DuetSnapshot>;
+  };
   windowControls: WindowControlsGateway;
   appVersion(): string;
   readRegistry(): Promise<ProjectRegistrySnapshot>;

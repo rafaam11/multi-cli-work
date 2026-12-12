@@ -16,6 +16,7 @@ import type {
 import {
   MAX_CATEGORY_NAME_LENGTH,
   MAX_PC_NAME_LENGTH,
+  DUET_WATCH_MINUTES_RANGE,
   TERMINAL_FONT_SIZE_RANGE,
   TERMINAL_LINE_HEIGHT_RANGE,
   TERMINAL_SCROLLBACK_RANGE,
@@ -1438,6 +1439,22 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                 settings.general.repoSyncOnSessionStart,
                 (next) => ({ general: { repoSyncOnSessionStart: next } }),
               )}
+              {checkboxRow(
+                "Duet 커밋 수신 — 레포를 주기적으로 fetch만 하고(merge 안 함) Duet 커밋·겹침을 알림",
+                "settings-duet-watch",
+                settings.general.duetWatch,
+                (next) => ({ general: { duetWatch: next } }),
+              )}
+              {settings.general.duetWatch
+                ? numberField(
+                    "Duet 커밋 확인 간격(분)",
+                    "settings-duet-watch-minutes",
+                    settings.general.duetWatchMinutes,
+                    DUET_WATCH_MINUTES_RANGE,
+                    1,
+                    (next) => ({ general: { duetWatchMinutes: Math.floor(next) } }),
+                  )
+                : null}
               <div className="settings-row">
                 <span>창 불러오기 단축키</span>
                 <span className="settings-key-controls">
