@@ -12,13 +12,18 @@ import { AgentIcon, GitHubIcon, agentAccentClass } from "./brand-icons";
 import { motionDuration, motionEase } from "./motion-tokens";
 import { FollowUpMark } from "./FollowUpMark";
 import { HomeFollowUp } from "./HomeFollowUp";
+import { HomeDuetNotice } from "./HomeDuetNotice";
+import { refreshDuet, useDuetSnapshot } from "./use-duet";
+import { duetRepoForPath } from "@shared/duet-types";
 import { SessionChips } from "./SessionChips";
 import { ControlOverview } from "./ControlOverview";
 import { CrossPcCard } from "./CrossPcCard";
+import { claimBadge, latestClaim } from "./cross-pc-model";
 import { LiveFlowView } from "./flow/LiveFlowView";
 import { UsageHistoryPanel } from "./UsageHistoryPanel";
 import { recentProjects } from "./recent-folders";
 import { TagChips } from "./TagChips";
+import { useResumeClaims } from "./use-resume-claims";
 import {
   TOOL_AGENT_ID,
   findAgent,
@@ -133,6 +138,8 @@ interface HomeDashboardProps {
   onSelectWorkProject(workProjectId: string): void;
   onStartSession(project: SharedProject, kind: TerminalKind): void;
   onStartTool(tool: ToolCommand): void;
+  /** 다른 PC 세션을 이 PC에서 이어받아 새 세션이 열렸다. */
+  onResumed?(sessionId: string): void;
 }
 
 export function HomeDashboard({
@@ -156,7 +163,11 @@ export function HomeDashboard({
   onSelectWorkProject,
   onStartSession,
   onStartTool,
+  onResumed,
 }: HomeDashboardProps) {
+  const resumeClaims = useResumeClaims();
+  const duet = useDuetSnapshot();
+  const duetOverlaps = duet.enabled ? duet.repos.filter((repo) => repo.overlap.length > 0) : [];
   const [appVersion, setAppVersion] = useState("");
   const [updaterStatus, setUpdaterStatus] = useState<UpdaterStatus>({ state: "idle" });
   const [viewMode, setViewMode] = useState<HomeViewMode>(readHomeView);
@@ -185,6 +196,7 @@ export function HomeDashboard({
   return (
     <section className="home-dashboard" aria-label="홈 대시보드">
       <HomeFollowUp sessions={sessions} projects={projects} worktrees={worktrees} agents={agents} onSelectSession={onSelectSession} />
+      <HomeDuetNotice snapshot={duet} onRefresh={refreshDuet} />
       <ControlOverview sessions={sessions} onSelectSession={onSelectSession} />
       <div className="home-view-toggle" role="group" aria-label="홈 보기 방식">
         <button type="button" aria-pressed={viewMode === "cards"} onClick={() => chooseView("cards")}>
@@ -207,6 +219,7 @@ export function HomeDashboard({
           excludedWorkProjects={excludedWorkProjects}
           reduceMotion={reduceMotion}
           appVersion={appVersion}
+          duet={duet}
           onSelectSession={onSelectSession}
         />
       ) : (
@@ -271,6 +284,12 @@ export function HomeDashboard({
                   const label = sessionLabel(session, peers, agents);
                   const project = projects.find((candidate) => candidate.id === session.projectId) ?? null;
                   const preview = promptPreview(lastPrompts?.[session.id] ?? "");
+                  const claim =
+                    resumeClaims.ownHostId === null
+                      ? null
+                      : latestClaim(resumeClaims.claims, resumeClaims.ownHostId, session.id);
+                  const badge = claim ? claimBadge(claim, resumeClaims.ownActivity[session.id] ?? null) : null;
+                  const duetRepo = duetRepoForPath(duetOverlaps, session.cwd);
                   return (
                     <li key={session.id}>
                       <button
@@ -291,6 +310,16 @@ export function HomeDashboard({
                               {preview.line}
                             </span>
                           ) : null}
+                          {badge ? (
+                            <span className="monitor-claim" title={badge}>
+                              {badge}
+                            </span>
+                          ) : null}
+                          {duetRepo ? (
+                            <span className="monitor-duet" title={`겹친 파일: ${duetRepo.overlap.join(", ")}`}>
+                              Duet 커밋과 겹침 · 파일 {duetRepo.overlap.length}개
+                            </span>
+                          ) : null}
                         </span>
                         <SessionChips chips={sessionIndicators?.[session.id]?.chips ?? []} />
                         <span className="monitor-status">
@@ -305,7 +334,7 @@ export function HomeDashboard({
             )}
           </section>
 
-          <CrossPcCard />
+          <CrossPcCard claims={resumeClaims.claims} onResumed={onResumed} />
 
           <section className="home-card" aria-label="CLI 및 업데이트 상태">
             <h2>CLI &amp; 업데이트</h2>

@@ -10,6 +10,7 @@ import type {
 import { stripSizeMarkers } from "../../shared/terminal-replay";
 import type { BoardService } from "../board/board-service";
 import type { DeliveryQueue, DeliveryRecord } from "./delivery-queue";
+import { spawnWithFirstPrompt } from "./spawn-first-prompt";
 
 /**
  * The jk-coding-cli commands, expressed against a narrow gateway so they can be tested without
@@ -324,12 +325,7 @@ async function spawn(args: Record<string, unknown>, callerSessionId: string | nu
     cols: SPAWN_COLS,
     rows: SPAWN_ROWS,
   };
-  const session = await context.create(input);
-  // The first prompt is the new session's task, not a message from a peer — no sender prefix. The
-  // queue holds it until the CLI has finished drawing its first screen.
-  const delivery =
-    prompt === null ? null : await context.delivery.enqueue({ to: session.id, text: prompt, from: callerSessionId, raw: true });
-  if (delivery) await onBoard(context, delivery, "첫 프롬프트");
+  const { session, delivery } = await spawnWithFirstPrompt(context, input, prompt, callerSessionId);
   return {
     sessionId: session.id,
     projectId: session.projectId,

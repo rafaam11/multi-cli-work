@@ -1,9 +1,7 @@
-// 출처: harness-manager src/main/services/repo-sync/sync-repo.ts — 계약 harness-manager docs/contracts/repo-sync.md.
-// HM이 없는 PC의 대체 구현이다. 판정 순서·잠금·state.json이 HM과 같아야 하므로 HM 쪽이 바뀌면 같이 고친다.
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { RepoResult, RepoSkipReason } from "../../../shared/repo-sync-types";
-import { isCloudSynced } from "./cloud";
+import type { RepoResult, RepoSkipReason } from "@shared/repo-sync-types";
+import { isCloudSynced } from "./cloud.js";
 import {
   classifyGitFailure,
   FETCH_TIMEOUT_MS,
@@ -12,8 +10,8 @@ import {
   QUERY_TIMEOUT_MS,
   runGit,
   type GitRunner,
-} from "./git";
-import { repoSyncKey } from "./paths";
+} from "./git.js";
+import { repoSyncKey } from "./paths.js";
 
 export interface SyncRepoOptions {
   git?: GitRunner;

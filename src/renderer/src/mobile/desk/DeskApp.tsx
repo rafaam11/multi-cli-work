@@ -4,6 +4,7 @@ import { RemoteRoot, type RemoteConnection } from "../core/RemoteRoot";
 import type { SizeMode, TerminalGrid } from "../core/size-policy";
 import { startSize } from "../core/start-size";
 import { TerminalView, type TerminalViewHandle } from "../core/TerminalView";
+import { MobileFlowView } from "../flow/MobileFlowView";
 import { listOrder, SessionList, useFolderCollapse } from "../list/SessionList";
 import { awaitingCount, nextAwaiting } from "../session-list-model";
 import { useSessionViewing } from "../use-session-viewing";
@@ -70,6 +71,7 @@ function Desk({ connection }: { connection: RemoteConnection }) {
   /** 찾기 줄. 열려 있으면 Ctrl+F를 누른 횟수(입력 칸으로 돌아가는 신호), 닫혀 있으면 null. */
   const [searchRequest, setSearchRequest] = useState<number | null>(null);
   const [newSessionOpen, setNewSessionOpen] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const terminalRef = useRef<TerminalViewHandle>(null);
   const mainRef = useRef<HTMLElement>(null);
@@ -140,8 +142,8 @@ function Desk({ connection }: { connection: RemoteConnection }) {
   };
 
   // 창·클라이언트에 건 처리기는 한 번만 달고, 최신 상태는 여기서 읽는다.
-  const latest = useRef({ run, removed, show, dialogOpen: newSessionOpen });
-  latest.current = { run, removed, show, dialogOpen: newSessionOpen };
+  const latest = useRef({ run, removed, show, dialogOpen: newSessionOpen || flowOpen });
+  latest.current = { run, removed, show, dialogOpen: newSessionOpen || flowOpen };
 
   // 단축키는 터미널보다 먼저(capture) 잡는다 — xterm이 같은 키를 PTY로 보내지 않게.
   useEffect(() => {
@@ -233,6 +235,7 @@ function Desk({ connection }: { connection: RemoteConnection }) {
         onNewSession={openNewSession}
         leaveLabel={connection.leaveLabel}
         onLeave={connection.leave}
+        onShowFlow={connection.flowCapable ? () => setFlowOpen(true) : undefined}
       />
       <aside className="d-list" hidden={prefs.listCollapsed}>
         <SessionList
@@ -316,6 +319,16 @@ function Desk({ connection }: { connection: RemoteConnection }) {
             닫기
           </button>
         </div>
+      ) : null}
+      {flowOpen && connection.flowCapable ? (
+        <MobileFlowView
+          client={client}
+          onClose={() => setFlowOpen(false)}
+          onOpenSession={(sessionId) => {
+            setFlowOpen(false);
+            show(sessionId);
+          }}
+        />
       ) : null}
       {newSessionOpen ? (
         <NewSessionDialog catalog={connection.catalog} onStart={startNewSession} onClose={() => setNewSessionOpen(false)} />

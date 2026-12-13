@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "marketplaces": [
+    {
+      "name": "claude-plugins-official",
+      "source": {
+        "kind": "github",
+        "repo": "anthropics/claude-plugins-official"
+      },
+      "providers": [
+        "claude"
+      ]
+    },
+    {
+      "name": "jinmin",
+      "source": {
+        "kind": "self"
+      },
+      "providers": [
+        "claude",
+        "codex"
+      ]
+    },
+    {
+      "name": "linear-cli",
+      "source": {
+        "kind": "git",
+        "url": "https://github.com/schpet/linear-cli.git#v3.1.0"
+      },
+      "providers": [
+        "claude"
+      ]
+    }
+  ],
+  "claude": {
+    "enabled": [
+      "superpowers@claude-plugins-official",
+      "frontend-design@claude-plugins-official",
+      "rust-analyzer-lsp@claude-plugins-official",
+      "jinmin-hud@jinmin",
+      "guard@jinmin",
+      "codex-watch@jinmin",
+      "mcw-companion@jinmin",
+      "mcw-chips@jinmin",
+      "jinmin-skills@jinmin",
+      "linear-cli@linear-cli"
+    ]
+  },
+  "codex": {
+    "enabled": [
+      "github@openai-curated",
+      "jinmin-skills@jinmin"
+    ]
+  }
+}

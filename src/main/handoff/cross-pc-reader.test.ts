@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { PcSnapshot } from "../../shared/cross-pc-types";
+import type { PcClaim, PcSnapshot } from "../../shared/cross-pc-types";
 import { CrossPcReader, READ_INTERVAL_MS } from "./cross-pc-reader";
-import type { OtherPcRead, PcStamp } from "./drive-store";
+import type { ClaimsRead, OtherPcRead, PcStamp } from "./drive-store";
 
 function snapshot(hostId: string, writtenAt = "2026-12-01T10:00:00.000Z"): PcSnapshot {
   return {
@@ -25,19 +25,37 @@ function read(hostId: string, n = 1, writtenAt?: string): OtherPcRead {
 }
 
 type ListFn = (known: ReadonlyMap<string, PcStamp>) => Promise<OtherPcRead[]>;
+type ClaimsFn = (known: ReadonlyMap<string, PcStamp>) => Promise<ClaimsRead[]>;
 
-function setup(results: ListFn | OtherPcRead[][] = []) {
+function claim(sourceSessionId: string): PcClaim {
+  return {
+    sourceHostId: "office",
+    sourceSessionId,
+    claimedAt: "2026-12-02T10:00:00.000Z",
+    sourceLastActivityAt: "2026-12-02T09:00:00.000Z",
+  };
+}
+
+function claimsRead(hostId: string, n: number, claims: PcClaim[]): ClaimsRead {
+  return { hostId, status: "read", stamp: stamp(n), claims };
+}
+
+function setup(results: ListFn | OtherPcRead[][] = [], claimResults: ClaimsRead[][] = []) {
   let index = 0;
+  let claimIndex = 0;
   const listOtherPcs = vi.fn<ListFn>(
     typeof results === "function"
       ? results
       : async () => results[Math.min(index++, results.length - 1)] ?? [],
   );
+  const listClaims = vi.fn<ClaimsFn>(async () => claimResults[Math.min(claimIndex++, claimResults.length - 1)] ?? []);
   const onChange = vi.fn();
   const log = vi.fn();
-  const current: { store: { listOtherPcs: typeof listOtherPcs } | null } = { store: { listOtherPcs } };
+  const current: { store: { listOtherPcs: typeof listOtherPcs; listClaims: typeof listClaims } | null } = {
+    store: { listOtherPcs, listClaims },
+  };
   const reader = new CrossPcReader({ store: () => current.store, onChange, log });
-  return { reader, listOtherPcs, onChange, log, current };
+  return { reader, listOtherPcs, listClaims, onChange, log, current };
 }
 
 function knownOf(call: unknown[]): Map<string, PcStamp> {
@@ -277,6 +295,57 @@ describe("CrossPcReader", () => {
     expect(reader.list()).toEqual([]);
     expect(onChange).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("reads claims with known stamps and notifies only when they change", async () => {
+    const { reader, listClaims, onChange } = setup(
+      [[]],
+      [[claimsRead("home", 3, [claim("s-1")])], [{ hostId: "home", status: "unchanged", stamp: stamp(3) }], []],
+    );
+    await reader.refresh();
+    expect(reader.claims()).toEqual([{ hostId: "home", claims: [claim("s-1")] }]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    await reader.refresh();
+    expect(knownOf(listClaims.mock.calls[1]).get("home")).toEqual(stamp(3));
+    expect(reader.claims()).toEqual([{ hostId: "home", claims: [claim("s-1")] }]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    await reader.refresh();
+    expect(reader.claims()).toEqual([]);
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the last good claims when claims.json breaks and drops skipped ones", async () => {
+    const { reader } = setup(
+      [[]],
+      [
+        [claimsRead("a", 1, [claim("s-1")]), claimsRead("b", 1, [claim("s-2")])],
+        [
+          { hostId: "a", status: "broken", stamp: stamp(2) },
+          { hostId: "b", status: "skip", stamp: stamp(2) },
+        ],
+      ],
+    );
+    await reader.refresh();
+    await reader.refresh();
+    expect(reader.claims()).toEqual([{ hostId: "a", claims: [claim("s-1")] }]);
+  });
+
+  it("still reads claims when reading the PCs fails", async () => {
+    const { reader, listOtherPcs } = setup([[]], [[claimsRead("a", 1, [claim("s-1")])]]);
+    listOtherPcs.mockRejectedValueOnce(new Error("drive busy"));
+    await reader.refresh();
+    expect(reader.claims()).toEqual([{ hostId: "a", claims: [claim("s-1")] }]);
+  });
+
+  it("clears claims when the store goes away", async () => {
+    const { reader, current, onChange } = setup([[]], [[claimsRead("a", 1, [claim("s-1")])]]);
+    await reader.refresh();
+    current.store = null;
+    await reader.refresh();
+    expect(reader.claims()).toEqual([]);
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 
   it("logs an onChange that throws and keeps polling", async () => {

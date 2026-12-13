@@ -6,11 +6,10 @@ import { repoSyncForSession } from "./repo-sync-brief";
 import type { RepoSyncService } from "./repo-sync-service";
 
 function service(sync: RepoSyncService["sync"]): RepoSyncService {
-  return { sync, last: vi.fn() };
+  return { sync, syncPaths: vi.fn(), last: vi.fn() };
 }
 
 const result: WorkProjectRepoSync = {
-  source: "fallback",
   report: {
     schemaVersion: 1,
     startedAt: "2026-10-26T00:00:00.000Z",

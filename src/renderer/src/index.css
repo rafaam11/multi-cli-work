@@ -3300,6 +3300,7 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   padding: 0;
   list-style: none;
 }
+.work-project-import-parent { color: var(--muted); }
 .worktree-create-dialog select { min-width: 0; }
 .worktree-mode-tabs { display: flex; gap: 4px; margin-bottom: 12px; }
 .worktree-mode-tabs button[aria-selected="true"] { background: var(--surface-raised); color: var(--text); }
@@ -6367,6 +6368,14 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   white-space: nowrap;
 }
 
+.monitor-claim {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .monitor-status {
   flex: 0 0 auto;
   color: var(--quiet);
@@ -6422,6 +6431,7 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   min-height: 30px;
   align-items: center;
   gap: 12px;
+  row-gap: 0;
   padding: 0 9px;
   border: 0;
   border-radius: 5px;
@@ -6458,6 +6468,17 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
 }
 
 .cross-pc-time {
+  white-space: nowrap;
+}
+
+/* A resume badge takes a second line under the row's four columns. */
+.cross-pc-claim {
+  grid-column: 1 / -1;
+  padding-bottom: 5px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -6591,6 +6612,106 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
 
 .cross-pc-panel-status {
   margin-right: auto;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+}
+
+.cross-pc-resume {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.cross-pc-resume .cross-pc-panel-section h3 {
+  margin-top: 0;
+}
+
+.cross-pc-resume .cross-pc-panel-meta {
+  overflow-wrap: anywhere;
+}
+
+.cross-pc-resume-clone {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.cross-pc-resume-clone code {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: 5px;
+  color: var(--text);
+  background: var(--surface-hover);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cross-pc-resume-claim {
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cross-pc-resume-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.cross-pc-resume button,
+.cross-pc-resume select {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--text);
+  background: transparent;
+  font-size: var(--type-ui-size);
+}
+
+.cross-pc-resume button {
+  flex: 0 0 auto;
+  cursor: pointer;
+}
+
+.cross-pc-resume select {
+  max-width: 220px;
+  padding: 4px 8px;
+  background: var(--bg);
+  text-overflow: ellipsis;
+}
+
+.cross-pc-resume button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.cross-pc-resume button.cross-pc-resume-start {
+  border-color: var(--accent);
+  background: var(--surface-accent-soft);
+}
+
+.cross-pc-resume button:disabled,
+.cross-pc-resume select:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.cross-pc-resume-agent {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
   color: var(--muted);
   font-size: var(--type-caption-size);
 }
@@ -9273,7 +9394,8 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   transition: stroke var(--motion-duration-base), opacity var(--motion-duration-base);
 }
 
-.flow-edge.kind-mcw-pc { stroke-dasharray: 2 5; }
+.flow-edge.kind-mcw-pc,
+.flow-edge.kind-mcw-duet { stroke-dasharray: 2 5; }
 .flow-edge.tone-off { opacity: 0.35; }
 
 .flow-edge.tone-working {
@@ -9389,7 +9511,8 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   background: linear-gradient(160deg, color-mix(in srgb, var(--flow-teal) 18%, var(--flow-node)), var(--flow-node));
 }
 
-.flow-node.kind-pc { border-style: dashed; }
+.flow-node.kind-pc,
+.flow-node.kind-duet { border-style: dashed; }
 
 .flow-node-icon {
   display: inline-flex;
@@ -9913,4 +10036,120 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
 .follow-up-done {
   color: var(--muted);
   opacity: 0.6;
+}
+
+/* ── 홈: Duet 커밋 수신(2026-12-12) ─────────────────────────────────────────── */
+.home-duet {
+  max-width: 1120px;
+  margin: 0 auto 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.home-duet-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.home-duet-header h2 {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary-semibold);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.home-duet-hint {
+  flex: 1 1 auto;
+  color: var(--quiet);
+  font-size: var(--type-caption-size);
+}
+
+.home-duet-refresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  color: var(--muted);
+  background: transparent;
+  font-size: var(--type-caption-size);
+  cursor: pointer;
+}
+
+.home-duet ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-duet-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  border-radius: 5px;
+  font-size: var(--type-caption-size);
+}
+
+.home-duet-row.overlap {
+  background: color-mix(in srgb, var(--amber) calc(10% * var(--tint-scale)), transparent);
+}
+
+.home-duet-icon {
+  flex: none;
+  color: var(--muted);
+}
+
+.home-duet-row.overlap .home-duet-icon,
+.home-duet-overlap {
+  color: var(--amber);
+}
+
+.home-duet-name {
+  flex: none;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.home-duet-count,
+.home-duet-time {
+  flex: none;
+  color: var(--muted);
+}
+
+.home-duet-subject {
+  flex: 1 1 0;
+  min-width: 6em;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-duet-overlap,
+.home-duet-error {
+  flex: 1 0 100%;
+  padding-left: 21px;
+}
+
+.home-duet-error {
+  color: var(--quiet);
+}
+
+.monitor-duet {
+  overflow: hidden;
+  color: var(--amber);
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

@@ -77,6 +77,25 @@ export interface LocalHandoffSnapshot {
   sessions: LocalSessionRecord[];
 }
 
+function timeRank(at: string): number {
+  const t = Date.parse(at);
+  return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
+}
+
+/**
+ * A session's last activity: the later of its last prompt and reply, else updatedAt. pc.json
+ * publishes this as lastActivityAt, and a resume claim keeps the value it saw, so both sides compare
+ * the same thing.
+ */
+export function sessionLastActivityAt(record: LocalSessionRecord): string {
+  const promptAt = record.lastPrompt?.at;
+  const replyAt = record.lastReply?.at;
+  if (promptAt === undefined && replyAt === undefined) return record.updatedAt;
+  if (promptAt === undefined) return replyAt as string;
+  if (replyAt === undefined) return promptAt;
+  return timeRank(replyAt) > timeRank(promptAt) ? replyAt : promptAt;
+}
+
 export function emptyLocalHandoffSnapshot(): LocalHandoffSnapshot {
   return {
     format: LOCAL_HANDOFF_FORMAT,

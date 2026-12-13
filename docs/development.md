@@ -51,7 +51,8 @@ Windows에서 이 재빌드가 `'GetCommitHash.bat' is not recognized`로 실패
 
 개발 실행(`npm run dev`)과 E2E는 Drive에 쓰지도 읽지도 않는다. 다른 PC 이어 가기를 시험하려면
 `MULTI_CLI_WORK_HANDOFF_DIR`을 임시 폴더로 준다. 값이 비어 있지 않으면 그 폴더가 `<Drive>\_config\multi-cli-work`
-자리를 대신한다.
+자리를 대신한다. 이어받기 E2E(`cross-pc-resume.spec.ts`)는 가짜 `claude.cmd`를 쓴다. 앱은 PATH에서 `.exe`를
+`.cmd`보다 먼저 고르므로, 이 스펙은 실제 `claude`가 든 PATH 항목을 빼고 앱을 띄운다.
 
 ## CI
 
@@ -87,7 +88,9 @@ headless 환경은 현재 공식 범위가 아니다.
 앱은 사용자가 요청한 GitHub PR 조회·댓글, `git fetch`/`pull`/`push`, GitHub 링크 열기와
 자동 업데이트 확인·다운로드를 위해서만 네트워크를 사용한다. Linear API 키를 넣었다면 세션 시작 브리프와
 홈 흐름 보기가 `api.linear.app`에서 PRJ별 열린 이슈를 읽는다(같은 PRJ는 5분 캐시, 흐름 보기는 열려 있는 동안만).
-구독 사용량 게이지를 켜 두면 `api.anthropic.com`에 사용량을 묻는다. 그 밖의 통신은 없다.
+구독 사용량 게이지를 켜 두면 `api.anthropic.com`에 사용량을 묻는다. Duet 커밋 수신(설정 › 일반, 기본 켜짐)은
+앱이 켜져 있는 동안 업무 프로젝트·등록 폴더 레포에 정해진 간격(기본 5분)마다 `git fetch`만 한다 —
+merge·pull은 하지 않고, 클라우드 동기화 폴더와 최신화 제외 경로는 건너뛴다. 그 밖의 통신은 없다.
 PR Files의 비공개 line note는 GitHub에 게시하지 않고 로컬 registry에서 현재 review PTY로만
 전달한다. GitHub 인증 정보는 앱이 저장하지 않으며 시스템 `git`과 `gh` CLI가 관리한다.
 
@@ -97,3 +100,14 @@ PR 리뷰 세션은 일반 Claude Code/Codex 세션과 동일하게 승인 및 �
 저장소에 문서화된 테스트를 자동 실행하도록 지시한다. 이 설정은 **신뢰할 수 없는 PR 코드를 격리
 없이 실행할 수 있으므로** 격리된 개발 환경에서만 쓰는 것을 권장한다. 앱은 GitHub 토큰이나
 PR 본문·코멘트를 저장하지 않으며 인증은 `gh` CLI가 관리한다.
+
+## 마켓플레이스와 mod
+
+레포 루트의 `.claude-plugin/marketplace.json`이 Claude Code 마켓플레이스 `jinmin`이다. mod는 `mods/`, 스킬 플러그인은 `plugins/`에 있다. harness-manager에서 옮겨 왔으며(2026-12-11, 히스토리 없이 복사), 계획은 `docs/superpowers/plans/2026-12-11-harness-manager-absorption.md`에 있다.
+
+- 앱 빌드와 상관없다. tsconfig는 `src/`만, electron-builder는 `out/**`만 본다. vitest도 `mods/**`, `plugins/**`를 제외한다. mod 테스트는 `claude plugin test mods/<mod>`로 돌린다.
+- `mods/*/.claude-plugin/plugin.json`에는 version이 있다. **mod를 고칠 때마다 version을 올린다.** GitHub 소스에서 version이 그대로면 `claude plugin update`가 업데이트를 건너뛴다. `plugins/*`(스킬 플러그인)에는 version을 두지 않는다.
+- 마켓플레이스 이름 `jinmin`과 플러그인 ID(`guard@jinmin` 등)는 바꾸지 않는다. 같은 이름의 마켓플레이스는 하나만 둘 수 있으므로, 소스를 바꿀 때는 `claude plugin marketplace remove jinmin` 뒤에 `add`한다.
+- 소스는 PC마다 고른다. 개발 PC는 이 레포 폴더(directory 소스, 고친 뒤 `/reload-plugins`로 바로 반영), 그 밖의 PC는 GitHub 소스 `rafaam11/multi-cli-work`를 쓴다.
+- Codex도 같은 마켓플레이스를 읽는다. Claude 전용 `hooks.json`의 `modules`는 Codex에서 실행되지 않는다. Codex용은 `mods/jinmin-codex`(선택 설치, hook 신뢰 필요)다.
+- 검증 기준선: `claude plugin validate .`와 mod별 validate가 모두 통과하고, `claude plugin test` 합계가 112개(jinmin-hud 47, mcw-chips 53, guard 7, codex-watch 3, mcw-companion 2)다.

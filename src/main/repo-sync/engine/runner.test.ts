@@ -1,15 +1,13 @@
 // @vitest-environment node
-// 출처: harness-manager src/main/services/repo-sync/runner.test.ts — 계약 harness-manager docs/contracts/repo-sync.md.
-// HM이 없는 PC의 대체 구현이다. 판정 순서·잠금·state.json이 HM과 같아야 하므로 HM 쪽이 바뀌면 같이 고친다.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import lockfile from "proper-lockfile";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GitRunner } from "./git";
-import { repoSyncKey } from "./paths";
-import { lastRepoSyncReport, lockTarget, startRepoSync, syncRepos } from "./runner";
-import { readRepoSyncState, recordRepoResult } from "./state";
+import type { GitRunner } from "./git.js";
+import { repoSyncKey } from "./paths.js";
+import { lastRepoSyncReport, lockTarget, startRepoSync, syncRepos } from "./runner.js";
+import { readRepoSyncState, recordRepoResult } from "./state.js";
 
 // mcw: 실제 git을 여러 번 부른다. 전체 스위트가 병렬로 돌 때 5초 기본값을 넘긴다.
 vi.setConfig({ testTimeout: 30_000 });
@@ -101,12 +99,15 @@ describe("startRepoSync", () => {
     const release = await lockfile.lock(target, { realpath: false, lockfilePath: `${target}.lock` });
     const { run, stats } = fakeGit();
 
-    const pending = syncRepos({ paths: [repo!], stateDir, git: run, cloudRoots: [], force: true });
+    // 러너의 시계를 고정하고 다른 쪽 결과를 그보다 뒤에 끝난 것으로 적는다. 실제 시계를 쓰면 부하에서
+    // 러너가 기록보다 늦게 기다리기 시작해 "기다린 뒤에 끝난 결과"가 아니게 될 수 있다.
+    const startedAt = new Date("2026-10-26T00:00:00.000Z");
+    const pending = syncRepos({ paths: [repo!], stateDir, git: run, cloudRoots: [], force: true, now: () => startedAt });
     await sleep(300);
     await recordRepoResult(
       stateDir,
       key,
-      { path: repo!, status: "updated", commits: 3, finishedAt: new Date().toISOString(), cached: false },
+      { path: repo!, status: "updated", commits: 3, finishedAt: new Date(startedAt.getTime() + 1_000).toISOString(), cached: false },
       new Date(),
     );
     await release();
@@ -126,10 +127,10 @@ describe("startRepoSync", () => {
 
   it("끝나기 전의 보고서는 남은 레포를 pending과 '진행 중'으로 보여 주고, 끝나면 기록에 남긴다", async () => {
     const [fast, slow] = repoDirs(2);
-    const { run } = fakeGit((cwd) => (cwd === slow ? 2000 : 0));
+    const { run } = fakeGit((cwd) => (cwd === slow ? 2_000 : 0));
     const runHandle = startRepoSync({ paths: [fast!, slow!], stateDir, git: run, cloudRoots: [] });
-    // mcw: 고정 대기(150ms)는 전체 스위트 부하에서 빠른 레포가 아직 안 끝나 깨졌다 — 끝날 때까지 기다린다.
-    await vi.waitFor(() => expect(runHandle.snapshot().results).toHaveLength(1), { timeout: 1500 });
+    // 고정 대기는 전체 테스트가 몰릴 때 흔들린다. 빠른 레포가 끝날 때까지 본다.
+    for (let waited = 0; runHandle.snapshot().results.length === 0 && waited < 1_500; waited += 20) await sleep(20);
     const early = runHandle.snapshot();
     expect(early.results.map((result) => result.path)).toEqual([fast]);
     expect(early.pending).toEqual([slow]);

@@ -160,7 +160,13 @@ export class RemoteWindows {
         webviewTag: false,
       },
     });
-    if (restored) keepContentMinimum(window);
+    if (restored) {
+      // At a fractional Windows scale (125%) a window built from bounds comes out a few pixels bigger, and
+      // that size is saved again on close, so the window would grow on every reopen. Applying the same
+      // bounds to the created window lands within a pixel.
+      window.setBounds({ x: restored.x, y: restored.y, width: restored.width, height: restored.height });
+      keepContentMinimum(window);
+    }
     const contents = window.webContents;
     const id = contents.id;
     const origin = new URL(url).origin;

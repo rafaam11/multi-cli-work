@@ -1,6 +1,6 @@
 {
   "name": "multi-cli-work",
-  "version": "1.69.1",
+  "version": "1.72.0",
   "description": "Project-oriented Windows and Linux workspace for Codex, Claude Code, PowerShell, and Bash sessions",
   "main": "out/main/index.js",
   "private": true,
@@ -33,6 +33,8 @@
     "@xterm/addon-fit": "0.11.0",
     "@xterm/addon-search": "0.16.0",
     "@xterm/xterm": "6.0.0",
+    "ajv": "8.20.0",
+    "diff": "8.0.4",
     "electron-updater": "6.8.9",
     "github-slugger": "2.0.0",
     "lucide-react": "1.18.0",
@@ -46,6 +48,8 @@
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
+    "smol-toml": "1.7.0",
+    "toml-eslint-parser": "1.0.3",
     "unified": "11.0.5",
     "ws": "8.21.0"
   },
@@ -80,7 +84,14 @@
     "files": [
       "out/**"
     ],
+    "asarUnpack": [
+      "out/main/node-runtime.ps1"
+    ],
     "extraResources": [
+      {
+        "from": "resources/harness",
+        "to": "harness"
+      },
       {
         "from": "build/mobile",
         "to": "mobile",

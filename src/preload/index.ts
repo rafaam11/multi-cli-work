@@ -11,6 +11,7 @@ import type { RemoteHostView, RemoteShelf } from "../shared/remote-types";
 import type { SessionIndicatorsUpdate, TerminalEvent } from "../shared/terminal-types";
 import type { UsageSnapshot } from "../shared/usage-types";
 import type { RepoSyncSessionNotice } from "../shared/repo-sync-types";
+import type { DuetSnapshot } from "../shared/duet-types";
 import type { BoardMessage } from "../shared/board-types";
 
 const api: MultiCliWorkApi = {
@@ -306,6 +307,15 @@ const api: MultiCliWorkApi = {
       return () => ipcRenderer.removeListener("usage:changed", handler);
     },
   },
+  duet: {
+    snapshot: () => ipcRenderer.invoke("duet:snapshot"),
+    refresh: () => ipcRenderer.invoke("duet:refresh"),
+    onChanged(listener) {
+      const handler = (_event: Electron.IpcRendererEvent, snapshot: DuetSnapshot) => listener(snapshot);
+      ipcRenderer.on("duet:changed", handler);
+      return () => ipcRenderer.removeListener("duet:changed", handler);
+    },
+  },
   handoff: {
     local: () => ipcRenderer.invoke("handoff:local"),
     onChanged(listener) {
@@ -327,6 +337,10 @@ const api: MultiCliWorkApi = {
     },
     read: (hostId, sessionId) => ipcRenderer.invoke("handoff:read", hostId, sessionId),
     clearOwn: () => ipcRenderer.invoke("handoff:clear-own"),
+    claims: () => ipcRenderer.invoke("handoff:claims"),
+    resumePlan: (hostId, sessionId) => ipcRenderer.invoke("handoff:resume-plan", hostId, sessionId),
+    chooseFolder: (hostId, sessionId) => ipcRenderer.invoke("handoff:choose-folder", hostId, sessionId),
+    resume: (token, agentKind) => ipcRenderer.invoke("handoff:resume", token, agentKind),
   },
   board: {
     list: (projectId) => ipcRenderer.invoke("board:list", projectId),

@@ -283,6 +283,77 @@ describe("DriveStore", () => {
     }
   });
 
+  function claimsOf(hostId: string, claims: unknown[] = [claim("peer", "s-1")]) {
+    return { format: "multi-cli-work-claims", version: 1, hostId, writtenAt: "2026-12-02T00:00:00Z", claims };
+  }
+
+  function claim(sourceHostId: string, sourceSessionId: string) {
+    return { sourceHostId, sourceSessionId, claimedAt: "2026-12-02T00:00:00Z", sourceLastActivityAt: "2026-12-01T00:00:00Z" };
+  }
+
+  async function putClaims(hostId: string, content: unknown): Promise<string> {
+    const dir = path.join(base, "pcs", hostId);
+    await fs.mkdir(dir, { recursive: true });
+    const file = path.join(dir, "claims.json");
+    await fs.writeFile(file, typeof content === "string" ? content : JSON.stringify(content));
+    return file;
+  }
+
+  it("writes claims.json in the own folder", async () => {
+    await store.write("claims.json", "C");
+    expect(await fs.readFile(path.join(store.ownDir, "claims.json"), "utf8")).toBe("C");
+    await expect(store.write("handoffs/claims.json/x", "x")).rejects.toThrow();
+    await expect(store.write("claims.json.bak", "x")).rejects.toThrow();
+  });
+
+  it("reads every PC's claims, its own included, and skips files that do not match", async () => {
+    await putClaims("me", claimsOf("me", [claim("peer", "s-9")]));
+    await putClaims("good", claimsOf("good", [claim("me", "s-1"), claim("bad id!", "s-2"), { ...claim("me", "s-3"), claimedAt: 5 }]));
+    await putClaims("broken", "{nope");
+    await putClaims("fmt", { ...claimsOf("fmt"), format: "multi-cli-work-pc" });
+    await putClaims("v2", { ...claimsOf("v2"), version: 2 });
+    await putClaims("mismatch", claimsOf("other"));
+    await putClaims("list", { ...claimsOf("list"), claims: {} });
+    await putClaims("at", { ...claimsOf("at"), writtenAt: 1 });
+    await putClaims("bad name!", claimsOf("bad name!"));
+    await putOther("no-claims", snapshot("no-claims"));
+
+    const res = await store.listClaims(new Map());
+    const by = new Map(res.map((r) => [r.hostId, r]));
+    expect([...by.keys()].sort()).toEqual(["at", "broken", "fmt", "good", "list", "me", "mismatch", "v2"]);
+    const good = by.get("good");
+    expect(good?.status === "read" ? good.claims : null).toEqual([claim("me", "s-1")]);
+    const me = by.get("me");
+    expect(me?.status === "read" ? me.claims : null).toEqual([claim("peer", "s-9")]);
+    expect(by.get("broken")?.status).toBe("broken");
+    expect(by.get("at")?.status).toBe("broken");
+    expect(by.get("fmt")?.status).toBe("skip");
+    expect(by.get("v2")?.status).toBe("skip");
+    expect(by.get("mismatch")?.status).toBe("skip");
+    expect(by.get("list")?.status).toBe("skip");
+  });
+
+  it("does not reread an unchanged claims.json and does not touch it", async () => {
+    const file = await putClaims("peer", claimsOf("peer"));
+    const fixed = new Date(Date.now() - 300_000);
+    await fs.utimes(file, fixed, fixed);
+    const before = (await fs.stat(file)).mtimeMs;
+    const first = await store.listClaims(new Map());
+    const again = await store.listClaims(new Map([["peer", first[0].stamp]]));
+    expect(again).toEqual([{ hostId: "peer", status: "unchanged", stamp: first[0].stamp }]);
+    expect((await fs.stat(file)).mtimeMs).toBe(before);
+  });
+
+  it("reads its own claims and starts from an empty list when the file is missing or broken", async () => {
+    expect(await store.readOwnClaims()).toEqual([]);
+    await putClaims("me", claimsOf("me", [claim("peer", "s-1")]));
+    expect(await store.readOwnClaims()).toEqual([claim("peer", "s-1")]);
+    await putClaims("me", "{broken");
+    expect(await store.readOwnClaims()).toEqual([]);
+    await putClaims("me", claimsOf("someone-else"));
+    expect(await store.readOwnClaims()).toEqual([]);
+  });
+
   it("clears only its own folder", async () => {
     await store.write("pc.json", "A");
     const other = await putOther("peer", snapshot("peer"));

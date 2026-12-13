@@ -28,6 +28,7 @@ import { agentsById, readAgentRegistry } from "./agents/agent-registry";
 import { openAgentRegistryForEditing } from "./agents/agent-registry-file";
 import { createRetryableDisposer, createShutdownStage } from "./runtime-disposal";
 import { CrossPcService } from "./handoff/cross-pc-service";
+import { ResumeService } from "./handoff/resume-service";
 import { createSettingsService, type SettingsService } from "./settings/settings-store";
 import { createLinearKeyStore } from "./linear/linear-key-store";
 import { createLinearService } from "./linear/linear-service";
@@ -89,10 +90,18 @@ import {
 } from "./projects/work-project-brief";
 import { buildWorkspaceBrief } from "./projects/workspace-brief";
 import { WorkspaceIndex, resolveWorkspaceRoots } from "./projects/workspace-index";
-import { createRepoSyncService } from "./repo-sync/repo-sync-service";
+import { createRepoSyncService, harnessManagerRoot } from "./repo-sync/repo-sync-service";
 import { repoSyncForSession } from "./repo-sync/repo-sync-brief";
 import { createNoticeGate, sessionNotice } from "./repo-sync/repo-sync-notice";
 import { resolveWorkProjectRepoPaths } from "./repo-sync/work-project-repos";
+import { readCloudRoots } from "./repo-sync/engine/cloud";
+import { readRepoSyncSettings } from "./repo-sync/engine/settings";
+import { DuetWatcher } from "./duet/duet-watcher";
+import { DuetStateStore } from "./duet/duet-state";
+import { createDuetLock } from "./duet/duet-lock";
+import { listDuetTargets } from "./duet/duet-targets";
+import { duetNotificationText } from "./duet/duet-notify";
+import { duetFlowSummary } from "../shared/duet-types";
 import {
   addWorkspaceRoot,
   readWorkspaceRegistry,
@@ -145,6 +154,7 @@ import { RemoteAccess } from "./remote/remote-access";
 import { RemoteDeviceStore } from "./remote/device-store";
 import { PairingCodes } from "./remote/pairing-codes";
 import { RemoteSessionHub } from "./remote/remote-session-hub";
+import { FLOW_BOARD_LIMIT, RemoteFlowFeed } from "./remote/remote-flow-feed";
 import type { RemoteMirror } from "../shared/remote-types";
 import { readShellArtifact } from "./remote/shell-artifact";
 import { TerminalSizeArbiter } from "./remote/size-arbiter";
@@ -314,10 +324,20 @@ export async function createDesktopRuntime(
     }
     return keys;
   };
+  // 흐름 보기의 Linear 노드(홈 흐름 보기와 폰 원격). 폴더 해석 실패는 "PRJ 없음"으로 끝나고, 키가 없으면 Linear에 묻지 않는다.
+  const linearFlowSummary = async (projectIds: string[]) => {
+    const { registry } = await readProjectRegistry({ registryPath });
+    const rootPaths: Record<string, string> = {};
+    for (const projectId of projectIds) {
+      const folder = registry.projects[projectId];
+      if (folder) rootPaths[projectId] = folder.rootPath;
+    }
+    return linearService.flowSummary(await prjKeysForFolders(rootPaths).catch(() => ({})));
+  };
   const workspaceRegistryOptions = workspaceRegistryPath ? { registryPath: workspaceRegistryPath } : {};
   const workspaceSnapshot = async () =>
     workspaceIndex.snapshot(await readWorkspaceRegistry(workspaceRegistryOptions));
-  // 업무 프로젝트 레포 일괄 최신화. 엔진·정책은 harness-manager 것이고(설치돼 있으면 그 CLI를 부른다),
+  // 업무 프로젝트 레포 일괄 최신화. 엔진·정책은 harness-manager에서 옮겨 온 원본이고(프로세스 안에서 돈다),
   // 업무 프로젝트 → 레포 경로 풀기만 여기서 한다.
   const passRepoSyncNotice = createNoticeGate();
   const repoSync = createRepoSyncService({
@@ -596,13 +616,18 @@ export async function createDesktopRuntime(
     clearChips: (sessionId, key) => indicators.clearChips(sessionId, key),
     idFactory: () => crypto.randomUUID(),
   });
+  // 폰 원격 흐름 보기의 피드. 보드·인계·Drive·다른 PC의 바뀜이 여기로도 온다(아래 remoteHub 옆에서 만든다).
+  let remoteFlow: RemoteFlowFeed | null = null;
   const board = new BoardService({
     store: new BoardStore(path.join(userData, "board")),
     delivery,
     sessions: () => coordinator.list(),
     idFactory: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
-    publish: (message) => sendToMainWindow(host.getMainWindow(), "board:changed", message),
+    publish: (message) => {
+      sendToMainWindow(host.getMainWindow(), "board:changed", message);
+      remoteFlow?.boardMessage(message);
+    },
   });
   const controlContext: ControlCommandContext = {
     sessions: () => coordinator.list(),
@@ -637,6 +662,7 @@ export async function createDesktopRuntime(
     onChange: () => {
       sendToMainWindow(host.getMainWindow(), "handoff:local-changed");
       crossPc?.notify();
+      remoteFlow?.notify();
     },
   });
   void handoff.start().catch((error) => console.error("[handoff] start failed", error));
@@ -779,10 +805,39 @@ export async function createDesktopRuntime(
     appVersion: app.getVersion(),
     userDataDir: userData,
     hostname: os.hostname,
-    send: (channel) => sendToMainWindow(host.getMainWindow(), channel),
+    send: (channel) => {
+      sendToMainWindow(host.getMainWindow(), channel);
+      remoteFlow?.notify();
+    },
     log: logCrossPc,
   });
   void crossPc.start().catch((error) => logCrossPc("start failed", error));
+  const chooseDirectoryDialog = async (defaultPath?: string) => {
+    const window = host.getMainWindow();
+    const options: Electron.OpenDialogOptions = {
+      properties: ["openDirectory", "createDirectory"],
+      ...(defaultPath ? { defaultPath } : {}),
+    };
+    const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
+    return result.canceled ? null : result.filePaths[0] ?? null;
+  };
+  // 다른 PC 세션을 이 PC에서 이어받는다. 세션은 UI에서 연 것처럼 선택되고, 보드에는 사용자가 보낸 첫 프롬프트로 남는다.
+  const resume = new ResumeService({
+    crossPc,
+    worktrees,
+    projects: async () => Object.values((await readProjectRegistry({ registryPath })).registry.projects),
+    registerManualFolder: (rootPath, displayName) => projectService.registerManualFolder(rootPath, displayName),
+    repoSync,
+    agents: async () =>
+      (await listAgents()).agents.map((agent) => ({ id: agent.id, label: agent.label, available: agent.available })),
+    spawn: {
+      create: (input) => coordinator.create(input, { updateSelection: true }),
+      delivery,
+      board: { recordDirect: (record, note) => board.recordDirect(record, note, { kind: "user" }) },
+    },
+    chooseDirectory: () => chooseDirectoryDialog(pcRoots.info().effective.dev ?? undefined),
+    log: logCrossPc,
+  });
   const remoteDeviceName = async (deviceId: string) =>
     (await remoteDevices.list()).find((device) => device.deviceId === deviceId)?.name ?? null;
   // 호스트 PC의 패인 머리줄이 "원격에서 크기 사용 중"을 보이게 한다.
@@ -804,7 +859,83 @@ export async function createDesktopRuntime(
     return window && !window.isDestroyed() ? window : null;
   };
   let mobileExposedSessions = new Set<string>();
+  // Duet(클라우드 Claude) 커밋 수신. 레포에 git fetch만 하고 merge는 하지 않는다 — 원격에 도착한 커밋과
+  // 지금 고치는 파일의 겹침을 미리 알리는 읽기 위주 감시다. 레포 잠금은 최신화(repo-sync)와 같은 것을 쓴다.
+  const repoSyncStateDir = path.join(harnessManagerRoot(), "repo-sync");
+  let duetCloudRoots: Promise<string[]> | null = null;
+  const duetWatcher = new DuetWatcher({
+    targets: () =>
+      listDuetTargets({
+        workProjects: async () =>
+          Object.values(
+            (
+              await readWorkProjectRegistry({
+                ...(workProjectRegistryPath ? { registryPath: workProjectRegistryPath } : {}),
+              })
+            ).workProjects,
+          ),
+        registry: async () => (await readProjectRegistry({ registryPath })).registry,
+        snapshot: async () => {
+          const workspaceRegistry = await readWorkspaceRegistry(workspaceRegistryOptions);
+          return workspaceRegistry.roots.length > 0 ? workspaceIndex.snapshot(workspaceRegistry) : null;
+        },
+        cloudRoots: () => (duetCloudRoots ??= readCloudRoots(process.env).catch(() => [])),
+        excludePaths: async () => (await readRepoSyncSettings(repoSyncStateDir)).excludePaths,
+      }),
+    settings: () => {
+      const general = settingsService.current().general;
+      return { enabled: general.duetWatch, intervalMinutes: general.duetWatchMinutes };
+    },
+    store: new DuetStateStore(path.join(userData, "duet-watch.json")),
+    withLock: createDuetLock(repoSyncStateDir),
+    onChange: (snapshot) => {
+      sendToMainWindow(host.getMainWindow(), "duet:changed", snapshot);
+      remoteFlow?.notify();
+    },
+    onEvents: (events) => {
+      const notifications = settingsService.current().notifications;
+      if (!Notification.isSupported() || !notifications.desktop || notificationsMuted(notifications, new Date())) return;
+      for (const event of events) {
+        const text = duetNotificationText(event);
+        const notification = new Notification({ title: text.title, body: text.body, silent: false });
+        notification.on("click", () => showMainWindow());
+        notification.show();
+      }
+    },
+    log: (message, error) => console.error(`[duet] ${message}`, error ?? ""),
+  });
+  duetWatcher.start();
+  remoteFlow = new RemoteFlowFeed({
+    source: {
+      sessions: () => coordinator.list(),
+      projects: async () => Object.values((await readProjectRegistry({ registryPath })).registry.projects),
+      workProjects: async () =>
+        Object.values(
+          (
+            await readWorkProjectRegistry({
+              ...(workProjectRegistryPath ? { registryPath: workProjectRegistryPath } : {}),
+            })
+          ).workProjects,
+        ),
+      agents: async () => (await listAgents()).agents,
+      excludedWorkProjects: () => settingsService.current().handoff.excludedWorkProjects,
+      records: () => handoff.local().sessions,
+      board: (projectId) => board.list(projectId, { limit: FLOW_BOARD_LIMIT }),
+      drive: () => crossPc?.status() ?? emptyDriveStatus(),
+      pcs: () => crossPc?.listPcs() ?? [],
+      // 다른 PC로의 연결 상태만 싣는다. 주소·토큰은 폰에 가지 않는다.
+      hostLinks: async () => Object.fromEntries((await remoteHosts.list()).map((remote) => [remote.hostId, remote.link])),
+      linear: (projectIds) => linearFlowSummary(projectIds),
+      duet: () => duetFlowSummary(duetWatcher.snapshot()),
+      appVersion: app.getVersion(),
+    },
+    log: (message, error) => console.error(`[remote-flow] ${message}`, error),
+  });
+  coordinator.onEvent((event) => {
+    if (event.type !== "data") remoteFlow?.notify();
+  });
   const remoteHub = new RemoteSessionHub({
+    flow: remoteFlow,
     attention: new MobileAttentionStore(path.join(userData, "mobile-attention.json")),
     gateway: {
       list: () => coordinator.list(),
@@ -933,7 +1064,10 @@ export async function createDesktopRuntime(
     deviceName: os.hostname(),
     // 서버를 loopback에 띄우는 e2e·개발 실행에서만 loopback 호스트를 받는다.
     allowLoopback: Boolean(process.env.MULTI_CLI_WORK_REMOTE_BIND),
-    announce: (hosts) => sendToMainWindow(host.getMainWindow(), "remote-hosts:changed", hosts),
+    announce: (hosts) => {
+      sendToMainWindow(host.getMainWindow(), "remote-hosts:changed", hosts);
+      remoteFlow?.notify();
+    },
   });
   void remoteHosts.start().catch((error) => console.error("Failed to link the paired remote hosts", error));
 
@@ -971,6 +1105,8 @@ export async function createDesktopRuntime(
       void crossPc?.setPublish(next.handoff.publish).catch((error) => logCrossPc("publish change failed", error));
     }
     if (patch.handoff?.pcName !== undefined) crossPc?.pcNameChanged();
+    if (patch.general?.duetWatch !== undefined || patch.general?.duetWatchMinutes !== undefined) duetWatcher.reschedule();
+    if (patch.handoff?.excludedWorkProjects !== undefined) remoteFlow?.notify();
     // 제외를 켜면 다음 발행이 그 프로젝트 세션을 pc.json에서 빼고 Drive의 handoff 파일을 지운다.
     if (patch.handoff?.excludedWorkProjects !== undefined) crossPc?.notify();
     if (patch.pcRoots) void crossPc?.rootsChanged().catch((error) => logCrossPc("roots change failed", error));
@@ -1054,16 +1190,8 @@ export async function createDesktopRuntime(
       status: () => linearService.status(),
       setKey: (key) => linearService.setKey(key),
       clearKey: () => linearService.clearKey(),
-      // 홈 흐름 보기가 열려 있을 때만 온다. 폴더 해석 실패는 "PRJ 없음"으로 끝나고, 키가 없으면 Linear에 묻지 않는다.
-      flowSummary: async (projectIds) => {
-        const { registry } = await readProjectRegistry({ registryPath });
-        const rootPaths: Record<string, string> = {};
-        for (const projectId of projectIds) {
-          const folder = registry.projects[projectId];
-          if (folder) rootPaths[projectId] = folder.rootPath;
-        }
-        return linearService.flowSummary(await prjKeysForFolders(rootPaths).catch(() => ({})));
-      },
+      // 홈 흐름 보기가 열려 있을 때만 온다.
+      flowSummary: linearFlowSummary,
     },
     remote: {
       status: () => remoteAccess.status(),
@@ -1100,12 +1228,17 @@ export async function createDesktopRuntime(
       recordDirect: (record) => board.recordDirect(record, undefined, { kind: "user" }),
     },
     usage: { state: () => usageService.snapshot(), refresh: () => usageService.refresh() },
+    duet: { snapshot: () => duetWatcher.snapshot(), refresh: () => duetWatcher.runNow() },
     handoff: {
       local: () => handoff.local(),
       driveStatus: () => crossPc?.status() ?? emptyDriveStatus(),
       listPcs: () => crossPc?.listPcs() ?? [],
       read: async (hostId, sessionId) => crossPc?.read(hostId, sessionId) ?? null,
       clearOwn: () => crossPc?.clearOwn() ?? Promise.reject(new Error("Cross-PC handoff is unavailable")),
+      claims: () => crossPc?.claims() ?? [],
+      resumePlan: (hostId, sessionId) => resume.plan(hostId, sessionId),
+      chooseFolder: (hostId, sessionId) => resume.chooseFolder(hostId, sessionId),
+      resume: (token, agentKind) => resume.resume(token, agentKind),
     },
     worktreeScripts: {
       get: (projectId) => readWorktreeScripts(projectId, worktreeScriptsOptions),
@@ -1334,15 +1467,7 @@ export async function createDesktopRuntime(
     async restoreRegistryBackup() {
       await restoreProjectRegistryFromBackup({ registryPath });
     },
-    async chooseDirectory(defaultPath?: string) {
-      const window = host.getMainWindow();
-      const options: Electron.OpenDialogOptions = {
-        properties: ["openDirectory", "createDirectory"],
-        ...(defaultPath ? { defaultPath } : {}),
-      };
-      const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
-      return result.canceled ? null : result.filePaths[0] ?? null;
-    },
+    chooseDirectory: chooseDirectoryDialog,
     async saveTextFile(defaultName: string, text: string) {
       const window = host.getMainWindow();
       const options: Electron.SaveDialogOptions = {
@@ -1457,6 +1582,8 @@ export async function createDesktopRuntime(
     () => hostStatusLinks.closeAll(),
     () => remoteWindows.closeAll(),
     () => remoteAccess.dispose(),
+    () => remoteFlow?.dispose(),
+    () => duetWatcher.dispose(),
     () => statusWatcher.close(),
     () => stopWatchingClaudeSettings(),
     () => void nativeTheme.off("updated", syncClaudeTheme),

@@ -1,23 +1,22 @@
-import type { AgentView } from "@shared/agent-types";
 import type { TerminalSessionView } from "@shared/api-types";
-import type { BoardMessage } from "@shared/board-types";
 import type { LinearFlowSummary } from "@shared/linear-types";
 import type { SharedProject } from "@shared/project-types";
 import type { TerminalStatus } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
+import type { DuetFlowSummary } from "@shared/duet-types";
+import { DUET_NODE_ID, LINEAR_NODE_ID, MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId } from "@shared/flow-signals";
 import type { CrossPcPcView } from "../cross-pc-model";
-import { projectName, sessionLabel, statusLabels } from "../session-labels";
+import { projectName, sessionLabel, statusLabels, type LabelAgent, type LabelSession } from "../session-labels";
 
 /**
  * 홈 흐름 보기의 그래프 모델. 화면 좌표는 flow-layout.ts가 맡고, 여기서는 무엇을 그리고 어떤 상태로 그릴지만
  * 정한다 — 렌더러가 이미 받는 세션·폴더·인계·Linear 요약만 쓰는 순수 함수다.
  */
 
-export const USER_NODE_ID = "user";
-export const MCW_NODE_ID = "mcw";
-export const LINEAR_NODE_ID = "linear";
+export { DUET_NODE_ID, LINEAR_NODE_ID, MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId };
+export { latestJkMessageBySession, replyExcerpt, signalsFromBoardMessage, type FlowSignal } from "@shared/flow-signals";
 
-export type FlowNodeKind = "user" | "mcw" | "session" | "folder" | "linear" | "pc";
+export type FlowNodeKind = "user" | "mcw" | "session" | "folder" | "linear" | "pc" | "duet";
 
 /**
  * 노드·엣지가 그려지는 상태. 세션 상태를 그대로 따르되 starting·idle은 정지(`idle`), exited는 흐림(`off`)이다.
@@ -46,7 +45,7 @@ export interface FlowNode {
   agentId?: string;
 }
 
-export type FlowEdgeKind = "user-mcw" | "mcw-session" | "session-folder" | "session-linear" | "mcw-pc";
+export type FlowEdgeKind = "user-mcw" | "mcw-session" | "session-folder" | "session-linear" | "mcw-pc" | "mcw-duet";
 
 export interface FlowEdge {
   id: string;
@@ -61,23 +60,26 @@ export interface FlowGraph {
   edges: FlowEdge[];
 }
 
+/** 그래프가 세션에서 읽는 필드만. 폰 원격은 이만큼만 받는다(remote-flow-types.ts). */
+export type FlowSessionInput = LabelSession & Pick<TerminalSessionView, "projectId" | "status">;
+export type FlowProjectInput = Pick<SharedProject, "id" | "rootPath" | "displayName">;
+export type FlowWorkProjectInput = Pick<WorkProject, "id" | "name">;
+
 export interface FlowGraphInput {
-  sessions: readonly TerminalSessionView[];
-  projects: readonly SharedProject[];
-  workProjects: readonly WorkProject[];
+  sessions: readonly FlowSessionInput[];
+  projects: readonly FlowProjectInput[];
+  workProjects: readonly FlowWorkProjectInput[];
   projectMembership: Readonly<Record<string, { workProjectId: string; role: WorkProjectRole }>>;
-  agents: readonly AgentView[];
+  agents: readonly LabelAgent[];
   excludedWorkProjects: readonly string[];
   pcs: readonly CrossPcPcView[];
   /** Linear 요약. 아직 모르면 null — Linear 노드는 "확인 중"으로 그린다. */
   linear: LinearFlowSummary | null;
+  /** Duet 커밋 수신 요약. 꺼져 있거나 최근 24시간에 Duet 커밋·겹침이 없으면 노드를 그리지 않는다. */
+  duet?: DuetFlowSummary | null;
   /** 세션 id → " · 40%" 같은 진행률 꼬리. 없으면 빈 문자열. */
   progressSuffix?(sessionId: string): string;
 }
-
-export const sessionNodeId = (sessionId: string): string => `session:${sessionId}`;
-export const folderNodeId = (projectId: string): string => `folder:${projectId}`;
-export const pcNodeId = (hostId: string): string => `pc:${hostId}`;
 
 export function toneOfStatus(status: TerminalStatus): FlowTone {
   switch (status) {
@@ -107,7 +109,7 @@ function resourceEdgeTone(tone: FlowTone): FlowTone {
   return "idle";
 }
 
-function compareSessions(left: TerminalSessionView, right: TerminalSessionView): number {
+function compareSessions(left: FlowSessionInput, right: FlowSessionInput): number {
   return left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id);
 }
 
@@ -119,8 +121,8 @@ export function buildFlowGraph(input: FlowGraphInput): FlowGraph {
   const edges: FlowEdge[] = [];
 
   // 세션은 폴더별로 묶는다(폴더 이름순, 그 안은 만든 순). 폴더 없는 도구 세션은 맨 뒤.
-  const groups = new Map<string, TerminalSessionView[]>();
-  const tools: TerminalSessionView[] = [];
+  const groups = new Map<string, FlowSessionInput[]>();
+  const tools: FlowSessionInput[] = [];
   for (const session of input.sessions) {
     if (session.projectId !== null && projectsById.has(session.projectId)) {
       const group = groups.get(session.projectId);
@@ -257,64 +259,33 @@ export function buildFlowGraph(input: FlowGraphInput): FlowGraph {
     edges.push({ id: `mcw-${id}`, kind: "mcw-pc", from: MCW_NODE_ID, to: id, tone: pc.status === "on" ? "idle" : "off" });
   }
 
+  const duetNode = buildDuetNode(input.duet ?? null);
+  if (duetNode) {
+    nodes.push(duetNode);
+    edges.push({ id: `mcw-${DUET_NODE_ID}`, kind: "mcw-duet", from: MCW_NODE_ID, to: DUET_NODE_ID, tone: duetNode.tone });
+  }
+
   return { nodes, edges };
 }
 
-/** 한 번 지나가는 신호 하나: 어디서 어디로, 무슨 일로. */
-export interface FlowSignal {
-  from: string;
-  to: string;
-  tone: "message" | "handoff" | "publish" | "arrive";
-  /**
-   * 같은 일을 한 번만 보이게 하는 열쇠. 폴더 둘을 건넌 `jk send`는 두 보드에 따로 기록되지만(메시지 id가 다르다)
-   * 전달 id는 같다 — 그 전달 id로 묶는다.
-   */
-  key?: string;
-}
-
 /**
- * 새 보드 메시지가 그래프 위에서 지나갈 길. 세션끼리의 `jk send`는 보낸 세션에서 받는 세션으로, 사용자가 보낸 인계·게시는
- * 나에게서 받는 세션으로 간다. 받는 이가 없는 게시는 MCW(팀 보드)로 간다. 앱의 이벤트 줄은 신호가 아니다.
+ * Duet 노드: 겹침이 있으면 승인 대기 색(앰버), 받을 커밋이 있으면 작업 색, 이미 반영된 최근 커밋만 있으면 정지.
+ * 최근 24시간에 아무것도 없으면 그리지 않는다.
  */
-export function signalsFromBoardMessage(message: BoardMessage): FlowSignal[] {
-  if (message.kind === "event" || message.author.kind === "system") return [];
-  const from = message.author.kind === "session" ? sessionNodeId(message.author.sessionId) : USER_NODE_ID;
-  const tone = message.author.kind === "user" ? "handoff" : "message";
-  const signals = new Map<string, FlowSignal>();
-  for (const recipient of message.to) {
-    const to = sessionNodeId(recipient.sessionId);
-    if (to === from || signals.has(to)) continue;
-    signals.set(to, { from, to, tone, key: recipient.deliveryId ? `delivery:${recipient.deliveryId}` : `${message.id}>${to}` });
-  }
-  if (signals.size === 0) return [{ from, to: MCW_NODE_ID, tone, key: `${message.id}>${MCW_NODE_ID}` }];
-  return [...signals.values()];
-}
-
-/** 세션 id → 그 세션이 보내거나 받은 마지막 jk 메시지(보드의 게시·직접 메시지). */
-export function latestJkMessageBySession(messages: readonly BoardMessage[]): Record<string, BoardMessage> {
-  const latest: Record<string, BoardMessage> = {};
-  const consider = (sessionId: string, message: BoardMessage) => {
-    const current = latest[sessionId];
-    if (!current || current.createdAt <= message.createdAt) latest[sessionId] = message;
+function buildDuetNode(duet: DuetFlowSummary | null): FlowNode | null {
+  if (!duet) return null;
+  const repos = duet.repos.filter((repo) => repo.recent > 0 || repo.overlap > 0);
+  if (repos.length === 0) return null;
+  const pending = repos.reduce((sum, repo) => sum + repo.pending, 0);
+  const recent = repos.reduce((sum, repo) => sum + repo.recent, 0);
+  const overlapRepos = repos.filter((repo) => repo.overlap > 0).length;
+  const parts = [pending > 0 ? `받을 커밋 ${pending}` : `최근 커밋 ${recent}`];
+  if (overlapRepos > 0) parts.push(`겹침 ${overlapRepos}`);
+  return {
+    id: DUET_NODE_ID,
+    kind: "duet",
+    label: "Duet",
+    sublabel: parts.join(" · "),
+    tone: overlapRepos > 0 ? "awaiting-approval" : pending > 0 ? "working" : "idle",
   };
-  for (const message of messages) {
-    if (message.kind === "event") continue;
-    if (message.author.kind === "session") consider(message.author.sessionId, message);
-    for (const recipient of message.to) consider(recipient.sessionId, message);
-  }
-  return latest;
-}
-
-/** 최근 출력 요약: 앞 몇 줄, 글자 수 상한. 빈 줄은 접는다. */
-export function replyExcerpt(text: string | null | undefined, maxLines = 6, maxChars = 400): string | null {
-  if (!text) return null;
-  const lines = text
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd())
-    .filter((line, index, all) => line.length > 0 || (index > 0 && all[index - 1].length > 0));
-  const head = lines.slice(0, maxLines).join("\n").trim();
-  if (!head) return null;
-  const points = Array.from(head);
-  const cut = points.length > maxChars ? `${points.slice(0, maxChars).join("")}…` : head;
-  return lines.length > maxLines && !cut.endsWith("…") ? `${cut}\n…` : cut;
 }

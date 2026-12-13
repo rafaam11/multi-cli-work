@@ -190,7 +190,9 @@ export function fakeClient() {
   const listeners = new Set<(message: RemoteServerMessage) => void>();
   const stateListeners = new Set<(state: RemoteClientState) => void>();
   const send = vi.fn((_message: RemoteClientMessage) => true);
+  let current: RemoteClientState = "open";
   const client = {
+    state: () => current,
     onMessage: (listener: (message: RemoteServerMessage) => void) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -202,7 +204,10 @@ export function fakeClient() {
     send,
   } as unknown as RemoteClient;
   const deliver = (message: RemoteServerMessage) => listeners.forEach((listener) => listener(message));
-  const changeState = (state: RemoteClientState) => stateListeners.forEach((listener) => listener(state));
+  const changeState = (state: RemoteClientState) => {
+    current = state;
+    stateListeners.forEach((listener) => listener(state));
+  };
   const sent = () => send.mock.calls.map(([message]) => message);
   const sentOf = (type: string) => sent().filter((message) => message.type === type);
   return { client, send, deliver, changeState, sent, sentOf };

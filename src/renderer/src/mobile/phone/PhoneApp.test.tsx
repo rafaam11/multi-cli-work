@@ -849,4 +849,21 @@ describe("PhoneApp", () => {
     fireEvent.click(within(screen.getByRole("alert")).getByRole("button", { name: "닫기" }));
     expect(screen.queryByRole("alert")).toBeNull();
   });
+
+  it("shows the flow button only for a host with flow-v1 and opens the flow over the list", async () => {
+    start();
+    expect(screen.queryByRole("button", { name: "흐름 보기" })).toBeNull();
+    receive({ ...WELCOME, capabilities: ["flow-v1"] });
+    const before = window.history.length;
+    fireEvent.click(screen.getByRole("button", { name: "흐름 보기" }));
+    expect(screen.getByRole("dialog", { name: "실시간 흐름" })).toBeInTheDocument();
+    expect(window.history.state).toEqual({ mcw: "flow" });
+    expect(window.history.length).toBe(before + 1);
+    expect(sentOf("flow-subscribe")).toHaveLength(1);
+    // 뒤로가기는 흐름부터 닫고, 닫으면 구독도 놓는다.
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "실시간 흐름" })).toBeNull());
+    expect(sentOf("flow-unsubscribe")).toHaveLength(1);
+    expect(list()).toBeInTheDocument();
+  });
 });

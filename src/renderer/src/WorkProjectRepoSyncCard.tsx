@@ -121,7 +121,7 @@ export function WorkProjectRepoSyncCard({ workProjectId }: { workProjectId: stri
       {report ? (
         <p className="repo-sync-meta">
           {lastFinished ? `마지막 실행 ${relativeTime(lastFinished)}` : "실행 기록 없음"} ·{" "}
-          {sync?.source === "hm" ? "Harness Manager" : "내장 엔진"} · fast-forward만 하고 로컬 변경·갈라진 레포는 건너뜁니다
+          내장 엔진 · fast-forward만 하고 로컬 변경·갈라진 레포는 건너뜁니다
         </p>
       ) : null}
     </section>

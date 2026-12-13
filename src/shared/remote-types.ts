@@ -5,6 +5,7 @@
 import { AGENT_ID_PATTERN } from "./agent-types";
 import type { TerminalKind, TerminalStatus } from "./terminal-types";
 import type { SessionFollowUp } from "./follow-up";
+import type { RemoteFlowSignal, RemoteFlowSnapshot } from "./remote-flow-types";
 
 /**
  * 버전 규칙. 호스트가 서빙하는 웹 UI와 호스트는 같은 빌드라 어긋날 일이 없다. 어긋날 수 있는 것은
@@ -97,7 +98,10 @@ export type RemoteClientMessage =
   // 호스트 메인 창에서 숨기거나 다시 표시한다. 바뀐 목록은 sessions로 다시 온다.
   | { type: "shelf"; sessionId: string; shelf: RemoteShelf }
   // 빈 이름이면 사용자가 붙인 이름을 지운다.
-  | { type: "rename"; sessionId: string; name: string };
+  | { type: "rename"; sessionId: string; name: string }
+  // 흐름 보기가 열려 있는 동안만 받는다(capability flow-v1). 구독하면 곧바로 flow 한 장이 온다.
+  | { type: "flow-subscribe" }
+  | { type: "flow-unsubscribe" };
 
 /**
  * 새 세션을 어디에 무엇으로 띄울 수 있는지. 숨긴 폴더와 실행 파일이 없는 에이전트는 들어 있지 않다.
@@ -146,6 +150,10 @@ export type RemoteServerMessage =
   | { type: "removed"; sessionId: string }
   /** 접속 직후와 호스트 화면이 바뀔 때마다. 구버전 호스트는 보내지 않는다. */
   | { type: "mirror"; mirror: RemoteMirror | null }
+  /** 흐름 보기 한 장(flow-v1). 구독한 연결에만 간다. */
+  | { type: "flow"; flow: RemoteFlowSnapshot }
+  /** jk 전달·인계가 일어난 순간(flow-v1). 구독한 연결에만 간다. */
+  | { type: "flow-signal"; signals: RemoteFlowSignal[] }
   | { type: "error"; code: RemoteErrorCode; message: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -189,6 +197,10 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
       return text(value.sessionId) ? { type: "releaseSize", sessionId: value.sessionId } : null;
     case "catalog":
       return { type: "catalog" };
+    case "flow-subscribe":
+      return { type: "flow-subscribe" };
+    case "flow-unsubscribe":
+      return { type: "flow-unsubscribe" };
     case "create":
       if (!text(value.projectId) || typeof value.kind !== "string" || !AGENT_ID_PATTERN.test(value.kind)) return null;
       if (value.worktreeId !== undefined && !text(value.worktreeId)) return null;

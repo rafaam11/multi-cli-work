@@ -3,8 +3,10 @@ import path from "node:path";
 import {
   CROSS_PC_ID_PATTERN,
   CROSS_PC_VERSION,
+  PC_CLAIMS_FORMAT,
   PC_HANDOFF_FORMAT,
   PC_SNAPSHOT_FORMAT,
+  type PcClaim,
   type PcHandoffFile,
   type PcSnapshot,
 } from "../../shared/cross-pc-types";
@@ -19,6 +21,11 @@ export interface PcStamp {
 export type OtherPcRead =
   | { hostId: string; status: "unchanged"; stamp: PcStamp }
   | { hostId: string; status: "read"; stamp: PcStamp; snapshot: PcSnapshot }
+  | { hostId: string; status: "broken" | "skip"; stamp: PcStamp };
+
+export type ClaimsRead =
+  | { hostId: string; status: "unchanged"; stamp: PcStamp }
+  | { hostId: string; status: "read"; stamp: PcStamp; claims: PcClaim[] }
   | { hostId: string; status: "broken" | "skip"; stamp: PcStamp };
 
 export interface DriveStoreOptions {
@@ -103,6 +110,43 @@ function isHandoffGit(value: unknown): boolean {
   return files === null || (Array.isArray(files) && files.every((f) => isRecord(f) && isString(f.status) && isString(f.path)));
 }
 
+function isClaim(value: unknown): value is PcClaim {
+  return (
+    isRecord(value) &&
+    isString(value.sourceHostId) &&
+    CROSS_PC_ID_PATTERN.test(value.sourceHostId) &&
+    isString(value.sourceSessionId) &&
+    CROSS_PC_ID_PATTERN.test(value.sourceSessionId) &&
+    isString(value.claimedAt) &&
+    isString(value.sourceLastActivityAt)
+  );
+}
+
+/** Only the four claim fields survive, so nothing else in a claims.json reaches the renderer. */
+function pickClaim(c: PcClaim): PcClaim {
+  return {
+    sourceHostId: c.sourceHostId,
+    sourceSessionId: c.sourceSessionId,
+    claimedAt: c.claimedAt,
+    sourceLastActivityAt: c.sourceLastActivityAt,
+  };
+}
+
+/** "broken" when unusable, "skip" when it is not a v1 claims file of `hostId`. */
+function parseClaims(text: string, hostId: string): PcClaim[] | "broken" | "skip" {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return "broken";
+  }
+  if (!isRecord(data)) return "broken";
+  if (data.format !== PC_CLAIMS_FORMAT || data.version !== CROSS_PC_VERSION) return "skip";
+  if (data.hostId !== hostId || !Array.isArray(data.claims)) return "skip";
+  if (!isString(data.writtenAt)) return "broken";
+  return data.claims.filter(isClaim).map(pickClaim);
+}
+
 /** The only module that touches Google Drive paths. Writes stay inside the own PC folder. */
 export class DriveStore {
   readonly ownDir: string;
@@ -174,28 +218,8 @@ export class DriveStore {
   }
 
   async listOtherPcs(known: ReadonlyMap<string, PcStamp>): Promise<OtherPcRead[]> {
-    let entries: import("node:fs").Dirent[];
-    try {
-      entries = await fs.readdir(this.pcsDir, { withFileTypes: true });
-    } catch (error) {
-      if (!isCode(error, "ENOENT")) throw error;
-      // No pcs folder: fine when the base exists (first PC), an error when the base itself is gone.
-      await fs.stat(this.options.base);
-      return [];
-    }
     const results: OtherPcRead[] = [];
-    for (const entry of entries) {
-      const hostId = entry.name;
-      if (!entry.isDirectory() || hostId === this.options.hostId || !CROSS_PC_ID_PATTERN.test(hostId)) continue;
-      const file = path.join(this.pcsDir, hostId, "pc.json");
-      let stamp: PcStamp;
-      try {
-        const stat = await fs.stat(file);
-        stamp = { mtimeMs: stat.mtimeMs, size: stat.size };
-      } catch (error) {
-        if (!isCode(error, "ENOENT", "ENOTDIR")) this.log(`Cannot stat ${file}`, error);
-        continue;
-      }
+    for (const { hostId, file, stamp } of await this.statPcFiles("pc.json", false)) {
       const prev = known.get(hostId);
       if (prev && prev.mtimeMs === stamp.mtimeMs && prev.size === stamp.size) {
         results.push({ hostId, status: "unchanged", stamp });
@@ -204,6 +228,43 @@ export class DriveStore {
       results.push(await this.readSnapshot(hostId, file, stamp));
     }
     return results;
+  }
+
+  /** Every PC's claims.json, the own one included. Read only: other PCs' files are never written. */
+  async listClaims(known: ReadonlyMap<string, PcStamp>): Promise<ClaimsRead[]> {
+    const results: ClaimsRead[] = [];
+    for (const { hostId, file, stamp } of await this.statPcFiles("claims.json", true)) {
+      const prev = known.get(hostId);
+      if (prev && prev.mtimeMs === stamp.mtimeMs && prev.size === stamp.size) {
+        results.push({ hostId, status: "unchanged", stamp });
+        continue;
+      }
+      let text: string;
+      try {
+        text = await fs.readFile(file, "utf8");
+      } catch {
+        results.push({ hostId, status: "broken", stamp });
+        continue;
+      }
+      const parsed = parseClaims(text, hostId);
+      results.push(typeof parsed === "string" ? { hostId, status: parsed, stamp } : { hostId, status: "read", stamp, claims: parsed });
+    }
+    return results;
+  }
+
+  /** The own claims; a missing, broken or foreign file reads as an empty list to start again from. */
+  async readOwnClaims(): Promise<PcClaim[]> {
+    let text: string;
+    try {
+      text = await fs.readFile(path.join(this.ownDir, "claims.json"), "utf8");
+    } catch (error) {
+      if (!isCode(error, "ENOENT", "ENOTDIR")) this.log("Cannot read the own claims.json; starting again", error);
+      return [];
+    }
+    const parsed = parseClaims(text, this.options.hostId);
+    if (typeof parsed !== "string") return parsed;
+    this.log(`The own claims.json is ${parsed === "broken" ? "broken" : "not a v1 claims file"}; starting again`);
+    return [];
   }
 
   async readHandoff(hostId: string, sessionId: string): Promise<PcHandoffFile | null> {
@@ -228,8 +289,40 @@ export class DriveStore {
     await fs.rm(this.ownDir, { recursive: true, force: true });
   }
 
+  /** The PC folders (valid ids only) that hold `name`, with its stamp. */
+  private async statPcFiles(
+    name: "pc.json" | "claims.json",
+    includeOwn: boolean,
+  ): Promise<Array<{ hostId: string; file: string; stamp: PcStamp }>> {
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = await fs.readdir(this.pcsDir, { withFileTypes: true });
+    } catch (error) {
+      if (!isCode(error, "ENOENT")) throw error;
+      // No pcs folder: fine when the base exists (first PC), an error when the base itself is gone.
+      await fs.stat(this.options.base);
+      return [];
+    }
+    const found: Array<{ hostId: string; file: string; stamp: PcStamp }> = [];
+    for (const entry of entries) {
+      const hostId = entry.name;
+      if (!entry.isDirectory() || !CROSS_PC_ID_PATTERN.test(hostId)) continue;
+      if (!includeOwn && hostId === this.options.hostId) continue;
+      const file = path.join(this.pcsDir, hostId, name);
+      try {
+        const stat = await fs.stat(file);
+        found.push({ hostId, file, stamp: { mtimeMs: stat.mtimeMs, size: stat.size } });
+      } catch (error) {
+        if (!isCode(error, "ENOENT", "ENOTDIR")) this.log(`Cannot stat ${file}`, error);
+      }
+    }
+    return found;
+  }
+
   private resolveOwn(rel: string): string {
-    if (rel !== "pc.json" && !HANDOFF_REL.test(rel)) throw new Error(`Refusing unsupported Drive path: ${rel}`);
+    if (rel !== "pc.json" && rel !== "claims.json" && !HANDOFF_REL.test(rel)) {
+      throw new Error(`Refusing unsupported Drive path: ${rel}`);
+    }
     const abs = path.join(this.ownDir, ...rel.split("/"));
     if (!isUnderRoot(abs, this.ownDir)) throw new Error(`Refusing path outside the own folder: ${rel}`);
     return abs;

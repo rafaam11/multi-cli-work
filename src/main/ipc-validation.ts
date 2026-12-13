@@ -16,6 +16,7 @@ import {
   PC_ROOT_KEYS,
   MAX_FAN_OUT_TEMPLATE_NAME_LENGTH,
   MAX_FAN_OUT_TEMPLATE_TEXT_LENGTH,
+  DUET_WATCH_MINUTES_RANGE,
   REMOTE_PORT_RANGE,
   MAX_EXCLUDED_WORK_PROJECT_ID_LENGTH,
   MAX_EXCLUDED_WORK_PROJECTS,
@@ -101,6 +102,20 @@ export function projectIdList(value: unknown, label: string): string[] {
 /** A cross-PC host or session id as it names a Drive path segment — never anything outside the pattern. */
 export function crossPcId(value: unknown, label: string): string {
   if (typeof value !== "string" || !CROSS_PC_ID_PATTERN.test(value)) throw new Error(`${label} is invalid`);
+  return value;
+}
+
+const RESUME_TOKEN_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The one-time token of a resume plan — a UUID, so a path or anything else is refused here. */
+export function resumeToken(value: unknown, label: string): string {
+  if (typeof value !== "string" || !RESUME_TOKEN_PATTERN.test(value)) throw new Error(`${label} is invalid`);
+  return value;
+}
+
+/** An agent id as the agent registry names it. */
+export function agentId(value: unknown, label: string): string {
+  if (typeof value !== "string" || !AGENT_ID_PATTERN.test(value)) throw new Error(`${label} is invalid`);
   return value;
 }
 
@@ -418,7 +433,7 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.general !== undefined) {
     const general = exactObject(
       raw.general,
-      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder"],
+      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder", "duetWatch", "duetWatchMinutes"],
       "Settings general",
     );
     patch.general = {};
@@ -444,6 +459,15 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
     }
     if (general.linearRecordReminder !== undefined) {
       patch.general.linearRecordReminder = booleanValue(general.linearRecordReminder, "Settings linearRecordReminder");
+    }
+    if (general.duetWatch !== undefined) patch.general.duetWatch = booleanValue(general.duetWatch, "Settings duetWatch");
+    if (general.duetWatchMinutes !== undefined) {
+      patch.general.duetWatchMinutes = numberInRange(
+        integer(general.duetWatchMinutes, "Settings duetWatchMinutes"),
+        DUET_WATCH_MINUTES_RANGE.min,
+        DUET_WATCH_MINUTES_RANGE.max,
+        "Settings duetWatchMinutes",
+      );
     }
     if (general.summonShortcut !== undefined) {
       const shortcut = general.summonShortcut;

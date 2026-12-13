@@ -238,6 +238,17 @@ describe("buildHandoffPrompt", () => {
     expect(c.split("\n").filter((line) => line === END)).toHaveLength(2);
   });
 
+  it("cuts to a smaller max when one is given", () => {
+    const base = makeFile();
+    const out = buildHandoffPrompt(makeFile({ lastReply: { ...base.lastReply!, text: "R".repeat(14_000) } }), {
+      ...opts,
+      max: 9_000,
+    });
+    expect(out.length).toBeLessThanOrEqual(9_000);
+    expect(out.length).toBeGreaterThan(8_000);
+    expect(out).toContain(CUT_MARK);
+  });
+
   it("never ends a cut on a lone high surrogate", () => {
     const base = makeFile();
     for (let pad = 0; pad < 4; pad++) {

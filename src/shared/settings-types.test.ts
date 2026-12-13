@@ -9,6 +9,15 @@ import {
 } from "./settings-types";
 
 describe("parseSettings", () => {
+  it("clamps the Duet watch interval to whole minutes in range", () => {
+    expect(parseSettings({ general: { duetWatch: false, duetWatchMinutes: 12.7 } }).general).toMatchObject({
+      duetWatch: false,
+      duetWatchMinutes: 12,
+    });
+    expect(parseSettings({ general: { duetWatchMinutes: 999 } }).general.duetWatchMinutes).toBe(5);
+    expect(parseSettings({ general: { duetWatchMinutes: "x" } }).general.duetWatchMinutes).toBe(5);
+  });
+
   it("빈 입력을 기본값으로 채운다 — settings.json 없는 기동은 오늘의 앱과 같다", () => {
     expect(parseSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings({})).toEqual(DEFAULT_SETTINGS);
@@ -37,6 +46,8 @@ describe("parseSettings", () => {
       repoSyncOnSessionStart: true,
       linearBrief: true,
       linearRecordReminder: true,
+      duetWatch: true,
+      duetWatchMinutes: 5,
     });
     expect(DEFAULT_SETTINGS.notifications).toEqual({
       desktop: true,

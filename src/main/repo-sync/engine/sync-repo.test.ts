@@ -1,12 +1,10 @@
 // @vitest-environment node
-// 출처: harness-manager src/main/services/repo-sync/sync-repo.test.ts — 계약 harness-manager docs/contracts/repo-sync.md.
-// HM이 없는 PC의 대체 구현이다. 판정 순서·잠금·state.json이 HM과 같아야 하므로 HM 쪽이 바뀌면 같이 고친다.
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { classifyGitFailure, GitRunError, parseBranchStatus } from "./git";
-import { syncRepo } from "./sync-repo";
-import { createRemoteFixture, type RemoteFixture } from "./test-fixtures";
+import { classifyGitFailure, GitRunError, parseBranchStatus } from "./git.js";
+import { syncRepo } from "./sync-repo.js";
+import { createRemoteFixture, type RemoteFixture } from "./test-fixtures.js";
 
 // mcw: 실제 git을 여러 번 부른다. 전체 스위트가 병렬로 돌 때 5초 기본값을 넘긴다.
 vi.setConfig({ testTimeout: 30_000 });
@@ -95,12 +93,11 @@ describe("syncRepo (실제 git)", () => {
     expect(await sync(sub)).toMatchObject({ status: "skipped", reason: "not-a-repo" });
   });
 
-  // mcw: CI 러너의 임시 폴더는 8.3 짧은 경로(RUNNER~1)여서, git이 돌려주는 긴 최상위 경로와 문자열이 달라
-  // 모든 레포가 not-a-repo로 빠졌다. junction·심볼릭 링크로 연 레포도 같은 길이다.
   it("링크나 짧은 이름으로 가리킨 레포도 최상위로 알아본다", async () => {
-    fx.pushFromOther(1);
     const link = path.join(fx.root, "work-link");
+    // mcw: CI 러너의 임시 폴더는 8.3 짧은 경로(RUNNER~1)다. Windows 밖에서는 junction 대신 디렉터리 링크를 쓴다.
     fs.symlinkSync(fx.work, link, process.platform === "win32" ? "junction" : "dir");
+    fx.pushFromOther(1);
     expect(await sync(link)).toMatchObject({ status: "updated", commits: 1 });
   });
 

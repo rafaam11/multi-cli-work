@@ -1,7 +1,9 @@
-import type { CrossPcReadResult, PcSessionSummary } from "@shared/cross-pc-types";
+import type { CrossPcReadResult, PcSessionSummary, ResumeLocalState, ResumePlan } from "@shared/cross-pc-types";
 import { buildHandoffPrompt } from "@shared/handoff-prompt";
 import { cutUtf16 } from "@shared/text-cut";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { claimBadge, latestClaim } from "./cross-pc-model";
+import { errorMessage } from "./ipc-error";
 
 interface Props {
   hostId: string;
@@ -11,12 +13,24 @@ interface Props {
   summary: PcSessionSummary;
   others: PcSessionSummary[];
   onClose(): void;
+  /** A session was opened on this PC from the shown one; the parent moves to it and closes the panel. */
+  onResumed(sessionId: string): void;
 }
 
 /** The read outcome of one session; `result` null means the file has not arrived or the read failed. */
 interface Loaded {
   sessionId: string;
   result: CrossPcReadResult | null;
+}
+
+/**
+ * The resume plan of one session. `request` counts plans asked for, so a plan from before a failed
+ * resume (its token already spent) is never shown as current. `plan` null means planning failed.
+ */
+interface Planned {
+  sessionId: string;
+  request: number;
+  plan: ResumePlan | null;
 }
 
 type CopyStatus = "copied" | "failed" | null;
@@ -104,6 +118,28 @@ function Body({ file }: { file: CrossPcReadResult["file"] }) {
   );
 }
 
+function HereSection({ here, register }: { here: ResumeLocalState; register: boolean }) {
+  const unknown = "알 수 없음";
+  return (
+    <Section title="이 PC 상태">
+      <p className="cross-pc-panel-meta">
+        열 위치: {here.openPath} ({here.openKind === "worktree" ? "worktree" : "프로젝트 루트"})
+      </p>
+      <p className="cross-pc-panel-meta">브랜치: {here.branch ?? unknown}</p>
+      {here.branchMismatch ? (
+        <p className="cross-pc-panel-warn">
+          브랜치 다름: 원래 {here.branchMismatch.source}, 이 PC {here.branchMismatch.local ?? unknown}. 브랜치는 바꾸지
+          않았다.
+        </p>
+      ) : null}
+      <p className="cross-pc-panel-meta">
+        이 PC의 커밋 안 한 변경: {here.changedCount === null ? "읽지 못함" : `${here.changedCount}개`}
+      </p>
+      {register ? <p className="cross-pc-panel-note">이어받으면 이 폴더를 프로젝트로 등록합니다</p> : null}
+    </Section>
+  );
+}
+
 export function CrossPcHandoffPanel({
   hostId,
   pcName,
@@ -112,16 +148,57 @@ export function CrossPcHandoffPanel({
   summary,
   others,
   onClose,
+  onResumed,
 }: Props) {
   // The group never changes while the panel is open; `currentId` picks which session is on screen.
   const group = [summary, ...others];
   const [currentId, setCurrentId] = useState(summary.sessionId);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [copyStatus, setCopyStatus] = useState<CopyStatus>(null);
+  const [planRequest, setPlanRequest] = useState(0);
+  const [planned, setPlanned] = useState<Planned | null>(null);
+  const [agent, setAgent] = useState<string | null>(null);
+  const [running, setRunning] = useState(false);
+  const [resumeError, setResumeError] = useState<string | null>(null);
   const current = group.find((item) => item.sessionId === currentId) ?? summary;
   const pending = loaded?.sessionId !== currentId;
   const result = pending ? null : loaded.result;
   const switchable = group.filter((item) => item.sessionId !== currentId);
+  const planPending = planned === null || planned.sessionId !== currentId || planned.request !== planRequest;
+  const plan = planPending ? undefined : planned.plan;
+  const ready = plan?.state === "ready" ? plan : null;
+  const usable = (id: string | null) => (ready && id !== null && ready.agents.some((item) => item.id === id) ? id : null);
+  const chosen = usable(agent) ?? usable(ready?.defaultAgent ?? null);
+  const canResume = ready !== null && !running && ready.agents.some((item) => item.id === chosen && item.available);
+  const claim = plan && plan.state !== "not-arrived" ? latestClaim(plan.claims, hostId, currentId) : null;
+
+  // Callbacks finish after awaits; they act only if the panel still shows what they were started for.
+  const mounted = useRef(true);
+  const latest = useRef({ currentId, planRequest });
+  latest.current = { currentId, planRequest };
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const request = planRequest;
+    const load = new Promise<ResumePlan>((resolve) => resolve(window.multiCliWork.handoff.resumePlan(hostId, currentId)));
+    void load.then(
+      (value) => {
+        if (active) setPlanned({ sessionId: currentId, request, plan: value });
+      },
+      () => {
+        if (active) setPlanned({ sessionId: currentId, request, plan: null });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [hostId, currentId, planRequest]);
 
   useEffect(() => {
     let active = true;
@@ -148,17 +225,59 @@ export function CrossPcHandoffPanel({
   const switchTo = (sessionId: string) => {
     setCurrentId(sessionId);
     setCopyStatus(null);
+    setResumeError(null);
   };
 
-  const copy = () => {
-    if (!result) return;
-    const text = buildHandoffPrompt(result.file, { localPath: result.localPath });
+  const copyText = (text: string) => {
     void Promise.resolve()
       .then(() => window.multiCliWork.clipboard.writeText(text))
       .then(
         () => setCopyStatus("copied"),
         () => setCopyStatus("failed"),
       );
+  };
+
+  const copy = () => {
+    if (!result) return;
+    copyText(buildHandoffPrompt(result.file, { localPath: result.localPath }));
+  };
+
+  const chooseFolder = () => {
+    const sessionId = currentId;
+    const request = planRequest;
+    setResumeError(null);
+    const choice = new Promise<ResumePlan | null>((resolve) =>
+      resolve(window.multiCliWork.handoff.chooseFolder(hostId, sessionId)),
+    );
+    void choice.then(
+      (value) => {
+        // Cancelling the dialog gives null and keeps the plan on screen.
+        const still = latest.current.currentId === sessionId && latest.current.planRequest === request;
+        if (value && mounted.current && still) setPlanned({ sessionId, request, plan: value });
+      },
+      (error: unknown) => {
+        if (mounted.current) setResumeError(errorMessage(error));
+      },
+    );
+  };
+
+  const resume = () => {
+    if (!ready || chosen === null || !canResume) return;
+    setRunning(true);
+    setResumeError(null);
+    const started = new Promise<{ sessionId: string }>((resolve) =>
+      resolve(window.multiCliWork.handoff.resume(ready.token, chosen)),
+    );
+    void started.then(
+      (value) => onResumed(value.sessionId),
+      (error: unknown) => {
+        if (!mounted.current) return;
+        setRunning(false);
+        setResumeError(errorMessage(error));
+        // The token is spent even on a failure; plan again for a fresh one.
+        setPlanRequest((count) => count + 1);
+      },
+    );
   };
 
   return (
@@ -197,6 +316,59 @@ export function CrossPcHandoffPanel({
             </Section>
           ) : null}
         </div>
+        {plan?.state === "not-arrived" && resumeError === null ? null : (
+          <section className="cross-pc-resume" aria-label="이 PC에서 이어받기">
+            {planPending ? (
+              <p className="cross-pc-panel-note">이 PC 상태 확인 중…</p>
+            ) : plan === null ? (
+              <p className="cross-pc-panel-note">이 PC 상태를 확인하지 못했습니다</p>
+            ) : null}
+            {ready ? <HereSection here={ready.here} register={ready.register} /> : null}
+            {plan?.state === "missing" && plan.cloneCommand ? (
+              <div className="cross-pc-resume-clone">
+                <code>{plan.cloneCommand}</code>
+                <button type="button" onClick={() => copyText(plan.cloneCommand ?? "")}>
+                  clone 명령 복사
+                </button>
+              </div>
+            ) : null}
+            {claim ? <p className="cross-pc-resume-claim">{claimBadge(claim, current.lastActivityAt)}</p> : null}
+            {resumeError ? (
+              <p className="cross-pc-panel-warn" role="alert">
+                {resumeError}
+              </p>
+            ) : null}
+            {plan?.state === "missing" || ready ? (
+              <div className="cross-pc-resume-actions">
+                {plan?.state === "missing" ? (
+                  <button type="button" onClick={chooseFolder}>
+                    폴더 직접 고르기
+                  </button>
+                ) : null}
+                {ready ? (
+                  <label className="cross-pc-resume-agent">
+                    <span>에이전트</span>
+                    <select
+                      aria-label="에이전트"
+                      value={chosen ?? ""}
+                      disabled={running}
+                      onChange={(event) => setAgent(event.target.value)}
+                    >
+                      {ready.agents.map((item) => (
+                        <option key={item.id} value={item.id} disabled={!item.available}>
+                          {item.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+                <button type="button" className="cross-pc-resume-start" disabled={!canResume} onClick={resume}>
+                  {running ? "이어받는 중…" : "이 PC에서 이어받기"}
+                </button>
+              </div>
+            ) : null}
+          </section>
+        )}
         <footer className="confirm-dialog-actions">
           {copyStatus ? (
             <span className="cross-pc-panel-status" role="status">

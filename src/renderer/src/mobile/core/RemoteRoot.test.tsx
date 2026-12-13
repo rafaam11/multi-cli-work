@@ -178,8 +178,12 @@ describe("RemoteRoot", () => {
     renderRoot();
     connect();
     expect(latest?.seenCapable).toBe(false);
+    expect(latest?.flowCapable).toBe(false);
     act(() => FakeSocket.last!.receive({ type: "welcome", hostId: "h", hostName: "PC", deviceId: "d", protocolVersion: 1, capabilities: ["session-seen-v1"] }));
     expect(latest?.seenCapable).toBe(true);
+    expect(latest?.flowCapable).toBe(false);
+    act(() => FakeSocket.last!.receive({ type: "welcome", hostId: "h", hostName: "PC", deviceId: "d", protocolVersion: 1, capabilities: ["session-seen-v1", "flow-v1"] }));
+    expect(latest?.flowCapable).toBe(true);
     const listener = vi.fn();
     let off = () => {};
     act(() => { off = latest!.onStarted(listener); });

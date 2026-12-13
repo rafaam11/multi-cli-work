@@ -2,9 +2,11 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import {
   CROSS_PC_ID_PATTERN,
+  type CrossPcClaim,
   type CrossPcEntry,
   type CrossPcReadResult,
   type DriveStatus,
+  type PcClaim,
 } from "../../shared/cross-pc-types";
 import type { LocalHandoffSnapshot } from "../../shared/handoff-types";
 import { fromLogicalPath, type LogicalRoots } from "../../shared/logical-path";
@@ -12,6 +14,7 @@ import type { PcRootsInfo } from "../../shared/pc-roots-types";
 import type { SharedProject } from "../../shared/project-types";
 import type { HandoffSettings } from "../../shared/settings-types";
 import type { WorkProject } from "../../shared/work-project-types";
+import { ClaimStore } from "./claim-store";
 import { CrossPcReader } from "./cross-pc-reader";
 import { DrivePublisher, type PublishTarget } from "./drive-publisher";
 import { DriveStore } from "./drive-store";
@@ -65,6 +68,11 @@ function isUncPath(p: string): boolean {
   return p.startsWith("\\\\") || p.startsWith("//");
 }
 
+function claimedAtMs(claim: PcClaim): number {
+  const parsed = Date.parse(claim.claimedAt);
+  return Number.isNaN(parsed) ? Number.NEGATIVE_INFINITY : parsed;
+}
+
 export interface CrossPcServiceOptions {
   env: NodeJS.ProcessEnv;
   isPackaged: boolean;
@@ -95,6 +103,7 @@ export class CrossPcService {
   private readonly log: (message: string, error?: unknown) => void;
   private readonly publisher: DrivePublisher;
   private readonly reader: CrossPcReader;
+  private readonly claimStore: ClaimStore;
   private base: string | null = null;
   private hostId: string | null = null;
   private hostIdError: string | null = null;
@@ -140,6 +149,7 @@ export class CrossPcService {
       onChange: () => this.sendSafely("handoff:pcs-changed"),
       log: this.log,
     });
+    this.claimStore = new ClaimStore({ now: options.now, log: this.log });
   }
 
   start(): Promise<void> {
@@ -166,6 +176,34 @@ export class CrossPcService {
 
   listPcs(): CrossPcEntry[] {
     return this.reader.list();
+  }
+
+  /** Every PC's claims, the own ones included, each with the name of the PC that resumed; newest first. */
+  claims(): CrossPcClaim[] {
+    const names = new Map(this.reader.list().map((entry) => [entry.hostId, entry.pcName]));
+    const out: CrossPcClaim[] = [];
+    for (const { hostId, claims } of this.reader.claims()) {
+      const byPcName = hostId === this.hostId ? this.pcName() : (names.get(hostId) ?? hostId.slice(0, 8));
+      for (const claim of claims) out.push({ ...claim, byHostId: hostId, byPcName });
+    }
+    return out.sort((a, b) => {
+      const left = claimedAtMs(a);
+      const right = claimedAtMs(b);
+      if (left === right) return 0;
+      return right > left ? 1 : -1;
+    });
+  }
+
+  /**
+   * Writes a claim to the own claims.json at once (not through the publisher's batching) and reads
+   * the claims again. False when publishing is off, Drive is not there, or the write failed.
+   */
+  async recordClaim(claim: PcClaim): Promise<boolean> {
+    const target = this.target();
+    if (this.stopped || !this.publish || !target) return false;
+    const written = await this.claimStore.record({ store: this.storeFor(target), hostId: target.hostId }, claim);
+    if (written) await this.reader.refresh();
+    return written;
   }
 
   async read(hostId: string, sessionId: string): Promise<CrossPcReadResult | null> {

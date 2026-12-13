@@ -1,11 +1,11 @@
-import type { CrossPcEntry } from "../../shared/cross-pc-types";
+import type { CrossPcEntry, PcClaim } from "../../shared/cross-pc-types";
 import type { DriveStore, PcStamp } from "./drive-store";
 
 export const READ_INTERVAL_MS = 60_000;
 
 export interface CrossPcReaderOptions {
   /** Null while there is no Drive base. */
-  store(): Pick<DriveStore, "listOtherPcs"> | null;
+  store(): Pick<DriveStore, "listOtherPcs" | "listClaims"> | null;
   onChange(): void;
   intervalMs?: number;
   log?(message: string, error?: unknown): void;
@@ -14,6 +14,16 @@ export interface CrossPcReaderOptions {
 interface CachedPc {
   stamp: PcStamp;
   entry: CrossPcEntry;
+}
+
+interface CachedClaims {
+  stamp: PcStamp;
+  claims: PcClaim[];
+}
+
+export interface HostClaims {
+  hostId: string;
+  claims: PcClaim[];
 }
 
 function writtenAtMs(entry: CrossPcEntry): number {
@@ -26,6 +36,8 @@ export class CrossPcReader {
   private readonly intervalMs: number;
   private readonly log: (message: string, error?: unknown) => void;
   private cache = new Map<string, CachedPc>();
+  /** Every PC's claims.json, the own one included. */
+  private claimCache = new Map<string, CachedClaims>();
   private generation = 0;
   private stopped = false;
   private polling = false;
@@ -66,9 +78,14 @@ export class CrossPcReader {
 
   reset(): void {
     this.generation += 1;
-    if (this.cache.size > 0) this.resetPending = true;
+    if (this.cache.size > 0 || this.claimCache.size > 0) this.resetPending = true;
     this.cache = new Map();
+    this.claimCache = new Map();
     void this.refresh();
+  }
+
+  claims(): HostClaims[] {
+    return [...this.claimCache].map(([hostId, cached]) => ({ hostId, claims: structuredClone(cached.claims) }));
   }
 
   list(): CrossPcEntry[] {
@@ -123,14 +140,53 @@ export class CrossPcReader {
     }
   }
 
-  /** Returns true when the visible list changed. */
+  /** Returns true when the visible list or claims changed. */
   private async readOnce(generation: number): Promise<boolean> {
     const store = this.options.store();
     if (!store) {
-      const had = this.cache.size > 0;
+      const had = this.cache.size > 0 || this.claimCache.size > 0;
       this.cache = new Map();
+      this.claimCache = new Map();
       return had;
     }
+    const pcsChanged = await this.readPcs(store, generation);
+    const claimsChanged = await this.readClaims(store, generation);
+    return pcsChanged || claimsChanged;
+  }
+
+  private async readClaims(store: Pick<DriveStore, "listClaims">, generation: number): Promise<boolean> {
+    const known = new Map<string, PcStamp>();
+    for (const [hostId, cached] of this.claimCache) known.set(hostId, cached.stamp);
+
+    let results;
+    try {
+      results = await store.listClaims(known);
+    } catch (error) {
+      if (generation === this.generation) this.log("cross-pc reader: reading claims failed", error);
+      return false;
+    }
+    if (this.stopped || generation !== this.generation) return false;
+
+    let changed = false;
+    const next = new Map<string, CachedClaims>();
+    for (const result of results) {
+      const previous = this.claimCache.get(result.hostId);
+      if (result.status === "read") {
+        next.set(result.hostId, { stamp: result.stamp, claims: result.claims });
+        changed = true;
+      } else if (result.status === "unchanged" || result.status === "broken") {
+        if (previous) next.set(result.hostId, previous);
+      }
+      // "skip" drops the entry.
+    }
+    for (const hostId of this.claimCache.keys()) {
+      if (!next.has(hostId)) changed = true;
+    }
+    this.claimCache = next;
+    return changed;
+  }
+
+  private async readPcs(store: Pick<DriveStore, "listOtherPcs">, generation: number): Promise<boolean> {
     const known = new Map<string, PcStamp>();
     for (const [hostId, cached] of this.cache) known.set(hostId, cached.stamp);
 

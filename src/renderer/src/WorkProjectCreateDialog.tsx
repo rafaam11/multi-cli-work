@@ -51,7 +51,14 @@ export function WorkProjectCreateDialog({
       .then((next) => {
         if (!alive) return;
         setOverview(next);
-        setPicked(new Set(next.folders.filter((folder) => folder.workProjectId === null).map((folder) => folder.name)));
+        // 채널 폴더 안 프로젝트 폴더는 미리 고르지 않는다 — 채널 안 자료 폴더가 한꺼번에 업무 프로젝트가 되지 않게.
+        setPicked(
+          new Set(
+            next.folders
+              .filter((folder) => folder.workProjectId === null && folder.parent === undefined)
+              .map((folder) => folder.name),
+          ),
+        );
       })
       .catch(() => {
         if (alive) setOverview({ root: null, available: false, folders: [] });
@@ -216,7 +223,10 @@ export function WorkProjectCreateDialog({
                   <li key={folder.name}>
                     <label className="work-project-create-check">
                       <input type="checkbox" checked={picked.has(folder.name)} onChange={() => togglePicked(folder.name)} />
-                      <span>{folder.name}</span>
+                      <span>
+                        {folder.parent !== undefined ? <span className="work-project-import-parent">{folder.parent} › </span> : null}
+                        {folder.name}
+                      </span>
                       <span className="category-chip">{folder.category ?? "구분 없음"}</span>
                     </label>
                   </li>

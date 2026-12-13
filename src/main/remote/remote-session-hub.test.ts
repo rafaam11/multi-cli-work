@@ -13,7 +13,9 @@ import {
   type RemoteMirror,
   type RemoteServerMessage,
 } from "../../shared/remote-types";
-import { RemoteSessionHub } from "./remote-session-hub";
+import { RemoteSessionHub, type RemoteHubFlowSource } from "./remote-session-hub";
+import type { RemoteFlowListener } from "./remote-flow-feed";
+import type { RemoteFlowSnapshot } from "../../shared/remote-flow-types";
 import { TerminalSizeArbiter } from "./size-arbiter";
 
 const view = (id: string, overrides: Partial<TerminalSessionView> = {}): TerminalSessionView => ({
@@ -36,7 +38,7 @@ const view = (id: string, overrides: Partial<TerminalSessionView> = {}): Termina
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup(attention?: MobileAttentionStore) {
+function setup(attention?: MobileAttentionStore, flow?: RemoteHubFlowSource) {
   const listeners = new Set<(event: TerminalEvent) => void>();
   let resolveAttach: ((value: { session: TerminalSessionView; replay: string; sequence: number }) => void) | null = null;
   const gateway = {
@@ -75,7 +77,7 @@ function setup(attention?: MobileAttentionStore) {
   };
   const resize = vi.fn(async () => undefined);
   const sizes = new TerminalSizeArbiter(resize);
-  const hub = new RemoteSessionHub({ gateway, devices, sizes, attention, hostId: async () => "host-1", hostName: "PC", helloTimeoutMs: 50, shellLatest: () => ({ versionCode: 2, versionName: "0.2.0", sha256: "c".repeat(64) }) });
+  const hub = new RemoteSessionHub({ gateway, devices, sizes, attention, flow, hostId: async () => "host-1", hostName: "PC", helloTimeoutMs: 50, shellLatest: () => ({ versionCode: 2, versionName: "0.2.0", sha256: "c".repeat(64) }) });
   const sent: RemoteServerMessage[] = [];
   const close = vi.fn();
   const handle = hub.open({ send: (message) => sent.push(message), close });
@@ -827,5 +829,50 @@ describe("RemoteSessionHub size ownership across connections", () => {
     await a.send({ type: "attach", sessionId: "s1" });
     await a.send({ type: "detach", sessionId: "s1" });
     expect(sizes.current("s1").owner).toBe("desktop");
+  });
+
+  it("announces flow-v1 and streams the flow only while subscribed", async () => {
+    const listeners = new Set<RemoteFlowListener>();
+    const unsubscribe = vi.fn();
+    const flow: RemoteHubFlowSource = {
+      subscribe: vi.fn((listener: RemoteFlowListener) => {
+        listeners.add(listener);
+        return () => {
+          unsubscribe();
+          listeners.delete(listener);
+        };
+      }),
+    };
+    const { sent, hello, handle } = setup(undefined, flow);
+    await hello();
+    await vi.waitFor(() => expect(sent.some((message) => message.type === "welcome")).toBe(true));
+    expect(sent.find((message) => message.type === "welcome")).toMatchObject({ capabilities: ["flow-v1"] });
+    handle.receive('{"type":"flow-subscribe"}');
+    handle.receive('{"type":"flow-subscribe"}');
+    await flush();
+    expect(flow.subscribe).toHaveBeenCalledTimes(1);
+    const snapshot = { generatedAt: "t" } as RemoteFlowSnapshot;
+    listeners.forEach((listener) => listener.snapshot(snapshot));
+    listeners.forEach((listener) => listener.signals([{ from: "session:s1", to: "mcw", tone: "message" }]));
+    await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "flow-signal" }));
+    expect(sent.at(-2)).toEqual({ type: "flow", flow: snapshot });
+    handle.receive('{"type":"flow-unsubscribe"}');
+    await flush();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    handle.receive('{"type":"flow-subscribe"}');
+    await flush();
+    expect(flow.subscribe).toHaveBeenCalledTimes(2);
+    handle.closed();
+    await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(2));
+    expect(listeners.size).toBe(0);
+  });
+
+  it("refuses a flow subscription when the host has no flow source", async () => {
+    const { sent, hello, handle } = setup();
+    await hello();
+    await vi.waitFor(() => expect(sent.some((message) => message.type === "welcome")).toBe(true));
+    expect(sent.find((message) => message.type === "welcome")).not.toHaveProperty("capabilities");
+    handle.receive('{"type":"flow-subscribe"}');
+    await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "error" }));
   });
 });
