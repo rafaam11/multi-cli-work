@@ -378,6 +378,8 @@ export interface MainIpcDependencies {
     snapshot(): import("../shared/duet-types").DuetSnapshot;
     refresh(): Promise<import("../shared/duet-types").DuetSnapshot>;
   };
+  /** `claude remote-control` 서버 상태. 없으면 빈 스냅샷. */
+  remoteControl?: { snapshot(): import("../shared/remote-control-types").RemoteControlSnapshot };
   windowControls: WindowControlsGateway;
   appVersion(): string;
   readRegistry(): Promise<ProjectRegistrySnapshot>;

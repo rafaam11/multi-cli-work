@@ -360,6 +360,11 @@ export interface MultiCliWorkApi {
     refresh(): Promise<import("./duet-types").DuetSnapshot>;
     onChanged(listener: (snapshot: import("./duet-types").DuetSnapshot) => void): () => void;
   };
+  /** 폴더별 `claude remote-control` 서버 상태(패인 출력에서 읽음). */
+  remoteControl: {
+    snapshot(): Promise<import("./remote-control-types").RemoteControlSnapshot>;
+    onChanged(listener: (snapshot: import("./remote-control-types").RemoteControlSnapshot) => void): () => void;
+  };
   /** 세션별 마지막 턴·git 상태의 로컬 인계 스냅샷(읽기 전용). */
   handoff: {
     local(): Promise<import("./handoff-types").LocalHandoffSnapshot>;

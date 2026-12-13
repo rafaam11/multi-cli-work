@@ -4679,6 +4679,41 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   font-size: var(--type-caption-size);
 }
 
+/* The folder's claude remote-control switch: a coloured dot says whether the server is up. */
+.remote-control-anchor {
+  position: relative;
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+
+.remote-control-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--quiet);
+}
+
+.remote-control-dot.tone-green { background: var(--green); }
+.remote-control-dot.tone-amber { background: var(--amber); }
+.remote-control-dot.tone-red { background: var(--red); }
+.remote-control-dot.tone-blue { background: var(--blue); }
+
+.remote-control-button.remote-control-on { color: var(--text); }
+
+.remote-control-menu { width: 240px; }
+
+.remote-control-message {
+  margin: 2px 4px 6px;
+  overflow: hidden;
+  color: var(--muted);
+  font-family: "Cascadia Code", Consolas, monospace;
+  font-size: var(--type-caption-size);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .layout-picker {
   position: relative;
   display: flex;

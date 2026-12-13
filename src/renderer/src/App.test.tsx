@@ -467,6 +467,10 @@ function createApi(options?: {
       refresh: vi.fn(async () => EMPTY_DUET_SNAPSHOT),
       onChanged: vi.fn(() => () => undefined),
     },
+    remoteControl: {
+      snapshot: vi.fn(async () => ({ servers: [] })),
+      onChanged: vi.fn(() => () => undefined),
+    },
     handoff: {
       local: vi.fn(async () => emptyLocalHandoffSnapshot()),
       onChanged: vi.fn(() => () => undefined),

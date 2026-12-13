@@ -84,9 +84,30 @@ export const BUILTIN_AGENTS: Record<BuiltinAgentId, AgentDefinition> = {
     accentColor: null,
     builtin: true,
   },
+  /**
+   * `claude remote-control` 서버. claude.ai/code·Claude 앱·Claude 프로젝트가 이 폴더에 세션을 시작하고
+   * 지시를 보낼 수 있게 한다. 신뢰·활성화 질문은 터미널에서만 물으므로 다른 CLI처럼 PTY 패인에서 돌린다.
+   * 이어 갈 대화가 없어 재개는 서버를 새로 띄운다 — 이전 서버가 돌보던 원격 세션은 지워지지 않고 남는다.
+   * 상태는 `remote-control-monitor`가 출력에서 읽는다.
+   */
+  "claude-rc": {
+    id: "claude-rc",
+    label: "Claude 원격 제어",
+    commands: ["claude"],
+    args: ["remote-control"],
+    newSessionArgs: [],
+    resumeArgs: [],
+    conversationId: "none",
+    statusAdapter: "signals",
+    titleSource: "none",
+    shiftEnter: "enter",
+    icon: "claude",
+    accentColor: null,
+    builtin: true,
+  },
 };
 
 export function builtinAgents(platform: NodeJS.Platform = process.platform): AgentDefinition[] {
   const shellId: BuiltinAgentId = platform === "win32" ? "powershell" : "bash";
-  return [BUILTIN_AGENTS[shellId], BUILTIN_AGENTS.claude, BUILTIN_AGENTS.codex];
+  return [BUILTIN_AGENTS[shellId], BUILTIN_AGENTS.claude, BUILTIN_AGENTS.codex, BUILTIN_AGENTS["claude-rc"]];
 }

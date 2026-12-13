@@ -81,6 +81,15 @@ describe("built-in agent command lines", () => {
     });
   });
 
+  it("runs remote control as a bare server with no conversation id, settings or skipped permissions", () => {
+    const fresh = buildAgentLaunch(BUILTIN_AGENTS["claude-rc"], CLAUDE_EXE, context);
+    expect(fresh).toEqual({ executable: CLAUDE_EXE, args: ["remote-control"], providerConversationId: null });
+    // After a restart the pane comes back as a fresh server; there is no conversation to resume.
+    expect(buildAgentLaunch(BUILTIN_AGENTS["claude-rc"], CLAUDE_EXE, { ...context, resumeConversationId: "old" }).args).toEqual([
+      "remote-control",
+    ]);
+  });
+
   it("starts Claude under a separate conversation id when the session id is already taken", () => {
     expect(
       buildAgentLaunch(BUILTIN_AGENTS.claude, CLAUDE_EXE, { ...context, newConversationId: "claude-fresh" }),
