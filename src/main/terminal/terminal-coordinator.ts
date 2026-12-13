@@ -17,6 +17,7 @@ import type {
   TerminalSessionView,
 } from "../../shared/api-types";
 import type { SessionFollowUp } from "../../shared/follow-up";
+import { REMOTE_CONTROL_AGENT_ID } from "../../shared/remote-control-types";
 import type { SharedProject } from "../../shared/project-types";
 import type { SharedWorktree } from "../../shared/worktree-types";
 import type {
@@ -481,6 +482,9 @@ export class TerminalCoordinator {
     if (!view?.interruptedByShutdown) return Promise.resolve(null);
     // 끝낸 세션은 처음 봐도 다시 띄우지 않는다. 수동 재개는 그대로 된다.
     if (view.followUp === "done") return Promise.resolve(null);
+    // 원격 제어 서버는 이 폴더를 claude.ai·Claude 앱에 여는 것이라, 앱을 다시 켜 패인이 보이는 것만으로 켜지
+    // 않는다. 꺼진 채로 두고 원격 버튼의 "다시 켜기"(수동 재개)로만 켠다.
+    if (view.kind === REMOTE_CONTROL_AGENT_ID) return Promise.resolve(null);
     if (this.options.autoResumeEnabled?.() === false) return Promise.resolve(null);
     if (view.pid !== null || (view.status !== "exited" && view.status !== "error")) return Promise.resolve(null);
     const pending = this.pendingResumes.get(sessionId);

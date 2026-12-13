@@ -132,7 +132,7 @@ async function coordinator(
     claudeSettingsPath: path.join(root, "claude-settings.json"),
     getProject: async (id) => (id === project.id ? project : null),
     getExecutables: async () => ({
-      agents: { powershell: "powershell.exe", claude: "claude.exe", codex: "codex.cmd" },
+      agents: { powershell: "powershell.exe", claude: "claude.exe", codex: "codex.cmd", "claude-rc": "claude.exe" },
       vscode: "code.cmd",
     }),
     getAgent: (agentId) => BUILTIN_AGENTS[agentId as BuiltinAgentId] ?? null,
@@ -1943,6 +1943,19 @@ describe("follow-up marks", () => {
     const second = await coordinator(root, new FakeWorker(), undefined, undefined, undefined, undefined, undefined, { marks });
     const attached = await second.instance.attachForRenderer("session-1");
     expect(attached.session.status).toBe("exited");
+    expect(second.worker.create).not.toHaveBeenCalled();
+    await second.instance.resume({ sessionId: "session-1", cols: 80, rows: 24 });
+    expect(second.worker.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("leaves a claude remote-control server off after a restart until it is started again by hand", async () => {
+    const root = await tempRoot();
+    const first = await coordinator(root);
+    await first.instance.create({ projectId: "project-1", kind: "claude-rc", cols: 80, rows: 24 });
+    await first.instance.shutdown();
+    const second = await coordinator(root);
+    const attached = await second.instance.attachForRenderer("session-1");
+    expect(attached.session).toMatchObject({ kind: "claude-rc", status: "exited", pid: null });
     expect(second.worker.create).not.toHaveBeenCalled();
     await second.instance.resume({ sessionId: "session-1", cols: 80, rows: 24 });
     expect(second.worker.create).toHaveBeenCalledTimes(1);

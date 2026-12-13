@@ -69,18 +69,21 @@ describe("RemoteControlMonitor", () => {
 
   it("reads a stop as off, keeps an error the CLI printed, and forgets a removed session", () => {
     const { monitor, setChip } = setup({ rc: "claude-rc", bad: "claude-rc" });
-    monitor.handle(data("rc", "Remote Control v2.1.346\r\n"));
+    monitor.handle(data("rc", "·✔︎· Connected · atlas · main\r\nhttps://claude.ai/code?environment=env_1\r\n"));
+    setChip.mockClear();
     monitor.handle({ type: "exit", sessionId: "rc", exitCode: 1 });
     expect(monitor.snapshot().servers.find((server) => server.sessionId === "rc")).toMatchObject({
       state: "stopped",
       message: "종료 코드 1",
     });
+    expect(setChip).not.toHaveBeenCalled();
 
     monitor.handle(data("bad", "Error: You must be logged in to use Remote Control.\r\n"));
     setChip.mockClear();
     monitor.handle({ type: "exit", sessionId: "bad", exitCode: 1 });
     expect(monitor.snapshot().servers.find((server) => server.sessionId === "bad")).toMatchObject({ state: "error" });
-    expect(setChip).not.toHaveBeenCalled();
+    // The indicator tracker cleared the pane's chips on exit; the error goes back on so the pane says why it ended.
+    expect(setChip).toHaveBeenCalledExactlyOnceWith("bad", { key: REMOTE_CONTROL_CHIP_KEY, text: "원격 오류", color: "red" });
 
     monitor.handle({ type: "removed", sessionId: "rc" } as TerminalEvent);
     expect(monitor.snapshot().servers.map((server) => server.sessionId)).toEqual(["bad"]);

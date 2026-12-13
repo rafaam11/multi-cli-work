@@ -2,6 +2,7 @@ import type { AgentView } from "@shared/agent-types";
 import type { GitStatusResult, ProjectMetadataPatch, TerminalSessionView } from "@shared/api-types";
 import type { ActivePullRequestReview } from "@shared/github-types";
 import type { ProjectTrack, SharedProject } from "@shared/project-types";
+import { REMOTE_CONTROL_AGENT_ID } from "@shared/remote-control-types";
 import type { TerminalKind } from "@shared/terminal-types";
 import type { GitWorkspaceView, SharedWorktree } from "@shared/worktree-types";
 import { FileDiff, FolderOpen, GitBranch, Plus, RefreshCw, Send, Trash2, TriangleAlert } from "lucide-react";
@@ -149,6 +150,8 @@ export function ProjectDetailPage({
   const [memo, setMemo] = useState(project.memo);
   const [tracks, setTracks] = useState(project.tracks);
   const [saveError, setSaveError] = useState<string | null>(null);
+  // The remote-control server has its own switch in the folder header, like the header launcher row.
+  const launchAgents = useMemo(() => agents.filter((agent) => agent.id !== REMOTE_CONTROL_AGENT_ID), [agents]);
 
   useEffect(() => {
     // Only resync on a genuine project switch — resetting on every save-triggered prop update
@@ -212,7 +215,7 @@ export function ProjectDetailPage({
             <div className="detail-empty-sessions">
               <h3>{name}에서 세션 시작</h3>
               <div className="detail-launcher-row">
-                {agents.map((agent) => (
+                {launchAgents.map((agent) => (
                   <button
                     key={agent.id}
                     type="button"

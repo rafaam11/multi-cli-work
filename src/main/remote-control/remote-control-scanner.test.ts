@@ -52,6 +52,43 @@ describe("remote-control scanner", () => {
     );
   });
 
+  // CLI 2.1.346 on Windows, starting a second server in a folder that already has one: the saved
+  // spawn-mode line comes before the duplicate check, so it must not read as on.
+  it("stays starting on the saved spawn-mode line and then reads the duplicate-server refusal as an error", () => {
+    const scanner = createRemoteControlScanner();
+    expect(scanner.scan(`Spawn${ESC}[1Cmode:${ESC}[1Csame-dir (saved for this folder) · w to change\r\n`)).toBeNull();
+    expect(scanner.current().state).toBe("starting");
+    const refused = scanner.scan(
+      `${ESC}[31mError: This folder is already served by a terminal \`claude remote-control\` on this device. Stop it first.${ESC}[0m\r\n`,
+    );
+    expect(refused).toMatchObject({ state: "error", url: null });
+    expect(refused?.message).toContain("already served by a terminal");
+  });
+
+  it("reads the connected screen of CLI 2.1.346 as on, even before its address line arrives", () => {
+    const scanner = createRemoteControlScanner();
+    scanner.scan("Spawn mode: same-dir (saved for this folder) · w to change\r\n\r\n");
+    expect(scanner.scan(`${ESC}[32m·✔︎·${ESC}[0m Connected · sample-project · main\r\n`)).toEqual({ state: "on", url: null, message: null });
+    expect(scanner.scan("    Capacity: 1/32 · New sessions will be created in the current directory\r\n")).toBeNull();
+    expect(scanner.scan("Continue coding in the Claude mobile app or https://claude.ai/code?environment=env_01abc\r\n")).toEqual({
+      state: "on",
+      url: "https://claude.ai/code?environment=env_01abc",
+      message: null,
+    });
+  });
+
+  it("does not fall back to needing input when a redraw repeats questions already answered", () => {
+    const scanner = createRemoteControlScanner();
+    scanner.scan("Trust C:\\work\\atlas? [y/N] y\r\nSpawn mode for this project:\r\nChoose [1/2] (default: 1): 1\r\n");
+    expect(scanner.current().state).toBe("needs-input");
+    scanner.scan("·✔︎· Connected · atlas · main\r\nhttps://claude.ai/code?environment=env_1\r\n");
+    expect(scanner.current().state).toBe("on");
+    // A resize makes ConPTY repaint the whole screen; this chunk ends before the connected lines.
+    expect(scanner.scan(`${ESC}[2J${ESC}[1;1HTrust C:\\work\\atlas? [y/N] y${ESC}[2;1HSpawn mode for this project:`)).toBeNull();
+    expect(scanner.current().state).toBe("on");
+    expect(scanner.scan("\r\nError: connection to claude.ai lost\r\n")).toMatchObject({ state: "error" });
+  });
+
   it("matches a URL split across chunks and reports nothing when a redraw changes nothing", () => {
     const scanner = createRemoteControlScanner();
     expect(scanner.scan("https://claude.ai/co")).toBeNull();

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { TerminalSessionView } from "@shared/api-types";
 import type { RemoteControlStatus } from "@shared/remote-control-types";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
@@ -122,5 +124,16 @@ describe("RemoteControlButton", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "다시 켜기" }));
     expect(props.onRestart).toHaveBeenCalledWith(session);
     expect(props.onStart).not.toHaveBeenCalled();
+  });
+});
+
+describe("remote-control switch in a narrow folder header", () => {
+  it("keeps the state dot when the header hides the button words", () => {
+    const stylesheet = readFileSync(resolve("src/renderer/src/index.css"), "utf8");
+    const hidden = [...stylesheet.matchAll(/([^{}]*\.workspace-header \.command-button[^{}]*\bspan\b[^{}]*)\{[^{}]*display:\s*none/g)].map(
+      ([, selector]) => selector.trim(),
+    );
+    expect(hidden.length).toBeGreaterThan(0);
+    for (const selector of hidden) expect(selector).toContain(":not(.remote-control-dot)");
   });
 });

@@ -33,6 +33,7 @@ const agents: AgentView[] = [
   agentFixture("powershell", "PowerShell", true),
   agentFixture("claude", "Claude Code", true),
   agentFixture("codex", "Codex", false),
+  agentFixture("claude-rc", "Claude 원격 제어", true),
 ];
 
 const atlas: SharedProject = {
@@ -120,6 +121,8 @@ describe("ProjectDetailPage", () => {
     expect(screen.getByText("Atlas에서 세션 시작")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "PowerShell 세션 시작" }));
     expect(onStartSession).toHaveBeenCalledWith("powershell");
+    // The remote-control server is started from the folder header's switch, not as a session here.
+    expect(screen.queryByRole("button", { name: "Claude 원격 제어 세션 시작" })).not.toBeInTheDocument();
   });
 
   it("lists existing sessions as cards and opens the clicked one", () => {

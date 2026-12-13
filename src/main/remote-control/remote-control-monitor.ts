@@ -11,7 +11,7 @@ export const REMOTE_CONTROL_CHIP_KEY = "remote-control";
 
 const CHIP: Record<Exclude<RemoteControlState, "stopped">, { text: string; color: StatusChipColor }> = {
   starting: { text: "원격 시작 중", color: "blue" },
-  "needs-input": { text: "원격: 답 필요", color: "amber" },
+  "needs-input": { text: "원격 입력 필요", color: "amber" },
   on: { text: "원격 켜짐", color: "green" },
   error: { text: "원격 오류", color: "red" },
 };
@@ -61,6 +61,9 @@ export class RemoteControlMonitor {
           ? last.message
           : event.exitCode !== 0 ? `종료 코드 ${event.exitCode}` : null;
         this.publish(event.sessionId, failed ? "error" : "stopped", null, message, false);
+        // 표시 추적기가 끝난 세션의 칩을 이미 지웠다. 오류로 끝난 서버만 칩을 다시 붙여, 같은 폴더에 서버가
+        // 이미 떠 있어 거절된 경우처럼 머리줄이 살아 있는 다른 서버를 가리켜도 이 패인에서 왜 끝났는지 보이게 한다.
+        if (failed) this.options.setChip(event.sessionId, { key: REMOTE_CONTROL_CHIP_KEY, ...CHIP.error });
         return;
       }
       case "removed":

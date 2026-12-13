@@ -8383,7 +8383,8 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
     gap: 0;
   }
 
-  .workspace-header .command-button:not(.layout-compact-button) span {
+  /* The remote-control switch keeps its state dot: it is the only sign of whether the server is on. */
+  .workspace-header .command-button:not(.layout-compact-button) span:not(.remote-control-dot) {
     display: none;
   }
 }

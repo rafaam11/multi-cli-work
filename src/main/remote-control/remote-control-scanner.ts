@@ -56,6 +56,7 @@ const ERROR_PATTERNS: RegExp[] = [
   phrase("You must be logged in to use Remote Control"),
   phrase("Workspace not trusted"),
   phrase("is already running in this directory"),
+  phrase("is already served by a terminal"),
   phrase("Remote Control did not start"),
   phrase("Remote Control is disabled"),
   phrase("requires a full-scope login token"),
@@ -63,14 +64,13 @@ const ERROR_PATTERNS: RegExp[] = [
   phrase("Remote Control is only available with claude.ai subscriptions"),
 ];
 
-/** 서버가 떠서 연결을 받는다는 신호. 접속 주소가 가장 확실하고, 시작 머리말도 함께 본다. */
+/**
+ * 서버가 떠서 연결을 받는다는 신호. 접속 주소가 가장 확실하고, 연결 줄(`·✔︎· Connected · 폴더 · 브랜치`)과
+ * 수용량 줄(`Capacity: 1/32`)도 본다. CLI 2.1.346은 `Spawn mode: …` 줄을 같은 폴더 중복 검사보다 먼저 찍으므로
+ * 그 줄은 켜짐 신호가 아니다(곧바로 오류로 끝날 수 있다).
+ */
 const URL_PATTERN = /https:\/\/claude\.ai\/code[/?][^\s"'<>`)\]]+/g;
-const ON_PATTERNS: RegExp[] = [
-  URL_PATTERN,
-  /Remote\s*Control\s*v\d+\.\d+/g,
-  phrase("Spawn mode:"),
-  phrase("Max concurrent sessions"),
-];
+const ON_PATTERNS: RegExp[] = [URL_PATTERN, /(?<![A-Za-z])Connected\s*·/g, /Capacity:\s*\d+\s*\/\s*\d+/g];
 
 interface Found {
   index: number;
@@ -117,14 +117,17 @@ function lineAround(text: string, found: Found): string {
  * `claude remote-control` 출력에서 서버 상태를 읽는다. 서버 화면은 같은 자리를 계속 다시 그리므로
  * 조각마다 세지 않고, 꼬리 전체에서 가장 나중에 나온 신호(질문·오류·켜짐)를 지금 상태로 본다.
  * 질문에 답하고 서버가 뜨면 켜짐 신호가 질문보다 뒤에 나오므로 저절로 켜짐으로 넘어간다.
+ * 한 번 켜진 뒤에는 질문 신호를 보지 않는다. 창 크기가 바뀌면 ConPTY가 이미 답한 질문까지 화면 전체를
+ * 다시 그리는데, 그 조각이 연결 줄보다 먼저 도착하면 잠깐 "입력 필요"로 보이기 때문이다. 오류는 그대로 본다.
  */
 export function createRemoteControlScanner(): RemoteControlScanner {
   let tail = "";
   let state: RemoteControlScan = { state: "starting", url: null, message: null };
+  let wasOn = false;
 
   const read = (): RemoteControlScan => {
     const text = plainTerminalText(tail);
-    const prompt = lastMatch(text, PROMPT_PATTERNS);
+    const prompt = wasOn ? null : lastMatch(text, PROMPT_PATTERNS);
     const error = lastMatch(text, ERROR_PATTERNS);
     const on = lastMatch(text, ON_PATTERNS);
     const urls = [...text.matchAll(URL_PATTERN)];
@@ -151,6 +154,7 @@ export function createRemoteControlScanner(): RemoteControlScanner {
       if (chunk.length === 0) return null;
       tail = (tail + chunk).slice(-TAIL_LIMIT);
       const next = read();
+      if (next.state === "on") wasOn = true;
       if (next.state === state.state && next.url === state.url && next.message === state.message) return null;
       state = next;
       return next;
