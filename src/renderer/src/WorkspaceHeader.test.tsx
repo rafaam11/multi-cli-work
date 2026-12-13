@@ -259,3 +259,28 @@ describe("WorkspaceHeader", () => {
     expect(trigger).toHaveFocus();
   });
 });
+
+describe("WorkspaceHeader remote control", () => {
+  const project = { id: "project-atlas", name: "atlas", rootPath: "C:\\work\\atlas" } as unknown as SharedProject;
+
+  it("keeps the remote-control server out of the launchers and shows its switch beside 상세", () => {
+    renderHeader({
+      selectedProject: project,
+      agents: [agentFixture("claude", "Claude Code", true), agentFixture("claude-rc", "Claude 원격 제어", true)],
+      remoteControl: <button type="button">원격 스위치</button>,
+    });
+    expect(screen.queryByRole("button", { name: /Claude 원격 제어/ })).toBeNull();
+    expect(screen.getByRole("button", { name: "원격 스위치" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "새 세션 메뉴 열기" }));
+    expect(screen.queryByRole("menuitem", { name: /Claude 원격 제어/ })).toBeNull();
+  });
+
+  it("leaves the switch off a shelf", () => {
+    renderHeader({
+      workspace: { kind: "hidden", paneCount: 0, folderCount: 0 },
+      selectedProject: project,
+      remoteControl: <button type="button">원격 스위치</button>,
+    });
+    expect(screen.queryByRole("button", { name: "원격 스위치" })).toBeNull();
+  });
+});

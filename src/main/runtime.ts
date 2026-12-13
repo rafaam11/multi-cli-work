@@ -173,6 +173,7 @@ import { HostStatusLinks } from "./remote-client/host-status-links";
 import { createStatusSocket } from "./remote-client/status-socket";
 import { trayIconDataUrl } from "./tray-icon";
 import { SessionIndicatorTracker } from "./terminal/session-indicators";
+import { RemoteControlMonitor } from "./remote-control/remote-control-monitor";
 import { HumanInputTracker } from "./terminal/human-input-tracker";
 import { WorktreeScriptRunner } from "./projects/worktree-script-runner";
 import { claudeUsageAllowed, fetchClaudeUsage, parseClaudeUsage, readClaudeCredentials } from "./usage/claude-usage";
@@ -439,6 +440,12 @@ export async function createDesktopRuntime(
   // An inherited value (app launched inside another instance's terminal) must not survive when recording is off.
   if (!settingsService.current().handoff.turnRecord) delete sessionEnvironment.MULTI_CLI_WORK_TURN_DIR;
   const indicators = new SessionIndicatorTracker();
+  // `claude remote-control` 패인의 출력에서 서버 상태를 읽어 칩과 폴더 머리줄 버튼에 내보낸다.
+  const remoteControl = new RemoteControlMonitor({
+    sessionKind: (sessionId) => coordinator.list().find((session) => session.id === sessionId)?.kind ?? null,
+    setChip: (sessionId, chip) => indicators.setChip(sessionId, chip),
+    now: () => new Date().toISOString(),
+  });
   const coordinator: TerminalCoordinator = new TerminalCoordinator({
     onCodexStatus: (sessionId, event) => {
       const update = codexIndicatorUpdate(event);
@@ -786,6 +793,7 @@ export async function createDesktopRuntime(
     sendToMainWindow(host.getMainWindow(), "terminals:indicators", update);
     applyTaskbarProgress();
   });
+  remoteControl.onChange((snapshot) => sendToMainWindow(host.getMainWindow(), "remote-control:changed", snapshot));
   const remoteDevices = new RemoteDeviceStore(path.join(userData, "remote-devices.json"));
   crossPc = new CrossPcService({
     env: process.env,
@@ -1229,6 +1237,7 @@ export async function createDesktopRuntime(
     },
     usage: { state: () => usageService.snapshot(), refresh: () => usageService.refresh() },
     duet: { snapshot: () => duetWatcher.snapshot(), refresh: () => duetWatcher.runNow() },
+    remoteControl: { snapshot: () => remoteControl.snapshot() },
     handoff: {
       local: () => handoff.local(),
       driveStatus: () => crossPc?.status() ?? emptyDriveStatus(),
@@ -1568,6 +1577,8 @@ export async function createDesktopRuntime(
   coordinator.onEvent((event: TerminalEvent) => {
     sendToMainWindow(host.getMainWindow(), "terminal:event", event);
     indicators.handle(event);
+    // 표시 추적기가 끝난 세션의 칩을 지운 뒤에 읽어야 재개된 서버의 칩이 다시 붙는다.
+    remoteControl.handle(event);
     if (event.type === "exit" || event.type === "removed") attention.clear(event.sessionId);
     if (event.type !== "status") return;
     void attention.handleStatus(event.sessionId, event.status).catch((error) =>

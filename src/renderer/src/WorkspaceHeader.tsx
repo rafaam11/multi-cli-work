@@ -1,4 +1,5 @@
 import type { AgentView } from "@shared/agent-types";
+import { REMOTE_CONTROL_AGENT_ID } from "@shared/remote-control-types";
 import type { SessionAttention, TerminalSessionView } from "@shared/api-types";
 import type { SharedProject } from "@shared/project-types";
 import type { TerminalKind } from "@shared/terminal-types";
@@ -59,6 +60,12 @@ interface WorkspaceHeaderProps {
    * arrangement closes every gap — so on that layout this is the only way in to the list.
    */
   onRequestNewSession(anchor: { x: number; y: number }): void;
+  /**
+   * The folder's `claude remote-control` switch, beside 상세. The server is an agent like any other
+   * underneath, but it is a thing to turn on and off rather than a chat to open, so it leaves the
+   * launcher row and takes this place instead.
+   */
+  remoteControl?: ReactNode;
 }
 
 function CompactLauncherMenu({
@@ -178,7 +185,9 @@ export function WorkspaceHeader({
   onOpenDetail,
   onStartSession,
   onRequestNewSession,
+  remoteControl,
 }: WorkspaceHeaderProps) {
+  const launchAgents = agents.filter((agent) => agent.id !== REMOTE_CONTROL_AGENT_ID);
   /**
    * A folder surface launches into the folder it is showing; a shelf launches into whichever pane
    * holds the focus, since that is the only path on screen that belongs to anything.
@@ -298,6 +307,7 @@ export function WorkspaceHeader({
             {statusLabels[selectedSession.status]}
           </span>
         ) : null}
+        {!workspace && selectedProject && !selectedSession?.tool ? remoteControl : null}
         {/* Opening a folder goes straight to its terminals, so the 상세 page needs its own way in. */}
         {!workspace && selectedProject ? (
           <button
@@ -317,7 +327,7 @@ export function WorkspaceHeader({
         {showsAgentLaunchers || showsNewSessionButton ? (
           <div className="launcher-row">
             {showsAgentLaunchers
-              ? agents.map((agent) => (
+              ? launchAgents.map((agent) => (
                   <button
                     key={agent.id}
                     className="launcher-button"
@@ -364,7 +374,7 @@ export function WorkspaceHeader({
         ) : null}
         {showsAgentLaunchers || layout !== null ? (
           <CompactLauncherMenu
-            agents={showsAgentLaunchers ? agents : []}
+            agents={showsAgentLaunchers ? launchAgents : []}
             canLaunch={canLaunch}
             launchDisabledReason={launchDisabledReason}
             launchTargetLabel={launchTargetLabel}

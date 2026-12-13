@@ -25,6 +25,7 @@ function setup(
     isTrustedSender?: (event: unknown) => boolean;
     noHandoff?: boolean;
     duet?: { snapshot(): DuetSnapshot; refresh(): Promise<DuetSnapshot> };
+    remoteControl?: { snapshot(): import("../shared/remote-control-types").RemoteControlSnapshot };
   } = {},
 ) {
   const handlers = new Map<string, (...args: unknown[]) => unknown>();
@@ -367,6 +368,7 @@ function setup(
     usage: { state: () => ({ claude: null, codex: null }), refresh: async () => ({ claude: null, codex: null }) },
     handoff: options.noHandoff ? undefined : handoffGateway,
     duet: options.duet,
+    remoteControl: options.remoteControl,
   });
   return {
     handlers,
@@ -452,6 +454,13 @@ describe("main IPC boundary", () => {
     const bare = setup();
     await expect(Promise.resolve(bare.handlers.get("duet:snapshot")!({}))).resolves.toEqual(EMPTY_DUET_SNAPSHOT);
     await expect(Promise.resolve(bare.handlers.get("duet:refresh")!({}))).resolves.toEqual(EMPTY_DUET_SNAPSHOT);
+  });
+
+  it("serves the remote-control snapshot, and an empty one without a monitor", async () => {
+    const live = { servers: [{ sessionId: "rc", state: "on" as const, url: null, message: null, updatedAt: "" }] };
+    const { handlers } = setup({ remoteControl: { snapshot: () => live } });
+    await expect(Promise.resolve(handlers.get("remote-control:snapshot")!({}))).resolves.toBe(live);
+    await expect(Promise.resolve(setup().handlers.get("remote-control:snapshot")!({}))).resolves.toEqual({ servers: [] });
   });
 
   it("falls back when the handoff gateway is missing", async () => {

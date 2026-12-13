@@ -133,6 +133,8 @@ import { createSessionActions } from "./app/session-actions";
 import { createWorktreeActions } from "./app/worktree-actions";
 import { LAST_WORKSPACE_KEY, planRestore } from "./app/restore-plan";
 import { useTerminalEvents } from "./app/use-terminal-events";
+import { pickRemoteControlSession, RemoteControlButton, useRemoteControlSnapshot } from "./RemoteControlButton";
+import { REMOTE_CONTROL_AGENT_ID } from "@shared/remote-control-types";
 import { useResolvedTheme } from "./theme";
 
 // Monaco rides along with the diff pane, so it only loads the first time a diff actually opens.
@@ -361,6 +363,7 @@ export function App() {
   }, [projects, projectMembership, selectedWorkProject]);
   const selectedSession = sessions.find((session) => session.id === selectedSessionId) ?? null;
   const selectedWorktree = worktrees.find((worktree) => worktree.id === selectedWorktreeId) ?? null;
+  const remoteControlSnapshot = useRemoteControlSnapshot();
   /** The file the keyboard is in — the pane with focus, when that pane is a file. */
   const selectedFileTab = openFileTabs.find((tab) => documentPaneId("file", tab.id) === focusedPaneId) ?? null;
   const selectedSessionLabel = selectedSession
@@ -1528,6 +1531,13 @@ export function App() {
   const headerProject = activeView === "home" ? null : selectedProject;
   const headerSession = activeView === "home" ? null : selectedSession;
   const headerSessionLabel = activeView === "home" ? null : selectedSessionLabel;
+  /** The header's remote-control switch follows the folder (and worktree) the header names. */
+  const headerRemoteControlSession = headerProject
+    ? pickRemoteControlSession(sessions, headerProject.id, selectedWorktree?.id ?? null)
+    : null;
+  const headerRemoteControlStatus = headerRemoteControlSession
+    ? (remoteControlSnapshot.servers.find((server) => server.sessionId === headerRemoteControlSession.id) ?? null)
+    : null;
 
   /**
    * The folder the grid is actually showing. Narrower than the highlighted row — that stays lit
@@ -2388,6 +2398,27 @@ export function App() {
           onOpenDetail={() => setActiveView("detail")}
           onStartSession={(kind) => startSessionFromHeader(kind)}
           onRequestNewSession={(anchor) => setNewSessionSlot({ index: null, ...anchor })}
+          remoteControl={
+            headerProject ? (
+              <RemoteControlButton
+                session={headerRemoteControlSession}
+                status={headerRemoteControlStatus}
+                available={agents.find((agent) => agent.id === REMOTE_CONTROL_AGENT_ID)?.available ?? false}
+                disabledReason={
+                  selectedProjectMissing
+                    ? "원격 제어를 켜려면 먼저 폴더를 다시 연결하세요"
+                    : pendingAction
+                      ? "다른 작업이 끝난 뒤에 켤 수 있습니다"
+                      : null
+                }
+                onStart={() => void startSession(headerProject, REMOTE_CONTROL_AGENT_ID, selectedWorktree?.id)}
+                onRestart={(session) => void resumeSession(session)}
+                onReveal={revealSession}
+                onStop={(session) => void stopSession(session)}
+                onOpenUrl={(url) => void window.multiCliWork.shell.openExternal(url)}
+              />
+            ) : null
+          }
         />
 
         <div className="workspace-body">
