@@ -13,6 +13,10 @@ import {
   parseWorkingTree,
 } from "./duet-git";
 
+// 테스트마다 git 저장소 셋을 만들고 push·fetch를 여러 번 한다. 전체 스위트를 병렬로 돌리면 기본 5초를
+// 넘기므로 하네스 테스트들과 같은 한도를 쓴다.
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
+
 const execute = promisify(execFile);
 const HUMAN = ["-c", "user.name=사람", "-c", "user.email=me@example.invalid"];
 const CLOUD = ["-c", "user.name=Claude", "-c", "user.email=noreply@anthropic.com"];
@@ -58,7 +62,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.unstubAllEnvs();
-  await rm(root, { recursive: true, force: true });
+  // Windows에서는 방금 끝난 git 프로세스가 파일을 잠깐 쥐고 있어 EBUSY가 날 수 있다.
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 });
 
 describe("parseLog", () => {
