@@ -3742,21 +3742,41 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   padding-right: 4px;
 }
 
+/*
+ * The place gives way first (work project, then branch), but never below room for a folder name:
+ * from there on the abbreviated session ID shrinks instead. Its copy button and tooltip still carry
+ * the whole ID, while a folder name squeezed to nothing is written nowhere else on the pane.
+ */
 .pane-header-context > .pane-context {
-  flex: 1 1 auto;
+  flex: 1 10000 auto;
+  min-width: 84px;
   overflow: hidden;
 }
 
 .pane-session-id {
   position: relative;
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
   align-items: center;
   gap: 4px;
   margin-left: auto;
   padding-top: 3px;
   font: var(--type-caption);
   white-space: nowrap;
+  cursor: default;
+}
+
+.pane-session-id > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* Sits right of the session ID on the same line, so it borrows that line's top padding. */
+.pane-base-pull {
+  display: flex;
+  flex: 0 0 auto;
+  padding-top: 3px;
   cursor: default;
 }
 

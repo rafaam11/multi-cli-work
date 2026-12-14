@@ -1,7 +1,7 @@
 import type { TerminalSessionView } from "@shared/api-types";
 import { DEFAULT_SETTINGS } from "@shared/settings-types";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { layoutById } from "./grid-layouts";
 import type { PaneContext } from "./pane-context";
 import { paneContentId, type PaneContent } from "./pane-items";
@@ -104,9 +104,42 @@ function renderGrid(overrides: Partial<Parameters<typeof WorkspaceGrid>[0]> = {}
   return { ...render(<WorkspaceGrid {...props} />), props };
 }
 
+const basePullTarget = vi.fn();
+const pullBase = vi.fn();
+
+beforeEach(() => {
+  basePullTarget.mockReset().mockResolvedValue(null);
+  pullBase.mockReset().mockResolvedValue({ status: "up-to-date", target: null });
+  Object.defineProperty(window, "multiCliWork", { configurable: true, value: { git: { basePullTarget, pullBase } } });
+});
+
 afterEach(cleanup);
 
 describe("WorkspaceGrid", () => {
+  it("offers the base pull for the folder or worktree each session runs in, and not for tools or missing folders", async () => {
+    basePullTarget.mockResolvedValue({ branch: "main", base: "main", remote: "origin" });
+    const slots = [
+      sessionSlot(makeSession("in-folder")),
+      sessionSlot(makeSession("in-worktree", { worktreeId: "worktree-1" })),
+      sessionSlot(makeSession("tool", { projectId: null, tool: "claude-update" })),
+      sessionSlot(makeSession("gone", { projectId: "project-gone" })),
+    ];
+    await act(async () => {
+      renderGrid({ layout: layoutById("cols:1-1-1-1")!, slots, isProjectMissing: (projectId) => projectId === "project-gone" });
+    });
+    const pullButton = (id: string) =>
+      within(screen.getByTestId(`terminal-${id}`).closest("section")!).queryByRole("button", { name: "최신 dev·main 받기" });
+
+    await act(async () => fireEvent.click(pullButton("in-folder")!));
+    await act(async () => fireEvent.click(pullButton("in-worktree")!));
+    expect(pullBase.mock.calls).toEqual([
+      [{ kind: "project", id: "project-atlas" }],
+      [{ kind: "worktree", id: "worktree-1" }],
+    ]);
+    expect(pullButton("tool")).toBeNull();
+    expect(pullButton("gone")).toBeNull();
+  });
+
   it("updates activity and progress independently without replacing the terminal or focus", () => {
     const session = makeSession("session-1", { status: "working" });
     const { container, props, rerender } = renderGrid({

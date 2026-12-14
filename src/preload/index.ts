@@ -177,6 +177,8 @@ const api: MultiCliWorkApi = {
     push: (target) => ipcRenderer.invoke("git:push", target),
     fetch: (target) => ipcRenderer.invoke("git:fetch", target),
     pull: (target) => ipcRenderer.invoke("git:pull", target),
+    basePullTarget: (target) => ipcRenderer.invoke("git:base-pull-target", target),
+    pullBase: (target) => ipcRenderer.invoke("git:pull-base", target),
     fileOriginal: (target, relativePath) => ipcRenderer.invoke("git:file-original", target, relativePath),
   },
   github: {

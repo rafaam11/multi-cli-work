@@ -1,6 +1,7 @@
 import type { AgentView } from "@shared/agent-types";
 import { SHIFT_ENTER_BYTES } from "@shared/agent-types";
 import type { TerminalSessionView } from "@shared/api-types";
+import type { FileExplorerTarget } from "@shared/file-explorer-types";
 import type { TerminalSettings } from "@shared/settings-types";
 import type { SessionIndicators } from "@shared/terminal-types";
 import { Plus, X } from "lucide-react";
@@ -88,6 +89,12 @@ interface WorkspaceGridProps {
   /** 패인의 🔒 버튼. 켤지 끌지는 최신 세션 값을 보고 호출한 쪽이 정한다. */
   onToggleFollowUp(session: TerminalSessionView): void;
   onCancelRename(): void;
+}
+
+/** 이 세션이 일하는 레포. 도구 세션은 폴더 밖에서 돌아 받을 레포가 없다. */
+function pullTargetOf(session: TerminalSessionView): FileExplorerTarget | null {
+  if (session.projectId === null) return null;
+  return session.worktreeId ? { kind: "worktree", id: session.worktreeId } : { kind: "project", id: session.projectId };
 }
 
 /**
@@ -355,6 +362,7 @@ export function WorkspaceGrid({
               renaming={renamingSessionId === session.id}
               pendingAction={pendingAction}
               resumeBlocked={!session.tool && isProjectMissing(session.projectId)}
+              pullTarget={isProjectMissing(session.projectId) ? null : pullTargetOf(session)}
               columnSplit={columnSplitFor(index)}
               remoteSizeDevice={remoteSizeOwners?.[session.id] ?? null}
               onReclaimSize={() => onReclaimSize?.(session.id)}

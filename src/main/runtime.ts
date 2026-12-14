@@ -64,6 +64,7 @@ import {
   readGitFileOriginal,
   readGitPanelData,
 } from "./projects/git-commands";
+import { pullBaseBranch, readBasePullTarget } from "./projects/base-pull";
 import { createProjectActions } from "./projects/project-actions";
 import {
   cherryPickGitCommit,
@@ -870,6 +871,8 @@ export async function createDesktopRuntime(
   // Duet(클라우드 Claude) 커밋 수신. 레포에 git fetch만 하고 merge는 하지 않는다 — 원격에 도착한 커밋과
   // 지금 고치는 파일의 겹침을 미리 알리는 읽기 위주 감시다. 레포 잠금은 최신화(repo-sync)와 같은 것을 쓴다.
   const repoSyncStateDir = path.join(harnessManagerRoot(), "repo-sync");
+  // 사용자가 누르고 기다리는 pull 버튼용. 세션 시작 최신화나 Duet fetch가 끝날 때까지 감시기보다 오래 기다린다.
+  const withRepoLock = createDuetLock(repoSyncStateDir, process.platform, 30_000);
   let duetCloudRoots: Promise<string[]> | null = null;
   const duetWatcher = new DuetWatcher({
     targets: () =>
@@ -1419,6 +1422,8 @@ export async function createDesktopRuntime(
       push: pushCurrentBranch,
       fetch: fetchGitRemote,
       pull: pullGitFastForward,
+      basePullTarget: readBasePullTarget,
+      pullBase: (rootPath) => pullBaseBranch(rootPath, { withLock: withRepoLock }),
       fileOriginal: readGitFileOriginal,
     },
     github,

@@ -616,6 +616,10 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("git:push", async (_event, target: unknown) => dependencies.git.push(await targetRoot(target)));
   ipc.handle("git:fetch", async (_event, target: unknown) => dependencies.git.fetch(await targetRoot(target)));
   ipc.handle("git:pull", async (_event, target: unknown) => dependencies.git.pull(await targetRoot(target)));
+  ipc.handle("git:base-pull-target", async (_event, target: unknown) =>
+    dependencies.git.basePullTarget(await targetRoot(target)),
+  );
+  ipc.handle("git:pull-base", async (_event, target: unknown) => dependencies.git.pullBase(await targetRoot(target)));
   ipc.handle("git:file-original", async (_event, target: unknown, relativePath: unknown) =>
     dependencies.git.fileOriginal(await targetRoot(target), nonEmptyString(relativePath, "Relative path")),
   );

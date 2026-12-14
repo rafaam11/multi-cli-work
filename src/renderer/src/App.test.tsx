@@ -566,6 +566,8 @@ function createApi(options?: {
       push: vi.fn().mockResolvedValue(undefined),
       fetch: vi.fn().mockResolvedValue(undefined),
       pull: vi.fn().mockResolvedValue(undefined),
+      basePullTarget: vi.fn().mockResolvedValue(null),
+      pullBase: vi.fn().mockResolvedValue({ status: "up-to-date", target: null }),
       fileOriginal: vi.fn().mockResolvedValue({ content: "", truncated: false }),
     },
     gitGraph: {

@@ -16,6 +16,7 @@ import type {
 } from "./file-explorer-types";
 import type { ProjectRegistrySnapshot, ProjectStatus, ProjectTrack, SharedProject } from "./project-types";
 import type { ProjectTagsV1 } from "./project-tags-types";
+import type { BasePullResult, BasePullTarget } from "./base-pull-types";
 import type { RepoSyncSessionNotice, WorkProjectRepoSync } from "./repo-sync-types";
 import type { SessionIndicatorsUpdate, TerminalEvent, TerminalKind, TerminalStatus, ToolCommand } from "./terminal-types";
 import type { UsageSnapshot } from "./usage-types";
@@ -592,6 +593,10 @@ export interface MultiCliWorkApi {
     fetch(target: FileExplorerTarget): Promise<void>;
     /** Fast-forward only — diverged branches are the terminal's job, not this button's. */
     pull(target: FileExplorerTarget): Promise<void>;
+    /** What the pane header's pull button would bring in. Reads local refs only; null when there is nothing to offer. */
+    basePullTarget(target: FileExplorerTarget): Promise<BasePullTarget | null>;
+    /** Brings the remote's latest dev/main into the checked-out branch. Refusals and failures come back as a result. */
+    pullBase(target: FileExplorerTarget): Promise<BasePullResult>;
     /** HEAD-side file content for the diff pane; the working-tree side comes from workspaceFiles. */
     fileOriginal(target: FileExplorerTarget, relativePath: string): Promise<GitFileOriginal>;
   };

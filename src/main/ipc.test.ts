@@ -194,6 +194,8 @@ function setup(
     push: vi.fn(async () => undefined),
     fetch: vi.fn(async () => undefined),
     pull: vi.fn(async () => undefined),
+    basePullTarget: vi.fn(async () => ({ branch: "feature/x", base: "dev", remote: "origin" })),
+    pullBase: vi.fn(async () => ({ status: "up-to-date" as const, target: null })),
     fileOriginal: vi.fn(async () => ({ content: "", truncated: false })),
   };
   const gitGraphGateway = {
@@ -461,6 +463,24 @@ describe("main IPC boundary", () => {
     const { handlers } = setup({ remoteControl: { snapshot: () => live } });
     await expect(Promise.resolve(handlers.get("remote-control:snapshot")!({}))).resolves.toBe(live);
     await expect(Promise.resolve(setup().handlers.get("remote-control:snapshot")!({}))).resolves.toEqual({ servers: [] });
+  });
+
+  it("pulls the base branch in the folder or worktree the pane names, never in a free path", async () => {
+    const { handlers, gitGateway, project, worktree } = setup();
+
+    await expect(handlers.get("git:base-pull-target")!({}, { kind: "project", id: project.id })).resolves.toEqual({
+      branch: "feature/x",
+      base: "dev",
+      remote: "origin",
+    });
+    expect(gitGateway.basePullTarget).toHaveBeenCalledWith(project.rootPath);
+    await expect(handlers.get("git:pull-base")!({}, { kind: "worktree", id: worktree.id })).resolves.toEqual({
+      status: "up-to-date",
+      target: null,
+    });
+    expect(gitGateway.pullBase).toHaveBeenCalledWith(worktree.path);
+    await expect(handlers.get("git:pull-base")!({}, "C:\\Windows")).rejects.toThrow();
+    expect(gitGateway.pullBase).toHaveBeenCalledTimes(1);
   });
 
   it("falls back when the handoff gateway is missing", async () => {

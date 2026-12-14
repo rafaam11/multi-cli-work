@@ -21,6 +21,7 @@ import type {
   WindowChromeState,
   WindowZoomAction,
 } from "../shared/api-types";
+import type { BasePullResult, BasePullTarget } from "../shared/base-pull-types";
 import type { BoardMessage, BoardPostInput } from "../shared/board-types";
 import type { SessionFollowUp } from "../shared/follow-up";
 import type { SessionIndicatorsUpdate } from "../shared/terminal-types";
@@ -258,6 +259,10 @@ export interface GitGateway {
   push(rootPath: string): Promise<void>;
   fetch(rootPath: string): Promise<void>;
   pull(rootPath: string): Promise<void>;
+  /** 지금 누르면 무엇을 받는지(로컬 ref만 읽는다). 받을 것이 없으면 null. */
+  basePullTarget(rootPath: string): Promise<BasePullTarget | null>;
+  /** 원격의 최신 dev·main을 현재 브랜치에 들인다. 실패도 결과에 담는다. */
+  pullBase(rootPath: string): Promise<BasePullResult>;
   fileOriginal(rootPath: string, relativePath: string): Promise<GitFileOriginal>;
 }
 
