@@ -181,6 +181,35 @@ describe("ensureCodexIntegration", () => {
     expect(windowsRunner).toContain(`"${result.hookScriptPath}"`);
   });
 
+  it("keeps an isolated instance from taking over the profile of a live installed app", async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-codex-hook-"));
+    roots.push(root);
+    const codexHome = path.join(root, "codex");
+    const installed = await ensureCodexIntegration({ userData: path.join(root, "installed, it's"), codexHome, isolated: false });
+    const before = await fs.readFile(installed.profilePath, "utf8");
+    const test = await ensureCodexIntegration({ userData: path.join(root, "test"), codexHome, isolated: true });
+    expect(await fs.readFile(installed.profilePath, "utf8")).toBe(before);
+    // The isolated instance still gets its own hook files and a usable profile name.
+    await expect(fs.access(test.hookScriptPath)).resolves.toBeUndefined();
+    expect(test.profileName).toBe(CODEX_APP_PROFILE);
+  });
+
+  it("lets an isolated instance write the profile when none is live, and the installed app always reclaim it", async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-codex-hook-"));
+    roots.push(root);
+    const codexHome = path.join(root, "codex");
+    const profileOf = async (userData: string, isolated: boolean) =>
+      fs.readFile((await ensureCodexIntegration({ userData: path.join(root, userData), codexHome, isolated })).profilePath, "utf8");
+    expect(await profileOf("test-1", true)).toContain("test-1");
+    expect(await profileOf("test-1", true)).toContain("test-1");
+    // A finished test run leaves a profile whose hook script is gone: it is dead, not live.
+    await fs.rm(path.join(root, "test-1"), { recursive: true });
+    expect(await profileOf("test-2", true)).toContain("test-2");
+    const reclaimed = await profileOf("installed", false);
+    expect(reclaimed).toContain("installed");
+    expect(reclaimed).not.toContain("test-2");
+  });
+
   it("preserves Codex hook trust when refreshing an unchanged profile", async () => {
     const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-codex-hook-"));
     roots.push(root);

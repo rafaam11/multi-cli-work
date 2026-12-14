@@ -151,10 +151,32 @@ async function readHookTrustState(profilePath: string): Promise<string> {
   }
 }
 
+/** The hook script an existing profile runs, read back from its `command` line. Null when there is none. */
+async function profileHookScript(profilePath: string): Promise<string | null> {
+  try {
+    const line = /^command = (".*")\r?$/m.exec(await fs.readFile(profilePath, "utf8"));
+    const command: unknown = line ? JSON.parse(line[1]) : null;
+    // `ELECTRON_RUN_AS_NODE=1 '<executable>' '<hook script>'`, each quoted by shellLiteral.
+    const quoted = typeof command === "string" ? / '((?:[^']|'"'"')*)'$/.exec(command) : null;
+    return quoted ? quoted[1].replaceAll(`'"'"'`, "'") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when another instance, whose hook script still exists, owns the profile. */
+async function ownedByLiveInstance(profilePath: string, hookScriptPath: string): Promise<boolean> {
+  const owner = await profileHookScript(profilePath);
+  if (owner === null || owner === hookScriptPath) return false;
+  return fs.access(owner).then(() => true, () => false);
+}
+
 export interface CodexIntegrationOptions {
   userData: string;
   codexHome?: string;
   executablePath?: string;
+  /** A test or exploration instance (`MULTI_CLI_WORK_USER_DATA`), not the user's installed app. */
+  isolated?: boolean;
 }
 
 export interface CodexIntegration {
@@ -163,7 +185,14 @@ export interface CodexIntegration {
   hookScriptPath: string;
 }
 
-/** Installs a profile layer so only app-launched Codex sessions run the ownership hook. */
+/**
+ * Installs a profile layer so only app-launched Codex sessions run the ownership hook.
+ *
+ * The profile lives in the user's Codex home, which an isolated instance shares unless it sets CODEX_HOME.
+ * Such an instance must not repoint a live app's hooks at its own temporary folder: once that folder is
+ * gone, every Codex hook in the installed app fails until the app restarts. Leaving the profile alone is
+ * enough, because the hook script takes its target folders from each session's environment.
+ */
 export async function ensureCodexIntegration(options: CodexIntegrationOptions): Promise<CodexIntegration> {
   const codexHome = options.codexHome ?? process.env.CODEX_HOME ?? path.join(os.homedir(), ".codex");
   const executablePath = options.executablePath ?? process.execPath;
@@ -176,11 +205,15 @@ export async function ensureCodexIntegration(options: CodexIntegrationOptions): 
   await fs.writeFile(hookScriptPath, HOOK_SCRIPT, "utf8");
   await fs.writeFile(windowsHookRunnerPath, windowsHookRunner(executablePath, hookScriptPath), "utf8");
 
+  const integration = { profileName: CODEX_APP_PROFILE, profilePath, hookScriptPath };
+  const isolated = options.isolated ?? Boolean(process.env.MULTI_CLI_WORK_USER_DATA);
+  if (isolated && (await ownedByLiveInstance(profilePath, hookScriptPath))) return integration;
+
   const command = `ELECTRON_RUN_AS_NODE=1 ${shellLiteral(executablePath)} ${shellLiteral(hookScriptPath)}`;
   const commandWindows = `cmd.exe /d /s /c ""${windowsHookRunnerPath.replaceAll("%", "%%")}""`;
   const trustState = await readHookTrustState(profilePath);
   const hook = (event: string, matcher = "") => `[[hooks.${event}]]\n${matcher}\n[[hooks.${event}.hooks]]\ntype = "command"\ncommand = ${tomlString(command)}\ncommand_windows = ${tomlString(commandWindows)}\ntimeout = ${event === "Interrupt" ? 3 : 5}\n`;
   const profile = `[features]\nhooks = true\n\n${hook("SessionStart", 'matcher = "^(startup|resume)$"')}\n${hook("UserPromptSubmit")}\n${hook("PreToolUse")}\n${hook("PostToolUse")}\n${hook("Stop")}\n${hook("Interrupt")}\n${trustState}`;
   await fs.writeFile(profilePath, profile, "utf8");
-  return { profileName: CODEX_APP_PROFILE, profilePath, hookScriptPath };
+  return integration;
 }
