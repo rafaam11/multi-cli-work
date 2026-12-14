@@ -67,10 +67,10 @@ export function ProjectMetadataEditor({ project, onSaved, onClose }: ProjectMeta
         </div>
       ) : null}
       <footer className="project-editor-actions">
-        <button type="button" onClick={onClose} disabled={saving}>
+        <button type="button" className="text-button" onClick={onClose} disabled={saving}>
           취소
         </button>
-        <button type="submit" disabled={saving}>
+        <button type="submit" className="text-button" disabled={saving}>
           저장
         </button>
       </footer>

@@ -60,10 +60,10 @@ export function SessionActivityPanel({ hidden, sessions, activity, selected, ind
     if (event.taskId) tasks.set(event.taskId, event);
   }
   return <section hidden={hidden} className="delivery-panel session-activity-panel" aria-label="세션 활동 및 정보">
-    {error ? <p role="alert">{error}<button type="button" onClick={() => setRetry(value => value + 1)}>활동 다시 불러오기</button></p> : null}
+    {error ? <p role="alert">{error}<button type="button" className="text-button compact" onClick={() => setRetry(value => value + 1)}>활동 다시 불러오기</button></p> : null}
     {selected ? <section className="delivery-card" aria-label="선택 세션 정보">
       <h3>{selected.name || selected.title || selected.kind}</h3>
-      {parentId ? <button type="button" disabled={!sessions.some(session => session.id === parentId)} onClick={() => { const parent = sessions.find(session => session.id === parentId); if (parent) onFocusSession(parent); }}>원본 대화로 이동</button> : null}
+      {parentId ? <button type="button" className="text-button compact" disabled={!sessions.some(session => session.id === parentId)} onClick={() => { const parent = sessions.find(session => session.id === parentId); if (parent) onFocusSession(parent); }}>원본 대화로 이동</button> : null}
       <SessionChips chips={indicators[selected.id]?.chips ?? []} />
       <dl><dt>상태</dt><dd>{statusLabels[selected.status]}</dd><dt>CLI</dt><dd>{selected.kind}</dd>
         <dt>작업 위치</dt><dd>{selected.cwd}</dd><dt>마지막 상태 갱신</dt><dd>{new Date(selected.updatedAt).toLocaleString()}</dd>

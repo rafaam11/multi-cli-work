@@ -110,7 +110,7 @@ export function WorktreeScriptsCard({ projectId }: { projectId: string }) {
           />
         </label>
         {justSaved && !dirty ? <span className="detail-scripts-saved">저장했습니다</span> : null}
-        <button type="button" onClick={() => void save()} disabled={!dirty || saving} aria-label="스크립트 저장">
+        <button type="button" className="text-button" onClick={() => void save()} disabled={!dirty || saving} aria-label="스크립트 저장">
           {saving ? "저장 중…" : "저장"}
         </button>
       </div>

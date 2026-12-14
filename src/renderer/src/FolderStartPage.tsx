@@ -202,16 +202,17 @@ export function FolderStartPage({
             <h3>바로가기</h3>
           </div>
           <div className="folder-start-shortcuts">
-            <button type="button" onClick={onOpenDetail}>
+            <button type="button" className="text-button" onClick={onOpenDetail}>
               <PanelsTopLeft size={14} />
               <span>폴더 상세</span>
             </button>
-            <button type="button" onClick={onReveal}>
+            <button type="button" className="text-button" onClick={onReveal}>
               <FolderOpen size={14} />
               <span>파일 탐색기에서 열기</span>
             </button>
             <button
               type="button"
+              className="text-button"
               disabled={!vscodeAvailable}
               title={vscodeAvailable ? undefined : "PATH에서 VS Code를 찾을 수 없습니다"}
               onClick={onOpenInEditor}
@@ -219,7 +220,7 @@ export function FolderStartPage({
               <VSCodeIcon size={14} className="brand-icon-vscode" />
               <span>VS Code에서 열기</span>
             </button>
-            <button type="button" onClick={onOpenOnGitHub}>
+            <button type="button" className="text-button" onClick={onOpenOnGitHub}>
               <GitHubIcon size={14} />
               <span>GitHub에서 열기</span>
             </button>

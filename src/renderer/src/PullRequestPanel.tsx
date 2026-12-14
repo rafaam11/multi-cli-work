@@ -113,13 +113,13 @@ export function PullRequestPanel({ hidden, projectId, selected, onOpen }: Props)
   if (hidden) return null;
   return <div className="pr-panel-body">
     <div className="pr-filter-row">
-      <select aria-label="GitHub remote" value={remoteName} onChange={(event) => setRemoteName(event.target.value)}>{remotes.map((remote) => <option key={remote.name} value={remote.name}>{remote.name} · {remote.host}</option>)}</select>
-      <select aria-label="PR 상태" value={state} onChange={(event) => setState(event.target.value as PullRequestStateFilter)}><option value="open">Open</option><option value="all">All</option><option value="merged">Merged</option><option value="closed">Closed</option></select>
+      <select className="text-field" aria-label="GitHub remote" value={remoteName} onChange={(event) => setRemoteName(event.target.value)}>{remotes.map((remote) => <option key={remote.name} value={remote.name}>{remote.name} · {remote.host}</option>)}</select>
+      <select className="text-field" aria-label="PR 상태" value={state} onChange={(event) => setState(event.target.value as PullRequestStateFilter)}><option value="open">Open</option><option value="all">All</option><option value="merged">Merged</option><option value="closed">Closed</option></select>
       <button className="icon-button" type="button" aria-label="PR 새로고침" onClick={flushSearch} disabled={loading}><RefreshCw size={14} className={loading ? "spin" : undefined}/></button>
     </div>
     <form className="pr-search" onSubmit={(event) => { event.preventDefault(); flushSearch(); }}><Search size={13}/><input aria-label="PR 검색" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="PR 검색"/></form>
     <label className="pr-review-filter"><input type="checkbox" checked={reviewRequested} onChange={(event) => setReviewRequested(event.target.checked)}/>내 리뷰 요청</label>
-    {error ? <div className="git-error-banner" role="alert"><TriangleAlert size={13}/><span>{error}</span>{integration === "unauthenticated" && projectId ? <button type="button" onClick={() => void window.multiCliWork.github.authenticate(projectId, remoteName)}>로그인</button> : null}</div> : null}
+    {error ? <div className="git-error-banner" role="alert"><TriangleAlert size={13}/><span>{error}</span>{integration === "unauthenticated" && projectId ? <button type="button" className="text-button compact" onClick={() => void window.multiCliWork.github.authenticate(projectId, remoteName)}>로그인</button> : null}</div> : null}
     <div className="pr-list">{items.map((item) => {
       const active = selected?.projectId === projectId && selected.remoteName === remoteName && selected.prNumber === item.number;
       const stateTone = item.isDraft ? "muted" : item.state.toLowerCase();

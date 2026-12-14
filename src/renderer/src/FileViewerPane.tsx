@@ -290,7 +290,7 @@ export function FileViewerPane({
             {tab.category === "unsupported" ? (
               <div className="file-viewer-state">
                 <span>이 파일 형식은 아직 읽지 않았습니다.</span>
-                <button type="button" onClick={onForceOpen}>텍스트로 강제 열기</button>
+                <button type="button" className="text-button" onClick={onForceOpen}>텍스트로 강제 열기</button>
               </div>
             ) : tab.encoding !== "utf8" && tab.category !== "image" ? (
               <div className="file-viewer-state file-viewer-error">

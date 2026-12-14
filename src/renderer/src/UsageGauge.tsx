@@ -115,7 +115,7 @@ export function UsageGauge({ usage, onOpen }: { usage: UsageSnapshot; onOpen(): 
               <footer className="usage-section-footer">{ageText(figures.updatedAt, now)}</footer>
             </section>
           ))}
-          <button type="button" className="usage-refresh" onClick={onOpen}>
+          <button type="button" className="text-button compact usage-refresh" onClick={onOpen}>
             <RefreshCw size={11} aria-hidden="true" />
             새로 읽기
           </button>

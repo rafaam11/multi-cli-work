@@ -198,7 +198,7 @@ function SessionDetail({ node, context, onSelectSession }: { node: FlowNode; con
       >
         <JkMessage message={context.latestJk[session.id]} context={context} />
       </Block>
-      <button type="button" className="flow-detail-action primary" onClick={() => onSelectSession(session)}>
+      <button type="button" className="text-button primary" onClick={() => onSelectSession(session)}>
         <span>세션으로 이동</span>
         <ArrowRight size={13} aria-hidden="true" />
       </button>
@@ -254,7 +254,7 @@ function FolderDetail({ node, context, onSelectSession }: { node: FlowNode; cont
       {project ? (
         <button
           type="button"
-          className="flow-detail-action"
+          className="text-button"
           onClick={() => void window.multiCliWork?.projects?.reveal(project.id).catch(() => undefined)}
         >
           <FolderOpen size={13} aria-hidden="true" />
@@ -319,7 +319,7 @@ function LinearDetail({ context }: { context: FlowDetailContext }) {
           {project.url ? (
             <button
               type="button"
-              className="flow-detail-action"
+              className="text-button"
               onClick={() => void window.multiCliWork?.shell?.openExternal(project.url).catch(() => undefined)}
             >
               <ExternalLink size={13} aria-hidden="true" />
@@ -333,7 +333,7 @@ function LinearDetail({ context }: { context: FlowDetailContext }) {
       ) : null}
       {summary?.lastError || error ? <p className="flow-detail-error">{error ?? summary?.lastError}</p> : null}
       {summary?.configured ? (
-        <button type="button" className="flow-detail-action" disabled={loading} onClick={refresh}>
+        <button type="button" className="text-button" disabled={loading} onClick={refresh}>
           <RefreshCw size={13} aria-hidden="true" className={loading ? "spinning" : undefined} />
           <span>{loading ? "확인 중…" : "다시 확인"}</span>
         </button>

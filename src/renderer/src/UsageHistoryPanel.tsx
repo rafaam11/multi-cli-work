@@ -27,7 +27,7 @@ export function UsageHistoryPanel() {
   const visible = history.samples.filter(sample => Date.parse(sample.observedAt) >= since);
   return <section className="home-card usage-history-card" aria-label="사용량 이력">
     <header className="usage-history-heading"><h2>구독 사용량 이력</h2><div role="group" aria-label="이력 기간">
-      {[1, 7].map(value => <button type="button" key={value} aria-pressed={days === value} onClick={() => setDays(value)}>{value === 1 ? "24시간" : "7일"}</button>)}
+      {[1, 7].map(value => <button type="button" className="text-button compact" key={value} aria-pressed={days === value} onClick={() => setDays(value)}>{value === 1 ? "24시간" : "7일"}</button>)}
     </div></header>
     <p>계정 한도의 실제 수집값입니다. 세션별 비용이나 컨텍스트 사용률과는 별개입니다.</p>
     {history.warning ? <p role="alert">{history.warning}</p> : null}

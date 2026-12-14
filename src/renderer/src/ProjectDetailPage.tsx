@@ -58,7 +58,7 @@ function NewTrackForm({ onAdd }: { onAdd(title: string): void }) {
         value={title}
         onChange={(event) => setTitle(event.target.value)}
       />
-      <button type="submit">체크리스트 추가</button>
+      <button type="submit" className="text-button">체크리스트 추가</button>
     </form>
   );
 }
@@ -83,7 +83,7 @@ function NewItemForm({ trackTitle, onAdd }: { trackTitle: string; onAdd(text: st
         value={text}
         onChange={(event) => setText(event.target.value)}
       />
-      <button type="submit">추가</button>
+      <button type="submit" className="text-button">추가</button>
     </form>
   );
 }
@@ -219,6 +219,7 @@ export function ProjectDetailPage({
                   <button
                     key={agent.id}
                     type="button"
+                    className="text-button"
                     disabled={!agent.available || pendingAction}
                     onClick={() => onStartSession(agent.id)}
                     aria-label={`${agent.label} 세션 시작`}
@@ -260,12 +261,13 @@ export function ProjectDetailPage({
         <section className="detail-card" aria-label="빠른 작업">
           <h2>빠른 작업</h2>
           <div className="detail-actions-row">
-            <button type="button" onClick={onReveal}>
+            <button type="button" className="text-button" onClick={onReveal}>
               <FolderOpen size={14} />
               <span>파일 탐색기에서 열기</span>
             </button>
             <button
               type="button"
+              className="text-button"
               disabled={!vscodeAvailable}
               title={vscodeAvailable ? undefined : "PATH에서 VS Code를 찾을 수 없습니다"}
               onClick={onOpenInEditor}
@@ -273,15 +275,15 @@ export function ProjectDetailPage({
               <VSCodeIcon size={14} className="brand-icon-vscode" />
               <span>VS Code에서 열기</span>
             </button>
-            <button type="button" onClick={onOpenOnGitHub}>
+            <button type="button" className="text-button" onClick={onOpenOnGitHub}>
               <GitHubIcon size={14} />
               <span>GitHub에서 열기</span>
             </button>
-            <button type="button" onClick={onFanOut}>
+            <button type="button" className="text-button" onClick={onFanOut}>
               <Send size={14} />
               <span>프롬프트 팬아웃</span>
             </button>
-            <button type="button" onClick={onShowDiff}>
+            <button type="button" className="text-button" onClick={onShowDiff}>
               <FileDiff size={14} />
               <span>변경 보기</span>
             </button>

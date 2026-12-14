@@ -108,7 +108,7 @@ export function WorkProjectDriveCard({
         <div className="drive-card-state">
           <p className="detail-empty">이 PC의 {driveLabel} 폴더를 찾지 못했습니다. 설정에서 위치를 지정하세요.</p>
           <div className="detail-actions-row">
-            <button type="button" onClick={onOpenPcSettings}>
+            <button type="button" className="text-button" onClick={onOpenPcSettings}>
               <Settings size={14} />
               <span>PC 루트 설정</span>
             </button>
@@ -122,7 +122,7 @@ export function WorkProjectDriveCard({
           </p>
           <FolderTemplatePicker templates={folderTemplates} value={templateId} onChange={setTemplateId} />
           <div className="detail-actions-row">
-            <button type="button" disabled={pending} onClick={() => void createFolder()}>
+            <button type="button" className="text-button" disabled={pending} onClick={() => void createFolder()}>
               <FolderPlus size={14} />
               <span>드라이브 폴더 만들기</span>
             </button>
@@ -141,12 +141,12 @@ export function WorkProjectDriveCard({
           ) : null}
           <div className="detail-actions-row">
             {status.linkedProjectId === null ? (
-              <button type="button" disabled={pending} onClick={() => void linkFolder()}>
+              <button type="button" className="text-button" disabled={pending} onClick={() => void linkFolder()}>
                 <Link2 size={14} />
                 <span>문서 폴더로 연결</span>
               </button>
             ) : null}
-            <button type="button" disabled={pending} onClick={() => void reveal()}>
+            <button type="button" className="text-button" disabled={pending} onClick={() => void reveal()}>
               <FolderOpen size={14} />
               <span>탐색기에서 열기</span>
             </button>
@@ -182,6 +182,7 @@ export function WorkProjectDriveCard({
                 {entry.suggestedPath ? (
                   <button
                     type="button"
+                    className="text-button compact"
                     disabled={pending}
                     title={`${entry.rootPath} → ${entry.suggestedPath}`}
                     aria-label={`${entry.rootPath} 드라이브로 전환`}

@@ -73,7 +73,7 @@ export function RemoteHostsSettings() {
           disabled={link}
           onChange={(event) => setCode(event.target.value)}
         />
-        <button type="submit" disabled={!canAdd}>
+        <button type="submit" className="text-button" disabled={!canAdd}>
           PC 추가
         </button>
       </form>
@@ -100,6 +100,7 @@ export function RemoteHostsSettings() {
             </label>
             <button
               type="button"
+              className="text-button compact"
               aria-label={`${host.name} 열기`}
               disabled={!host.paired}
               onClick={() => run(window.multiCliWork.remoteHosts.open(host.hostId))}
@@ -108,6 +109,7 @@ export function RemoteHostsSettings() {
             </button>
             <button
               type="button"
+              className="text-button compact"
               aria-label={`${host.name} 삭제`}
               onClick={() => run(window.multiCliWork.remoteHosts.remove(host.hostId))}
             >

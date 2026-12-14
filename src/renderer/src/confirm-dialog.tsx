@@ -65,12 +65,12 @@ export function useConfirmDialog(): { confirm(request: ConfirmRequest): Promise<
         <h2>{pending.title}</h2>
         {pending.message ? <p className="confirm-dialog-message">{pending.message}</p> : null}
         <footer className="confirm-dialog-actions">
-          <button type="button" onClick={() => settle(false)}>
+          <button type="button" className="text-button" onClick={() => settle(false)}>
             취소
           </button>
           <button
             type="button"
-            className={pending.danger ? "danger-button" : undefined}
+            className={pending.danger ? "text-button danger" : "text-button primary"}
             autoFocus
             onClick={() => settle(true)}
           >

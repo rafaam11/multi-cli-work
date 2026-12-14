@@ -54,6 +54,12 @@ Windows에서 이 재빌드가 `'GetCommitHash.bat' is not recognized`로 실패
 자리를 대신한다. 이어받기 E2E(`cross-pc-resume.spec.ts`)는 가짜 `claude.cmd`를 쓴다. 앱은 PATH에서 `.exe`를
 `.cmd`보다 먼저 고르므로, 이 스펙은 실제 `claude`가 든 PATH 항목을 빼고 앱을 띄운다.
 
+## 버튼과 입력칸 모양
+
+- 글자가 있는 버튼은 `.text-button`(작게 `compact`, 실행 `primary`, 위험 `danger`, 문장 속 `link`), 아이콘만 있으면
+  `.icon-button`, 입력칸·드롭다운은 `.text-field`를 쓴다. 부모 선택자(`.어떤부모 button`)로 모양을 새로 만들지 않는다 —
+  부모는 배치만 정한다. `button-contract.test.ts`가 클래스를 빠뜨린 버튼을 잡는다. 폰·원격 웹(`mobile/`)은 `base.css`를 따로 쓴다.
+
 ## CI
 
 | 트리거 | 실행 |

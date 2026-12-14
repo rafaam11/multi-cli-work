@@ -253,10 +253,10 @@ export function GitDiffPane({ file, onClose, notes }: GitDiffPaneProps) {
             }}
           />
           <div className="diff-note-editor-actions">
-            <button type="button" onClick={() => setDraft(null)}>
+            <button type="button" className="text-button compact" onClick={() => setDraft(null)}>
               취소
             </button>
-            <button type="button" onClick={saveDraft}>
+            <button type="button" className="text-button compact" onClick={saveDraft}>
               {draft.id ? "고치기" : "메모 남기기"}
             </button>
           </div>
@@ -293,7 +293,7 @@ export function GitDiffPane({ file, onClose, notes }: GitDiffPaneProps) {
             {notes.targets.length === 0 ? (
               <span className="diff-notes-empty">이 체크아웃에서 실행 중인 세션이 없습니다</span>
             ) : (
-              <select aria-label="보낼 세션" value={chosenTarget ?? ""} onChange={(event) => setTarget(event.target.value)}>
+              <select className="text-field" aria-label="보낼 세션" value={chosenTarget ?? ""} onChange={(event) => setTarget(event.target.value)}>
                 {notes.targets.map((candidate) => (
                   <option key={candidate.id} value={candidate.id}>
                     {candidate.label}
@@ -303,6 +303,7 @@ export function GitDiffPane({ file, onClose, notes }: GitDiffPaneProps) {
             )}
             <button
               type="button"
+              className="text-button compact"
               disabled={!chosenTarget}
               onClick={() => chosenTarget && notes.onSend(chosenTarget, drafts)}
             >

@@ -163,6 +163,7 @@ function LinearSettings({ settings, onUpdate }: { settings: AppSettings; onUpdat
         <input
           id="settings-linear-key"
           type="password"
+          className="text-field"
           autoComplete="off"
           placeholder={configured ? "저장됨 — 바꾸려면 새 키를 붙여넣으세요" : "lin_api_…"}
           value={key}
@@ -175,6 +176,7 @@ function LinearSettings({ settings, onUpdate }: { settings: AppSettings; onUpdat
         <span className="settings-key-controls">
           <button
             type="button"
+            className="text-button compact"
             disabled={busy || trimmed.length === 0 || !encryptionAvailable}
             onClick={() => run(() => window.multiCliWork.linear.setKey(trimmed), "키를 저장했습니다")}
           >
@@ -182,6 +184,7 @@ function LinearSettings({ settings, onUpdate }: { settings: AppSettings; onUpdat
           </button>
           <button
             type="button"
+            className="text-button compact"
             disabled={busy || !configured}
             onClick={() => run(() => window.multiCliWork.linear.clearKey(), "키를 제거했습니다")}
           >
@@ -305,6 +308,7 @@ function WorkspaceSettings() {
               </span>
               <button
                 type="button"
+                className="text-button compact"
                 disabled={busy}
                 onClick={() =>
                   run(
@@ -324,6 +328,7 @@ function WorkspaceSettings() {
         <span className="settings-key-controls">
           <button
             type="button"
+            className="text-button compact"
             disabled={busy}
             onClick={() =>
               run(async () => (await window.multiCliWork.workspace.add())?.workspace ?? null, "루트를 등록했습니다")
@@ -333,6 +338,7 @@ function WorkspaceSettings() {
           </button>
           <button
             type="button"
+            className="text-button compact"
             disabled={busy || roots.length === 0}
             onClick={() =>
               run(async () => (await window.multiCliWork.workspace.sync()).workspace, "프로젝트를 다시 읽었습니다")
@@ -608,13 +614,13 @@ function ProjectsSettings({
               ))}
             </select>
             <span className="settings-key-controls">
-              <button type="button" disabled={index === 0} onClick={() => moveUp(index)}>
+              <button type="button" className="text-button compact" disabled={index === 0} onClick={() => moveUp(index)}>
                 {`${category.name} 위로`}
               </button>
-              <button type="button" disabled={index === categories.length - 1} onClick={() => moveDown(index)}>
+              <button type="button" className="text-button compact" disabled={index === categories.length - 1} onClick={() => moveDown(index)}>
                 {`${category.name} 아래로`}
               </button>
-              <button type="button" disabled={categories.length === 1} onClick={() => removeCategory(index)}>
+              <button type="button" className="text-button compact" disabled={categories.length === 1} onClick={() => removeCategory(index)}>
                 {`${category.name} 삭제`}
               </button>
             </span>
@@ -624,10 +630,10 @@ function ProjectsSettings({
       <div className="settings-row">
         <span />
         <span className="settings-key-controls">
-          <button type="button" onClick={sortByCode} disabled={!categories.some((category) => category.code)}>
+          <button type="button" className="text-button compact" onClick={sortByCode} disabled={!categories.some((category) => category.code)}>
             코드순 정렬
           </button>
-          <button type="button" onClick={addCategory}>
+          <button type="button" className="text-button compact" onClick={addCategory}>
             구분 추가
           </button>
         </span>
@@ -674,10 +680,10 @@ function ProjectsSettings({
       <div className="settings-row">
         <span />
         <span className="settings-key-controls">
-          <button type="button" onClick={resetTemplates}>
+          <button type="button" className="text-button compact" onClick={resetTemplates}>
             기본값으로 되돌리기
           </button>
-          <button type="button" onClick={addTemplate} disabled={templates.length >= MAX_FOLDER_TEMPLATES}>
+          <button type="button" className="text-button compact" onClick={addTemplate} disabled={templates.length >= MAX_FOLDER_TEMPLATES}>
             템플릿 추가
           </button>
         </span>
@@ -735,7 +741,7 @@ function FolderTemplateEditor({
             if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
           }}
         />
-        <button type="button" onClick={onRemove}>
+        <button type="button" className="text-button compact" onClick={onRemove}>
           {`${template.name} 템플릿 삭제`}
         </button>
       </div>
@@ -853,10 +859,10 @@ function ProfileSection() {
       <div className="settings-row">
         <span />
         <span className="settings-key-controls">
-          <button type="button" disabled={busy} onClick={() => void exportProfile()}>
+          <button type="button" className="text-button compact" disabled={busy} onClick={() => void exportProfile()}>
             내보내기
           </button>
-          <button type="button" disabled={busy} onClick={() => void previewImport()}>
+          <button type="button" className="text-button compact" disabled={busy} onClick={() => void previewImport()}>
             불러오기…
           </button>
         </span>
@@ -896,10 +902,10 @@ function ProfileSection() {
           <div className="settings-row">
             <span className="settings-hint">지우는 것은 없습니다. 적용 직전 파일을 백업합니다.</span>
             <span className="settings-key-controls">
-              <button type="button" disabled={busy} onClick={() => setPreview(null)}>
+              <button type="button" className="text-button compact" disabled={busy} onClick={() => setPreview(null)}>
                 취소
               </button>
-              <button type="button" disabled={busy} onClick={() => void applyImport()}>
+              <button type="button" className="text-button compact" disabled={busy} onClick={() => void applyImport()}>
                 적용
               </button>
             </span>
@@ -996,6 +1002,7 @@ function PcSettings({
                 <span className="settings-key-controls">
                   <button
                     type="button"
+                    className="text-button compact"
                     disabled={busy}
                     aria-label={`${label} 루트 지정`}
                     onClick={() => run(() => window.multiCliWork.pcRoots.choose(key))}
@@ -1004,6 +1011,7 @@ function PcSettings({
                   </button>
                   <button
                     type="button"
+                    className="text-button compact"
                     disabled={busy || configured === null}
                     aria-label={`${label} 루트 자동으로`}
                     onClick={() => run(() => window.multiCliWork.pcRoots.clear(key))}
@@ -1051,7 +1059,7 @@ function PcSettings({
       <div className="settings-row">
         <span />
         <span className="settings-key-controls">
-          <button type="button" disabled={busy} onClick={() => run(() => window.multiCliWork.pcRoots.redetect())}>
+          <button type="button" className="text-button compact" disabled={busy} onClick={() => run(() => window.multiCliWork.pcRoots.redetect())}>
             다시 찾기
           </button>
         </span>
@@ -1203,7 +1211,7 @@ function HandoffSettingsSection({
       <div className="settings-row">
         <span />
         <span className="settings-key-controls">
-          <button type="button" disabled={handoff.publish || !status?.hostId} onClick={() => void clearOwn()}>
+          <button type="button" className="text-button compact" disabled={handoff.publish || !status?.hostId} onClick={() => void clearOwn()}>
             이 PC 기록 지우기
           </button>
         </span>
@@ -1461,11 +1469,12 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                   <span className="settings-key" aria-label="창 불러오기 단축키 값">
                     {capturingSummon ? "키를 누르세요…" : (settings.general.summonShortcut ?? "없음")}
                   </span>
-                  <button type="button" onClick={() => setCapturingSummon(true)} disabled={capturingSummon}>
+                  <button type="button" className="text-button compact" onClick={() => setCapturingSummon(true)} disabled={capturingSummon}>
                     키 지정
                   </button>
                   <button
                     type="button"
+                    className="text-button compact"
                     disabled={settings.general.summonShortcut === null}
                     onClick={() => update({ general: { summonShortcut: null } })}
                   >
@@ -1592,12 +1601,13 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                         : "지금 잠깐 조용히"}
                     </span>
                     {snoozed ? (
-                      <button type="button" onClick={() => update({ notifications: { snoozedUntil: null } })}>
+                      <button type="button" className="text-button compact" onClick={() => update({ notifications: { snoozedUntil: null } })}>
                         다시 켜기
                       </button>
                     ) : (
                       <button
                         type="button"
+                        className="text-button compact"
                         onClick={() =>
                           update({ notifications: { snoozedUntil: new Date(Date.now() + 60 * 60_000).toISOString() } })
                         }
@@ -1676,6 +1686,7 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                       </select>
                       <button
                         type="button"
+                        className="text-button compact"
                         onClick={() => {
                           const next = { ...settings.files.openWith };
                           delete next[extension];
@@ -1707,6 +1718,7 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                   </select>
                   <button
                     type="button"
+                    className="text-button compact"
                     disabled={!FILE_EXTENSION_INPUT_PATTERN.test(newExtension.trim().toLowerCase().replace(/^\./, ""))}
                     onClick={() => {
                       const extension = newExtension.trim().toLowerCase().replace(/^\./, "");
@@ -1747,11 +1759,12 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                             <span className="settings-key-fixed">고정</span>
                           ) : (
                             <>
-                              <button type="button" onClick={() => { setCapturingActionId(candidate.id); setCaptureNotice(null); }}>
+                              <button type="button" className="text-button compact" onClick={() => { setCapturingActionId(candidate.id); setCaptureNotice(null); }}>
                                 키 변경
                               </button>
                               <button
                                 type="button"
+                                className="text-button compact"
                                 disabled={settings.keybindings[candidate.id] === undefined}
                                 onClick={() => applyBinding(candidate.id, candidate.defaultAccelerator)}
                               >
@@ -1772,9 +1785,10 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                     {conflict.accelerator}는 이미 &quot;{conflict.existing.label}&quot;이 사용합니다. 기존 바인딩을 해제할까요?
                   </p>
                   <div className="confirm-dialog-actions">
-                    <button type="button" onClick={() => setConflict(null)}>취소</button>
+                    <button type="button" className="text-button" onClick={() => setConflict(null)}>취소</button>
                     <button
                       type="button"
+                      className="text-button primary"
                       onClick={() => {
                         const cleared = withBinding(settings.keybindings, conflict.existing.id, null);
                         update({ keybindings: withBinding(cleared, conflict.actionId, conflict.accelerator) });
@@ -1788,7 +1802,7 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
               ) : null}
               <div className="settings-row">
                 <span />
-                <button type="button" onClick={() => update({ keybindings: {} })}>모두 초기화</button>
+                <button type="button" className="text-button compact" onClick={() => update({ keybindings: {} })}>모두 초기화</button>
               </div>
             </>
           ) : null}

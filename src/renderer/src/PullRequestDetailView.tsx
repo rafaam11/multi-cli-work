@@ -214,10 +214,10 @@ function DiffRow({
             placeholder="리뷰 agent에게 전달할 수정 요청을 입력하세요"
           />
           <div>
-            <button type="button" onClick={onCancel} disabled={busy}>
+            <button type="button" className="text-button compact" onClick={onCancel} disabled={busy}>
               취소
             </button>
-            <button type="submit" disabled={busy || !editor.body.trim()}>
+            <button type="submit" className="text-button compact" disabled={busy || !editor.body.trim()}>
               {busy ? "저장 중…" : "Draft 저장"}
             </button>
           </div>
@@ -712,7 +712,7 @@ export function PullRequestDetailView({
         ) : item.kind === "inline" ? (
           <button
             type="button"
-            className="pr-inline-link"
+            className="text-button link"
             onClick={() => navigateInline(item)}
           >
             {item.path}:{item.line ?? item.originalLine ?? "?"}
@@ -753,7 +753,7 @@ export function PullRequestDetailView({
               }))
             }
           />
-          <button type="submit" disabled={posting.has(`reply-${item.id}`)}>
+          <button type="submit" className="text-button compact" disabled={posting.has(`reply-${item.id}`)}>
             답글
           </button>
         </form>
@@ -766,7 +766,7 @@ export function PullRequestDetailView({
     return (
       <div className="pr-detail-empty" role="alert">
         {detailError ?? "PR을 열 수 없습니다"}
-        <button type="button" onClick={() => void loadDetail()}>
+        <button type="button" className="text-button" onClick={() => void loadDetail()}>
           다시 시도
         </button>
       </div>
@@ -799,6 +799,7 @@ export function PullRequestDetailView({
               <>
                 <button
                   type="button"
+                  className="text-button"
                   onClick={() => onReviewOpened(activeReview.sessionId)}
                 >
                   진행 중 리뷰 열기
@@ -807,6 +808,7 @@ export function PullRequestDetailView({
                   <>
                     <button
                       type="button"
+                      className="text-button"
                       onClick={() =>
                         void window.multiCliWork.github
                           .refillReview(activeReview.id)
@@ -819,6 +821,7 @@ export function PullRequestDetailView({
                     {reviewPrompt ? (
                       <button
                         type="button"
+                        className="text-button"
                         onClick={() =>
                           void window.multiCliWork.clipboard.writeText(
                             reviewPrompt,
@@ -830,7 +833,7 @@ export function PullRequestDetailView({
                     ) : null}
                   </>
                 ) : null}
-                <button type="button" onClick={() => void finish()}>
+                <button type="button" className="text-button" onClick={() => void finish()}>
                   리뷰 완료
                 </button>
               </>
@@ -838,6 +841,7 @@ export function PullRequestDetailView({
               <>
                 <button
                   type="button"
+                  className="text-button"
                   disabled={reviewStarting}
                   onClick={() => void startReview("claude")}
                 >
@@ -845,6 +849,7 @@ export function PullRequestDetailView({
                 </button>
                 <button
                   type="button"
+                  className="text-button"
                   disabled={reviewStarting}
                   onClick={() => void startReview("codex")}
                 >
@@ -855,6 +860,7 @@ export function PullRequestDetailView({
           </div>
           <button
             type="button"
+            className="icon-button"
             aria-label="웹에서 열기"
             onClick={() =>
               void window.multiCliWork.shell.openExternal(detail.url)
@@ -864,6 +870,7 @@ export function PullRequestDetailView({
           </button>
           <button
             type="button"
+            className="icon-button"
             aria-label="PR 새로고침"
             onClick={() => void refresh()}
           >
@@ -998,7 +1005,7 @@ export function PullRequestDetailView({
               onChange={(event) => setDraft(event.target.value)}
               placeholder="댓글 추가"
             />
-            <button type="submit" disabled={posting.has("comment")}>
+            <button type="submit" className="text-button" disabled={posting.has("comment")}>
               댓글 게시
             </button>
           </form>
@@ -1168,6 +1175,7 @@ export function PullRequestDetailView({
                     <nav>
                       <button
                         type="button"
+                        className="icon-button"
                         onClick={() => moveFile(-1)}
                         disabled={filteredFiles.length < 2}
                         aria-label="이전 파일"
@@ -1176,6 +1184,7 @@ export function PullRequestDetailView({
                       </button>
                       <button
                         type="button"
+                        className="icon-button"
                         onClick={() => moveFile(1)}
                         disabled={filteredFiles.length < 2}
                         aria-label="다음 파일"
@@ -1266,6 +1275,7 @@ export function PullRequestDetailView({
             >
               <button
                 type="button"
+                className="text-button compact"
                 aria-expanded={annotationDrawerOpen}
                 aria-controls="pr-annotation-drawer"
                 onClick={() => setAnnotationDrawerOpen((open) => !open)}
@@ -1285,7 +1295,7 @@ export function PullRequestDetailView({
               </small>
               <button
                 type="button"
-                className="primary"
+                className="text-button compact primary"
                 disabled={
                   annotationBusy ||
                   draftAnnotationCount === 0 ||
@@ -1311,6 +1321,7 @@ export function PullRequestDetailView({
                   </div>
                   <button
                     type="button"
+                    className="icon-button"
                     aria-label="Line notes 이력 닫기"
                     onClick={() => setAnnotationDrawerOpen(false)}
                   >
@@ -1329,6 +1340,7 @@ export function PullRequestDetailView({
                           <header>
                             <button
                               type="button"
+                              className="text-button link"
                               onClick={() => {
                                 setSelectedPath(annotation.path);
                                 setPendingLine({
@@ -1356,6 +1368,7 @@ export function PullRequestDetailView({
                               {annotation.status === "sent" ? (
                                 <button
                                   type="button"
+                                  className="text-button compact"
                                   disabled={annotationBusy}
                                   onClick={() =>
                                     void resendAnnotation(annotation)
@@ -1366,6 +1379,7 @@ export function PullRequestDetailView({
                               ) : null}
                               <button
                                 type="button"
+                                className="text-button compact"
                                 disabled={annotationBusy}
                                 onClick={() =>
                                   void deleteAnnotation(annotation)

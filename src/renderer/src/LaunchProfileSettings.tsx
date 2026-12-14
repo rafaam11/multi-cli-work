@@ -40,8 +40,8 @@ export function LaunchProfileSettings() {
     <ul className="settings-list launch-profile-list">{profiles.map(profile => <li key={profile.id} className="settings-row">
       <SlidersHorizontal size={16} aria-hidden="true" />
       <span className="settings-list-copy"><strong>{profile.name}</strong><span className="settings-hint">{profile.agentId === "codex" ? "Codex" : "Claude Code"} · {profile.model ?? "CLI 기본 모델"} · {profile.effort ?? "기본 추론"}</span></span>
-      <button type="button" disabled={!writable} onClick={() => setDraft({ ...profile })} aria-label={`${profile.name} 편집`}>편집</button>
-      <button type="button" disabled={!writable} aria-label={`${profile.name} 삭제`} onClick={() => void run(() => window.multiCliWork.workbench.removeLaunchProfile(profile.id), () => { if (draft?.id === profile.id) setDraft(null); })}><Trash2 size={13} /></button>
+      <button type="button" className="text-button compact" disabled={!writable} onClick={() => setDraft({ ...profile })} aria-label={`${profile.name} 편집`}>편집</button>
+      <button type="button" className="icon-button" disabled={!writable} aria-label={`${profile.name} 삭제`} onClick={() => void run(() => window.multiCliWork.workbench.removeLaunchProfile(profile.id), () => { if (draft?.id === profile.id) setDraft(null); })}><Trash2 size={13} /></button>
     </li>)}</ul>
     {snapshot && !profiles.length ? <p className="settings-hint">프로필을 추가하면 새 세션과 팀 멤버별로 선택할 수 있습니다.</p> : null}
     {draft ? <form className="profile-editor" aria-label="시작 프로필 편집" onSubmit={event => {
@@ -54,7 +54,7 @@ export function LaunchProfileSettings() {
         <label>추론 수준<select aria-label="추론 수준" value={draft.effort ?? ""} onChange={event => setDraft({ ...draft, effort: event.target.value || null })}><option value="">CLI 기본값</option>{(draft.agentId === "codex" ? CODEX_EFFORTS : CLAUDE_EFFORTS).map(effort => <option key={effort}>{effort}</option>)}</select></label>
       </fieldset>
       <p className="settings-hint">선택한 모델과 설치된 CLI가 지원하는 수준을 사용하세요. 모델·추론 지원 여부는 실행 시 CLI가 확인합니다.</p>
-      <div className="profile-editor-actions"><span /><button type="button" disabled={busy} onClick={() => setDraft(null)}>취소</button><button type="submit" className="primary" disabled={!writable || !draft.name.trim()}>프로필 저장</button></div>
-    </form> : <button type="button" disabled={!writable || profiles.length >= 50} onClick={() => setDraft({ id: crypto.randomUUID(), name: "새 프로필", agentId: "codex", model: null, effort: null })}><Plus size={13} /> 새 시작 프로필</button>}
+      <div className="profile-editor-actions"><span /><button type="button" className="text-button" disabled={busy} onClick={() => setDraft(null)}>취소</button><button type="submit" className="text-button primary" disabled={!writable || !draft.name.trim()}>프로필 저장</button></div>
+    </form> : <button type="button" className="text-button compact" disabled={!writable || profiles.length >= 50} onClick={() => setDraft({ id: crypto.randomUUID(), name: "새 프로필", agentId: "codex", model: null, effort: null })}><Plus size={13} /> 새 시작 프로필</button>}
   </section>;
 }

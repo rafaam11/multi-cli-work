@@ -54,7 +54,7 @@ export function RecordsPanel({ hidden, projectId, projectLabel, sessions, select
   return <section hidden={hidden} className="records-panel" aria-label="폴더 기록">
     {!projectId ? <p className="records-empty">폴더를 선택하면 기록을 표시합니다.</p> : <>
       <header className="records-heading"><h2>{projectLabel ?? "현재 폴더"}</h2><span>기록</span></header>
-      {error ? <p className="records-error" role="alert">전달 상태를 읽지 못했습니다: {error}<button type="button" onClick={() => setRetry(value => value + 1)}>전달 상태 다시 불러오기</button></p> : null}
+      {error ? <p className="records-error" role="alert">전달 상태를 읽지 못했습니다: {error}<button type="button" className="text-button compact" onClick={() => setRetry(value => value + 1)}>전달 상태 다시 불러오기</button></p> : null}
       {pending.length > 0 ? <section className="records-deliveries" aria-label="전달 대기 및 실패">
         <button type="button" className="records-disclosure" aria-expanded={deliveriesOpen} onClick={() => setDeliveriesOpen(value => !value)}>
           {deliveriesOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -64,7 +64,7 @@ export function RecordsPanel({ hidden, projectId, projectLabel, sessions, select
           const session = sessions.find(candidate => candidate.id === record.to);
           return <li key={record.id}><button type="button" className="record-session-link" disabled={!session} onClick={() => session && onFocusSession(session)}>{session ? memberName(session) : "종료된 세션"}</button>
             <span>{record.state === "held" ? holdReasonLabel(record.reason) : record.reason ?? "전달 실패"}</span><pre>{record.text}</pre></li>;
-        })}</ul><button type="button" className="records-manage" onClick={onManageDeliveries}>전달 관리 열기</button></> : null}
+        })}</ul><button type="button" className="text-button compact records-manage" onClick={onManageDeliveries}>전달 관리 열기</button></> : null}
       </section> : null}
       {scopedSelected ? <section className="records-activity">
         <button type="button" className="records-disclosure" aria-label={`상세 활동 ${activityOpen ? "접기" : "펼치기"}`} aria-expanded={activityOpen} onClick={() => setActivityOpen(value => !value)}>
@@ -72,7 +72,7 @@ export function RecordsPanel({ hidden, projectId, projectLabel, sessions, select
         </button>
         <SessionActivityPanel hidden={hidden || !activityOpen} sessions={sessions} activity={activityLog} selected={scopedSelected} indicators={indicators} onFocusSession={onFocusSession} />
       </section> : null}
-      {messages.error ? <p className="records-error" role="alert">메시지를 읽지 못했습니다: {messages.error}<button type="button" onClick={messages.reload}>메시지 다시 불러오기</button></p> : null}
+      {messages.error ? <p className="records-error" role="alert">메시지를 읽지 못했습니다: {messages.error}<button type="button" className="text-button compact" onClick={messages.reload}>메시지 다시 불러오기</button></p> : null}
       {!messages.ready && !messages.error ? <p className="records-empty">메시지 불러오는 중…</p> : null}
       {messages.ready && messages.messages.length === 0 ? <p className="records-empty">아직 메시지가 없습니다.<small>세션 간 메시지와 앱에서 전달한 요청이 여기에 모입니다.</small></p> : null}
       <div className="records-feed">{[...messages.messages].reverse().map(message => <RecordMessage key={message.id} message={message} sessions={sessions} deliveries={records} onFocusSession={onFocusSession} />)}</div>

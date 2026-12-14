@@ -135,10 +135,10 @@ export function WorkProjectCreateDialog({
       <div className="confirm-dialog work-project-create-dialog" role="dialog" aria-modal="true" aria-label="업무 프로젝트 만들기">
         <h2>업무 프로젝트 만들기</h2>
         <div className="worktree-mode-tabs" role="tablist" aria-label="만드는 방식">
-          <button type="button" role="tab" aria-selected={mode === "new"} onClick={() => setMode("new")}>
+          <button type="button" className="text-button" role="tab" aria-selected={mode === "new"} onClick={() => setMode("new")}>
             새로 만들기
           </button>
-          <button type="button" role="tab" aria-selected={mode === "drive"} onClick={() => setMode("drive")}>
+          <button type="button" className="text-button" role="tab" aria-selected={mode === "drive"} onClick={() => setMode("drive")}>
             드라이브에서 가져오기{unlinked.length > 0 ? ` (${unlinked.length})` : ""}
           </button>
         </div>
@@ -151,7 +151,7 @@ export function WorkProjectCreateDialog({
           >
             <label>
               구분
-              <select aria-label="구분" value={category} onChange={(event) => changeCategory(event.target.value)}>
+              <select className="text-field" aria-label="구분" value={category} onChange={(event) => changeCategory(event.target.value)}>
                 {categories.map((option) => (
                   <option key={option.name} value={option.name}>
                     {option.code ? `${option.code} · ${option.name}` : option.name}
@@ -162,6 +162,7 @@ export function WorkProjectCreateDialog({
             <label>
               이름
               <input
+                className="text-field"
                 aria-label="이름"
                 autoFocus
                 placeholder="예: 보건의료과제"
@@ -196,10 +197,10 @@ export function WorkProjectCreateDialog({
               </p>
             ) : null}
             <footer className="confirm-dialog-actions">
-              <button type="button" onClick={onClose}>
+              <button type="button" className="text-button" onClick={onClose}>
                 취소
               </button>
-              <button type="submit" disabled={finalName.length === 0 || pending}>
+              <button type="submit" className="text-button primary" disabled={finalName.length === 0 || pending}>
                 {pending ? "만드는 중…" : "만들기"}
               </button>
             </footer>
@@ -239,10 +240,10 @@ export function WorkProjectCreateDialog({
               </p>
             ) : null}
             <footer className="confirm-dialog-actions">
-              <button type="button" onClick={onClose}>
+              <button type="button" className="text-button" onClick={onClose}>
                 취소
               </button>
-              <button type="submit" disabled={picked.size === 0 || pending || unlinked.length === 0}>
+              <button type="submit" className="text-button primary" disabled={picked.size === 0 || pending || unlinked.length === 0}>
                 {pending ? "가져오는 중…" : `${picked.size}개 가져오기`}
               </button>
             </footer>

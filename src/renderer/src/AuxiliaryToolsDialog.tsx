@@ -40,7 +40,7 @@ export function AuxiliaryToolsDialog({ tool, sessions, onFocusSession, onClose }
     <div ref={dialog} className="confirm-dialog auxiliary-tools-dialog" role="dialog" aria-modal="true" aria-label={tool === "prompts" ? "프롬프트 라이브러리" : "보류 메시지 관리"} tabIndex={-1}>
       <PromptWorkbench hidden={tool !== "prompts"} sessions={sessions} onFocusSession={session => { onFocusSession(session); onClose(); }} />
       <DeliveryPanel hidden={tool !== "deliveries"} sessions={sessions} onFocusSession={session => { onFocusSession(session); onClose(); }} />
-      <footer className="confirm-dialog-actions"><button type="button" onClick={onClose}>닫기</button></footer>
+      <footer className="confirm-dialog-actions"><button type="button" className="text-button" onClick={onClose}>닫기</button></footer>
     </div>
   </div>, document.body);
 }

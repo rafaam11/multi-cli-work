@@ -327,7 +327,7 @@ export function CrossPcHandoffPanel({
             {plan?.state === "missing" && plan.cloneCommand ? (
               <div className="cross-pc-resume-clone">
                 <code>{plan.cloneCommand}</code>
-                <button type="button" onClick={() => copyText(plan.cloneCommand ?? "")}>
+                <button type="button" className="text-button" onClick={() => copyText(plan.cloneCommand ?? "")}>
                   clone 명령 복사
                 </button>
               </div>
@@ -341,7 +341,7 @@ export function CrossPcHandoffPanel({
             {plan?.state === "missing" || ready ? (
               <div className="cross-pc-resume-actions">
                 {plan?.state === "missing" ? (
-                  <button type="button" onClick={chooseFolder}>
+                  <button type="button" className="text-button" onClick={chooseFolder}>
                     폴더 직접 고르기
                   </button>
                 ) : null}
@@ -362,7 +362,7 @@ export function CrossPcHandoffPanel({
                     </select>
                   </label>
                 ) : null}
-                <button type="button" className="cross-pc-resume-start" disabled={!canResume} onClick={resume}>
+                <button type="button" className="text-button primary" disabled={!canResume} onClick={resume}>
                   {running ? "이어받는 중…" : "이 PC에서 이어받기"}
                 </button>
               </div>
@@ -375,18 +375,19 @@ export function CrossPcHandoffPanel({
               {copyStatus === "copied" ? "복사했습니다" : "복사하지 못했습니다"}
             </span>
           ) : null}
-          <button type="button" disabled={!result} onClick={copy}>
+          <button type="button" className="text-button" disabled={!result} onClick={copy}>
             인계문 복사
           </button>
           {remoteRegistered ? (
             <button
               type="button"
+              className="text-button"
               onClick={() => void Promise.resolve(window.multiCliWork.remoteHosts.open(hostId)).catch(() => undefined)}
             >
               원격으로 열기
             </button>
           ) : null}
-          <button type="button" onClick={onClose}>
+          <button type="button" className="text-button" onClick={onClose}>
             닫기
           </button>
         </footer>

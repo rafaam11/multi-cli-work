@@ -787,10 +787,10 @@ export function FileExplorer({
                 : ""}
             </p>
             <footer className="confirm-dialog-actions">
-              <button type="button" disabled={deleteRequest.busy} onClick={() => setDeleteRequest(null)}>
+              <button type="button" className="text-button" disabled={deleteRequest.busy} onClick={() => setDeleteRequest(null)}>
                 취소
               </button>
-              <button type="button" className="danger-button" disabled={deleteRequest.busy} onClick={confirmDelete}>
+              <button type="button" className="text-button danger" disabled={deleteRequest.busy} onClick={confirmDelete}>
                 {deleteRequest.busy ? "이동 중" : "휴지통으로 이동"}
               </button>
             </footer>

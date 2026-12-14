@@ -89,7 +89,7 @@ export function WorkProjectRepoSyncCard({ workProjectId }: { workProjectId: stri
     <section className="detail-card" aria-label="레포 최신화">
       <div className="detail-card-header">
         <h2>레포 최신화</h2>
-        <button type="button" onClick={() => void run()} disabled={running} aria-label="모든 레포 최신화">
+        <button type="button" className="text-button" onClick={() => void run()} disabled={running} aria-label="모든 레포 최신화">
           <RefreshCw size={14} className={running ? "spin" : undefined} />
           <span>{running ? "최신화 중…" : "모든 레포 최신화"}</span>
         </button>

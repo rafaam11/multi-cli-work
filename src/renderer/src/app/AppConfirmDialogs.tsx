@@ -34,10 +34,10 @@ export function WorktreeRemovalDialog({
         브랜치로 저장소에 남습니다.
       </p>
       <footer className="confirm-dialog-actions">
-        <button type="button" onClick={onCancel}>
+        <button type="button" className="text-button" onClick={onCancel}>
           취소
         </button>
-        <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>
+        <button type="button" className="text-button danger" disabled={busy} onClick={onConfirm}>
           제거
         </button>
       </footer>
@@ -68,10 +68,10 @@ export function WorktreeForceDialog({
           </pre>
         ) : null}
         <footer className="confirm-dialog-actions">
-          <button type="button" onClick={onCancel}>
+          <button type="button" className="text-button" onClick={onCancel}>
             취소
           </button>
-          <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>
+          <button type="button" className="text-button danger" disabled={busy} onClick={onConfirm}>
             스크립트 없이 제거
           </button>
         </footer>
@@ -82,10 +82,10 @@ export function WorktreeForceDialog({
     <ConfirmFrame label="Worktree 강제 제거" title="커밋되지 않은 변경이 있습니다">
       <p>{force.message} 강제 제거하면 이 변경은 되돌릴 수 없이 사라집니다.</p>
       <footer className="confirm-dialog-actions">
-        <button type="button" onClick={onCancel}>
+        <button type="button" className="text-button" onClick={onCancel}>
           취소
         </button>
-        <button type="button" className="danger-button" disabled={busy} onClick={onConfirm}>
+        <button type="button" className="text-button danger" disabled={busy} onClick={onConfirm}>
           변경을 버리고 강제 제거
         </button>
       </footer>
@@ -108,13 +108,13 @@ export function UnsavedFileDialog({
     <ConfirmFrame label="저장하지 않은 변경 사항" title={`${tab.name}에 저장하지 않은 변경 사항이 있습니다`}>
       <p>닫으면 이 변경 사항이 되돌릴 수 없이 사라집니다.</p>
       <footer className="confirm-dialog-actions">
-        <button type="button" onClick={onCancel}>
+        <button type="button" className="text-button" onClick={onCancel}>
           취소
         </button>
-        <button type="button" onClick={onSaveAndClose}>
+        <button type="button" className="text-button primary" onClick={onSaveAndClose}>
           저장 후 닫기
         </button>
-        <button type="button" className="danger-button" onClick={onDiscard}>
+        <button type="button" className="text-button danger" onClick={onDiscard}>
           변경 사항 버리기
         </button>
       </footer>
@@ -137,8 +137,8 @@ export function RunConfirmDialog({
       <p>{request.entry.relativePath}</p>
       {request.error ? <p className="file-viewer-error" role="alert">{request.error}</p> : null}
       <footer className="confirm-dialog-actions">
-        <button type="button" disabled={request.running} onClick={onCancel}>취소</button>
-        <button type="button" className="danger-button" disabled={request.running} onClick={onRun}>
+        <button type="button" className="text-button" disabled={request.running} onClick={onCancel}>취소</button>
+        <button type="button" className="text-button danger" disabled={request.running} onClick={onRun}>
           {request.running ? (run ? "실행 중" : "여는 중") : (run ? "실행" : "실행하고 열기")}
         </button>
       </footer>
@@ -166,10 +166,10 @@ export function FolderRemovalDialog({
         남습니다.
       </p>
       <footer className="confirm-dialog-actions">
-        <button type="button" onClick={onCancel}>
+        <button type="button" className="text-button" onClick={onCancel}>
           취소
         </button>
-        <button type="button" className="danger-button" onClick={onConfirm} disabled={busy}>
+        <button type="button" className="text-button danger" onClick={onConfirm} disabled={busy}>
           제거
         </button>
       </footer>

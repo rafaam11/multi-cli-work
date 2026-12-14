@@ -16,6 +16,7 @@ export function FolderTemplatePicker({ templates, value, onChange, className }: 
       <label>
         <span>폴더 템플릿</span>
         <select
+          className="text-field"
           aria-label="폴더 템플릿"
           value={selected?.id ?? ""}
           onChange={(event) => onChange(event.target.value.length > 0 ? event.target.value : null)}

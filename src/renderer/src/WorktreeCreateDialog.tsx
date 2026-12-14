@@ -75,29 +75,29 @@ export function WorktreeCreateDialog({ project, onCreated, onClose }: WorktreeCr
       <div className="confirm-dialog worktree-create-dialog" role="dialog" aria-modal="true" aria-label="Worktree 만들기">
         <h2>{projectName(project)}에 worktree 만들기</h2>
         <div className="worktree-mode-tabs" role="tablist" aria-label="생성 방식">
-          <button type="button" role="tab" aria-selected={mode === "new"} onClick={() => setMode("new")}>새 브랜치</button>
-          <button type="button" role="tab" aria-selected={mode === "existing"} onClick={() => setMode("existing")}>기존 브랜치</button>
+          <button type="button" className="text-button" role="tab" aria-selected={mode === "new"} onClick={() => setMode("new")}>새 브랜치</button>
+          <button type="button" className="text-button" role="tab" aria-selected={mode === "existing"} onClick={() => setMode("existing")}>기존 브랜치</button>
         </div>
         <form onSubmit={(event) => { event.preventDefault(); void submit(); }}>
           {mode === "new" ? <>
-            <label>브랜치 이름<input className="worktree-branch-input" aria-label="브랜치 이름" autoFocus value={branch} onChange={(event) => setBranch(event.target.value)} /></label>
-            <label>기준 ref<select aria-label="기준 ref" value={startPoint} onChange={(event) => setStartPoint(event.target.value)}>
+            <label>브랜치 이름<input className="text-field" aria-label="브랜치 이름" autoFocus value={branch} onChange={(event) => setBranch(event.target.value)} /></label>
+            <label>기준 ref<select className="text-field" aria-label="기준 ref" value={startPoint} onChange={(event) => setStartPoint(event.target.value)}>
               {[options.defaultStartPoint, ...options.localBranches, ...options.remoteBranches].filter((value, index, all) => all.indexOf(value) === index).map((ref) => <option key={ref}>{ref}</option>)}
             </select></label>
           </> : <>
-            <input aria-label="브랜치 검색" placeholder="로컬·원격 브랜치 검색" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus />
-            <select aria-label="기존 브랜치" size={Math.min(7, Math.max(2, refs.length))} value={selectedRef} onChange={(event) => {
+            <input className="text-field" aria-label="브랜치 검색" placeholder="로컬·원격 브랜치 검색" value={search} onChange={(event) => setSearch(event.target.value)} autoFocus />
+            <select className="text-field" aria-label="기존 브랜치" size={Math.min(7, Math.max(2, refs.length))} value={selectedRef} onChange={(event) => {
               const value = event.target.value; setSelectedRef(value);
               const ref = refs.find((item) => `${item.kind}:${item.name}` === value);
               if (ref?.kind === "remote") setLocalBranch(shortRemoteBranch(ref.name));
             }}>
               {refs.map((ref) => { const used = ref.kind === "local" && options.checkedOutBranches.includes(ref.name); return <option key={`${ref.kind}:${ref.name}`} value={`${ref.kind}:${ref.name}`} disabled={used}>{ref.kind === "local" ? "로컬" : "원격"} · {ref.name}{used ? " (사용 중)" : ""}</option>; })}
             </select>
-            {selected?.kind === "remote" ? <label>로컬 브랜치 이름<input aria-label="로컬 브랜치 이름" value={localBranch} onChange={(event) => setLocalBranch(event.target.value)} /></label> : null}
+            {selected?.kind === "remote" ? <label>로컬 브랜치 이름<input className="text-field" aria-label="로컬 브랜치 이름" value={localBranch} onChange={(event) => setLocalBranch(event.target.value)} /></label> : null}
           </>}
           {previewPath ? <p className="worktree-path-preview" title={previewPath}>생성 경로: {previewPath}</p> : null}
           {error ? <p className="detail-save-error" role="alert">{error}</p> : null}
-          <footer className="confirm-dialog-actions"><button type="button" onClick={onClose}>취소</button><button type="submit" disabled={!targetBranch || pending}>{pending ? "만드는 중…" : "만들기"}</button></footer>
+          <footer className="confirm-dialog-actions"><button type="button" className="text-button" onClick={onClose}>취소</button><button type="submit" className="text-button primary" disabled={!targetBranch || pending}>{pending ? "만드는 중…" : "만들기"}</button></footer>
         </form>
       </div>
     </div>

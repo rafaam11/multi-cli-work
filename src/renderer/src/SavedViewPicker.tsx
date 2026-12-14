@@ -55,14 +55,14 @@ export function SavedViewPicker({ current, onApply }: {
         <form onSubmit={event => { event.preventDefault(); void run(() => window.multiCliWork.workbench.saveView({ ...current,
           layoutId: isAutoLayout(current.layoutId) ? "auto" : layoutById(current.layoutId)?.id ?? "auto", id: crypto.randomUUID(), name: name.trim() })); }}>
           <label>배치 이름<input autoFocus maxLength={40} value={name} disabled={busy} onChange={event => setName(event.target.value)} placeholder="예: 구현 + 리뷰" /></label>
-          <button type="submit" disabled={!writable || !name.trim() || views.length >= 30}>현재 배치 저장</button>
+          <button type="submit" className="text-button primary" disabled={!writable || !name.trim() || views.length >= 30}>현재 배치 저장</button>
         </form>
         <ul className="saved-view-list">{views.map(view => <li key={view.id}>
           <button type="button" disabled={busy} onClick={() => { onApply(view); setOpen(false); }}><strong>{view.name}</strong><span>{isAutoLayout(view.layoutId) ? "자동" : layoutById(view.layoutId)?.label} · 패널 상태 복원</span></button>
-          <button type="button" disabled={!writable} aria-label={`${view.name} 배치 삭제`} onClick={() => void run(() => window.multiCliWork.workbench.removeView(view.id))}><Trash2 size={14} /></button>
+          <button type="button" className="icon-button" disabled={!writable} aria-label={`${view.name} 배치 삭제`} onClick={() => void run(() => window.multiCliWork.workbench.removeView(view.id))}><Trash2 size={14} /></button>
         </li>)}</ul>
         {snapshot && !views.length ? <p>저장된 배치가 없습니다.</p> : null}
-        <footer className="confirm-dialog-actions"><button type="button" disabled={busy} onClick={() => setOpen(false)}>닫기</button></footer>
+        <footer className="confirm-dialog-actions"><button type="button" className="text-button" disabled={busy} onClick={() => setOpen(false)}>닫기</button></footer>
       </section>
     </div>, document.body) : null}
   </>;

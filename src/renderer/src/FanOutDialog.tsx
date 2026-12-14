@@ -96,6 +96,7 @@ export function FanOutDialog({ projectName, targets, templates = [], onSaveTempl
             {chosen ? (
               <button
                 type="button"
+                className="text-button"
                 aria-label="템플릿 삭제"
                 onClick={() => {
                   onSaveTemplates(templates.filter((template) => template.name !== chosen));
@@ -108,6 +109,7 @@ export function FanOutDialog({ projectName, targets, templates = [], onSaveTempl
             {naming === null ? (
               <button
                 type="button"
+                className="text-button"
                 disabled={prompt.trim().length === 0}
                 onClick={() => setNaming(chosen)}
               >
@@ -133,7 +135,7 @@ export function FanOutDialog({ projectName, targets, templates = [], onSaveTempl
                     }
                   }}
                 />
-                <button type="button" disabled={(naming ?? "").trim().length === 0} onClick={saveTemplate}>
+                <button type="button" className="text-button" disabled={(naming ?? "").trim().length === 0} onClick={saveTemplate}>
                   저장
                 </button>
               </>
@@ -170,10 +172,10 @@ export function FanOutDialog({ projectName, targets, templates = [], onSaveTempl
         )}
         <footer className="confirm-dialog-actions">
           {sendError ? <p role="alert">{sendError}</p> : null}
-          <button type="button" onClick={onClose}>
+          <button type="button" className="text-button" onClick={onClose}>
             취소
           </button>
-          <button type="button" disabled={!sendable || sending} onClick={send}>
+          <button type="button" className="text-button primary" disabled={!sendable || sending} onClick={send}>
             {selected.size}개 세션에 전송
           </button>
         </footer>

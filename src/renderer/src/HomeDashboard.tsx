@@ -351,7 +351,7 @@ export function HomeDashboard({
               {TOOL_COMMANDS.map((tool) => {
                 const installed = Boolean(findAgent(agents, TOOL_AGENT_ID[tool])?.available);
                 return (
-                  <button key={tool} type="button" disabled={!installed || pendingAction} onClick={() => onStartTool(tool)}>
+                  <button key={tool} type="button" className="text-button" disabled={!installed || pendingAction} onClick={() => onStartTool(tool)}>
                     <Wrench size={13} />
                     <span>{toolDetails[tool].menuLabel}</span>
                   </button>
@@ -361,12 +361,13 @@ export function HomeDashboard({
             <div className="app-update-row">
               <span className={`update-status ${updaterStatus.state}`}>{updaterStatusLabel(updaterStatus)}</span>
               {updaterStatus.state === "installFailed" ? (
-                <button type="button" title="자동 설치가 적용되지 않았습니다 — 릴리스 페이지에서 Setup.exe를 받아 실행하세요" onClick={() => void window.multiCliWork.updates.openReleases()}>
+                <button type="button" className="text-button compact" title="자동 설치가 적용되지 않았습니다 — 릴리스 페이지에서 Setup.exe를 받아 실행하세요" onClick={() => void window.multiCliWork.updates.openReleases()}>
                   수동 설치
                 </button>
               ) : (
                 <button
                   type="button"
+                  className="text-button compact"
                   disabled={updaterBusy}
                   onClick={() =>
                     void (updaterDownloaded ? window.multiCliWork.updates.install() : window.multiCliWork.updates.check())
@@ -470,11 +471,11 @@ export function HomeDashboard({
               <span>v{appVersion}</span>
             </p>
             <div className="app-shortcut-row">
-              <button type="button" onClick={() => void window.multiCliWork.updates.openReleases()}>
+              <button type="button" className="text-button" onClick={() => void window.multiCliWork.updates.openReleases()}>
                 <GitHubIcon size={13} />
                 <span>릴리스 노트</span>
               </button>
-              <button type="button" onClick={() => void window.multiCliWork.updates.openRepository()}>
+              <button type="button" className="text-button" onClick={() => void window.multiCliWork.updates.openRepository()}>
                 <GitHubIcon size={13} />
                 <span>GitHub 저장소</span>
               </button>

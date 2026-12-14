@@ -358,6 +358,7 @@ export function WorkProjectDetailPage({
                 </span>
                 <button
                   type="button"
+                  className="text-button compact"
                   onClick={() => {
                     setName(suggestedName);
                     void save({ name: suggestedName });
@@ -413,11 +414,11 @@ export function WorkProjectDetailPage({
             </ul>
           )}
           <div className="detail-actions-row">
-            <button type="button" disabled={pending} onClick={() => void addMemberFolder("repo")}>
+            <button type="button" className="text-button" disabled={pending} onClick={() => void addMemberFolder("repo")}>
               <FolderPlus size={14} />
               <span>레포 추가</span>
             </button>
-            <button type="button" disabled={pending} onClick={() => void addMemberFolder("docs")}>
+            <button type="button" className="text-button" disabled={pending} onClick={() => void addMemberFolder("docs")}>
               <BookOpen size={14} />
               <span>다른 문서 폴더 추가</span>
             </button>
@@ -426,7 +427,7 @@ export function WorkProjectDetailPage({
             <p className="work-project-teams-root">
               <TeamsIcon size={13} className="brand-icon-teams" />
               팀즈 동기화 루트(이전 설정): <span title={teamsSyncRoot}>{teamsSyncRoot}</span>
-              <button type="button" onClick={() => void clearTeamsRoot()}>
+              <button type="button" className="text-button compact" onClick={() => void clearTeamsRoot()}>
                 해제
               </button>
             </p>
@@ -458,7 +459,7 @@ export function WorkProjectDetailPage({
             {localFolders.map((folder, index) => (
               <div className="work-project-local-row" key={index}>
                 <input
-                  className="link-label-input"
+                  className="text-field link-label-input"
                   type="text"
                   value={folder.label}
                   placeholder="자료 폴더"
@@ -468,6 +469,7 @@ export function WorkProjectDetailPage({
                 />
                 <input
                   type="text"
+                  className="text-field"
                   value={folder.path}
                   placeholder="D:\data\프로젝트"
                   aria-label={`참고 폴더 ${index + 1} 경로`}
@@ -562,7 +564,7 @@ export function WorkProjectDetailPage({
         <section className="detail-card" aria-label="프로젝트 관리">
           <h2>관리</h2>
           <div className="detail-actions-row">
-            <button type="button" className="danger-button" onClick={onRemoveWorkProject}>
+            <button type="button" className="text-button danger" onClick={onRemoveWorkProject}>
               <Trash2 size={14} />
               <span>프로젝트 삭제</span>
             </button>

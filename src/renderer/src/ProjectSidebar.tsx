@@ -1372,7 +1372,7 @@ export function ProjectSidebar({
           <TriangleAlert size={13} />
           <span>{snapshot.warning}</span>
           {!snapshot.writable && snapshot.source === "backup" ? (
-            <button type="button" onClick={onRestoreBackup} aria-label="백업에서 레지스트리 복구">
+            <button type="button" className="text-button compact" onClick={onRestoreBackup} aria-label="백업에서 레지스트리 복구">
               복구
             </button>
           ) : null}

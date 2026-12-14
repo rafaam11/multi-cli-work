@@ -27,11 +27,20 @@ describe("useConfirmDialog", () => {
 
     const dialog = screen.getByRole("dialog", { name: "정리할까요?" });
     expect(dialog).toHaveTextContent("리뷰가 확인되지 않았습니다");
-    expect(screen.getByRole("button", { name: "정리" })).toHaveClass("danger-button");
+    expect(screen.getByRole("button", { name: "정리" })).toHaveClass("text-button", "danger");
     fireEvent.click(screen.getByRole("button", { name: "정리" }));
 
     await expect(answer!).resolves.toBe(true);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("marks the button that carries an ordinary request out, and leaves 취소 plain", () => {
+    render(<Host />);
+    act(() => {
+      void ask!({ ...request, danger: false });
+    });
+    expect(screen.getByRole("button", { name: "정리" })).toHaveClass("text-button", "primary");
+    expect(screen.getByRole("button", { name: "취소" })).not.toHaveClass("primary");
   });
 
   it("treats 취소 and Escape as no", async () => {

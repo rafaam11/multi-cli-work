@@ -100,6 +100,7 @@ export function RemoteSettings({ settings }: { settings: AppSettings }) {
       <div className="settings-row">
         <label htmlFor="settings-remote-port">포트</label>
         <input
+          className="text-field"
           id="settings-remote-port"
           inputMode="numeric"
           value={portDraft}
@@ -122,7 +123,7 @@ export function RemoteSettings({ settings }: { settings: AppSettings }) {
       <h3>기기</h3>
       <div className="settings-row">
         <span>새 기기 페어링</span>
-        <button type="button" disabled={!listening} onClick={issueCode}>
+        <button type="button" className="text-button compact" disabled={!listening} onClick={issueCode}>
           기기 추가
         </button>
       </div>
@@ -144,6 +145,7 @@ export function RemoteSettings({ settings }: { settings: AppSettings }) {
             다른 PC에서는 설정 ▸ 원격 ▸ PC 추가에 아래 링크를 붙여 넣거나, 위 주소와 코드를 입력합니다.{" "}
             <button
               type="button"
+              className="text-button compact"
               onClick={() => {
                 window.multiCliWork.clipboard
                   .writeText(pairing.pairUri)
@@ -162,7 +164,7 @@ export function RemoteSettings({ settings }: { settings: AppSettings }) {
             {device.name}
             <small className="settings-hint"> · {formatTime(device.lastSeenAt)}</small>
           </span>
-          <button type="button" aria-label={`${device.name} 연결 해제`} onClick={() => revoke(device.deviceId)}>
+          <button type="button" className="text-button compact" aria-label={`${device.name} 연결 해제`} onClick={() => revoke(device.deviceId)}>
             연결 해제
           </button>
         </div>

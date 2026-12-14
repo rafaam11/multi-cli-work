@@ -59,7 +59,7 @@ export function PromptWorkbench({ hidden, sessions, onFocusSession }: {
           update(await window.multiCliWork.workbench.importPrompts(await file.text())); setNotice("라이브러리를 가져왔습니다.");
         });
       }} /></label>
-      <button type="button" disabled={busy || !snapshot || Boolean(snapshot.warning)} onClick={() => void perform(async () => {
+      <button type="button" className="text-button compact" disabled={busy || !snapshot || Boolean(snapshot.warning)} onClick={() => void perform(async () => {
         const file = await window.multiCliWork.workbench.exportPrompts(); if (file) setNotice("라이브러리를 내보냈습니다.");
       })}>라이브러리 내보내기</button>
     </details>
@@ -70,9 +70,9 @@ export function PromptWorkbench({ hidden, sessions, onFocusSession }: {
     </li>)}</ul>
     <label>프롬프트<textarea disabled={busy} value={text} maxLength={8000} onChange={event => setText(event.target.value)} placeholder="요청 또는 인계할 내용을 작성하세요" /></label>
     <div className="delivery-actions">
-      <button type="button" disabled={!writable || !target} onClick={() => void perform(async () => { update(await window.multiCliWork.workbench.saveDraft(target, text)); setNotice("초안을 저장했습니다."); })}>초안 저장</button>
-      <button type="button" disabled={busy || !text} onClick={() => void perform(async () => { await window.multiCliWork.clipboard.writeText(text); setNotice("복사했습니다."); })}>복사</button>
-      <button type="button" disabled={busy || !selected || !text.trim()} onClick={() => void perform(async () => {
+      <button type="button" className="text-button compact" disabled={!writable || !target} onClick={() => void perform(async () => { update(await window.multiCliWork.workbench.saveDraft(target, text)); setNotice("초안을 저장했습니다."); })}>초안 저장</button>
+      <button type="button" className="text-button compact" disabled={busy || !text} onClick={() => void perform(async () => { await window.multiCliWork.clipboard.writeText(text); setNotice("복사했습니다."); })}>복사</button>
+      <button type="button" className="text-button compact" disabled={busy || !selected || !text.trim()} onClick={() => void perform(async () => {
         if (!selected) return;
         const result = await window.multiCliWork.deliveries.send(selected.id, text);
         setNotice(result.recordingWarning ?? "전달 큐에 등록했습니다. 기록 탭에서 상태를 확인할 수 있습니다.");
@@ -83,14 +83,14 @@ export function PromptWorkbench({ hidden, sessions, onFocusSession }: {
       <label>이름<input disabled={busy} maxLength={40} value={name} onChange={event => setName(event.target.value)} /></label>
       <label>태그 (쉼표로 구분)<input disabled={busy} value={tags} onChange={event => setTags(event.target.value)} /></label>
       <label>CLI 범위<select disabled={busy} value={agentId} onChange={event => setAgentId(event.target.value)}><option value="">공통</option><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
-      <button type="button" disabled={!writable || !name.trim() || !text.trim()} onClick={() => void perform(async () => {
+      <button type="button" className="text-button compact" disabled={!writable || !name.trim() || !text.trim()} onClick={() => void perform(async () => {
         const id = editingId ?? crypto.randomUUID();
         update(await window.multiCliWork.workbench.savePrompt({ id, name: name.trim(), text, tags: tags.split(",").map(tag => tag.trim()).filter(Boolean), favorite: snapshot?.state.prompts.find(prompt => prompt.id === id)?.favorite ?? false, agentId: agentId || null }));
         setEditingId(id); setNotice("프롬프트를 저장했습니다.");
       })}>{editingId ? "프롬프트 수정 저장" : "새 프롬프트 저장"}</button>
-      <button type="button" disabled={busy} onClick={() => { setEditingId(null); setName(""); setTags(""); }}>새 항목으로 작성</button>
+      <button type="button" className="text-button compact" disabled={busy} onClick={() => { setEditingId(null); setName(""); setTags(""); }}>새 항목으로 작성</button>
     </details>
     {selected && COMMANDS[selected.kind] ? <details><summary>{selected.kind === "codex" ? "Codex" : "Claude Code"} 명령 도우미</summary><p>명령을 복사한 뒤 터미널에서 실행합니다. 설치된 CLI의 지원 여부는 /help에서 확인하세요.</p><div className="delivery-actions">{COMMANDS[selected.kind].map(item =>
-      <button key={item.command} type="button" disabled={busy} title={item.command} onClick={() => void perform(async () => { await window.multiCliWork.clipboard.writeText(item.command); onFocusSession(selected); setNotice(`${item.command} 복사됨`); })}>{item.label}</button>)}</div></details> : null}
+      <button key={item.command} type="button" className="text-button compact" disabled={busy} title={item.command} onClick={() => void perform(async () => { await window.multiCliWork.clipboard.writeText(item.command); onFocusSession(selected); setNotice(`${item.command} 복사됨`); })}>{item.label}</button>)}</div></details> : null}
   </section>;
 }

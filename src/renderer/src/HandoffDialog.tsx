@@ -23,7 +23,7 @@ export function HandoffDialog({ source, sessions, selection, onClose, onDone }: 
     <label>관련 파일 경로<input disabled={busy} maxLength={1000} value={paths} onChange={event => setPaths(event.target.value)} /></label>
     <details><summary>전송 내용 미리보기 ({text.length}/8000)</summary><pre>{text}</pre></details>
     {error ? <p role="alert">{error}</p> : null}
-    <footer className="confirm-dialog-actions"><button type="button" disabled={busy} onClick={onClose}>취소</button><button type="button" disabled={busy || !target || !request.trim() || text.length > 8000 || !source.projectId} onClick={() => {
+    <footer className="confirm-dialog-actions"><button type="button" className="text-button" disabled={busy} onClick={onClose}>취소</button><button type="button" className="text-button primary" disabled={busy || !target || !request.trim() || text.length > 8000 || !source.projectId} onClick={() => {
       if (!source.projectId) return;
       setBusy(true); setError(null);
       void window.multiCliWork.board.post({ projectId: source.projectId, text, mentions: [target] }).then(onDone).catch(cause => setError(String(cause))).finally(() => setBusy(false));

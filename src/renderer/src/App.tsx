@@ -2429,6 +2429,7 @@ export function App() {
                 <span>폴더를 찾을 수 없습니다</span>
                 <button
                   type="button"
+                  className="text-button compact"
                   onClick={relinkSelectedProject}
                   disabled={Boolean(snapshot && !snapshot.writable)}
                   aria-label="누락된 폴더 다시 연결"

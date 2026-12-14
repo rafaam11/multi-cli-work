@@ -28,16 +28,17 @@ export function UpdateBadge() {
       <span className="app-version">{version ? `v${version}` : ""}</span>
       <span className={`update-status ${status.state}`}>{updaterStatusLabel(status)}</span>
       {status.state === "installFailed" ? (
-        <button type="button" title="자동 설치가 적용되지 않았습니다 — 릴리스 페이지에서 Setup.exe를 받아 실행하세요" onClick={() => void window.multiCliWork.updates.openReleases()}>
+        <button type="button" className="text-button compact" title="자동 설치가 적용되지 않았습니다 — 릴리스 페이지에서 Setup.exe를 받아 실행하세요" onClick={() => void window.multiCliWork.updates.openReleases()}>
           수동 설치
         </button>
       ) : status.state === "error" ? (
-        <button type="button" onClick={() => void window.multiCliWork.updates.openReleases()}>
+        <button type="button" className="text-button compact" onClick={() => void window.multiCliWork.updates.openReleases()}>
           릴리스
         </button>
       ) : (
         <button
           type="button"
+          className="text-button compact"
           disabled={busy}
           title={downloaded ? "업데이트를 설치하려면 앱을 재시작하세요" : "업데이트 확인"}
           onClick={() =>

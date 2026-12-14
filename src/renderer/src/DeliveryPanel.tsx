@@ -47,16 +47,16 @@ export function DeliveryPanel({ hidden, sessions, onFocusSession }: {
     <ol className="delivery-list">{[...records.filter(record => record.state === "held"), ...records.filter(record => record.state !== "held").reverse()].map(record => {
       const session = sessions.find(candidate => candidate.id === record.to);
       return <li key={record.id} className={`delivery-card delivery-${record.state}`}>
-        <div className="delivery-heading"><button type="button" disabled={!session} onClick={() => session && onFocusSession(session)}>{session?.name || session?.title || session?.kind || "종료된 세션"}</button><span>{STATES[record.state]}</span></div>
+        <div className="delivery-heading"><button type="button" className="text-button compact" disabled={!session} onClick={() => session && onFocusSession(session)}>{session?.name || session?.title || session?.kind || "종료된 세션"}</button><span>{STATES[record.state]}</span></div>
         <time dateTime={new Date(record.createdAt).toISOString()}>{new Date(record.createdAt).toLocaleTimeString()}</time>
-        {editing === record.id ? <textarea aria-label="보류 메시지 수정" maxLength={8000} value={text} onChange={event => setText(event.target.value)} /> : <pre>{record.text}</pre>}
+        {editing === record.id ? <textarea className="text-field" aria-label="보류 메시지 수정" maxLength={8000} value={text} onChange={event => setText(event.target.value)} /> : <pre>{record.text}</pre>}
         {record.reason ? <p>{REASONS[record.reason] ?? record.reason}</p> : null}
         {record.state === "held" ? <div className="delivery-actions">
-          <button type="button" disabled={busy} aria-label="같은 대상의 앞 메시지로 이동" onClick={() => void perform(() => window.multiCliWork.deliveries.move(record.id, "up"))}>↑</button>
-          <button type="button" disabled={busy} aria-label="같은 대상의 뒤 메시지로 이동" onClick={() => void perform(() => window.multiCliWork.deliveries.move(record.id, "down"))}>↓</button>
-          {editing === record.id ? <><button type="button" disabled={busy || !text.trim()} onClick={() => void perform(() => window.multiCliWork.deliveries.edit(record.id, text))}>저장</button><button type="button" disabled={busy} onClick={() => setEditing(null)}>수정 닫기</button></> : <button type="button" disabled={busy} onClick={() => { setEditing(record.id); setText(record.text); }}>수정</button>}
-          <button type="button" disabled={busy} onClick={() => void perform(() => window.multiCliWork.deliveries.drop(record.id))}>전달 취소</button>
-          <button type="button" disabled={busy} title="응답 중 보류만 해제합니다. 사용자 입력·승인·대화상자 보호는 유지됩니다." onClick={() => void perform(() => window.multiCliWork.deliveries.sendNow(record.id))}>지금 전달</button>
+          <button type="button" className="text-button compact" disabled={busy} aria-label="같은 대상의 앞 메시지로 이동" onClick={() => void perform(() => window.multiCliWork.deliveries.move(record.id, "up"))}>↑</button>
+          <button type="button" className="text-button compact" disabled={busy} aria-label="같은 대상의 뒤 메시지로 이동" onClick={() => void perform(() => window.multiCliWork.deliveries.move(record.id, "down"))}>↓</button>
+          {editing === record.id ? <><button type="button" className="text-button compact" disabled={busy || !text.trim()} onClick={() => void perform(() => window.multiCliWork.deliveries.edit(record.id, text))}>저장</button><button type="button" className="text-button compact" disabled={busy} onClick={() => setEditing(null)}>수정 닫기</button></> : <button type="button" className="text-button compact" disabled={busy} onClick={() => { setEditing(record.id); setText(record.text); }}>수정</button>}
+          <button type="button" className="text-button compact" disabled={busy} onClick={() => void perform(() => window.multiCliWork.deliveries.drop(record.id))}>전달 취소</button>
+          <button type="button" className="text-button compact" disabled={busy} title="응답 중 보류만 해제합니다. 사용자 입력·승인·대화상자 보호는 유지됩니다." onClick={() => void perform(() => window.multiCliWork.deliveries.sendNow(record.id))}>지금 전달</button>
         </div> : null}
       </li>;
     })}</ol>
