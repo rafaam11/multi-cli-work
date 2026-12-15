@@ -12,7 +12,8 @@ const PROJECT_ID = "22222222-2222-4222-8222-222222222222";
 const NOW = "2026-12-15T00:00:00.000Z";
 const SHELL_LABEL = process.platform === "win32" ? "PowerShell" : "Bash";
 const SUBJECT_OF_A_MERGED_TOPIC = "feat(search): 결과를 캐시한다";
-const LONG_SUBJECT = `feat(graph): ${"아주 긴 제목이 행을 밀어내지 않는지 봅니다 ".repeat(8)}`;
+// Linux CI에는 한글 글꼴이 없어 한글이 좁게 그려진다. 영문을 이어 붙여 어떤 글꼴로도 1600px 창의 한 줄을 넘게 한다.
+const LONG_SUBJECT = `feat(graph): ${"아주 긴 제목이 행을 밀어내지 않는지 봅니다 ".repeat(8)}${"and it keeps going so that no font fits it on one row ".repeat(8)}`;
 
 let tempRoot: string;
 let repo: string;
@@ -185,13 +186,21 @@ test.describe.serial("Git Graph window", () => {
         );
         const subject = [...document.querySelectorAll<HTMLElement>(".gg-subject")].find((element) => element.textContent?.startsWith("feat(graph)"))!;
         const box = subject.getBoundingClientRect();
-        return { overflowing, subjectRight: box.right, subjectWidth: box.width, tableRight: table.getBoundingClientRect().right, clipped: subject.scrollWidth > subject.clientWidth };
+        return {
+          overflowing,
+          subjectRight: box.right,
+          subjectWidth: box.width,
+          tableRight: table.getBoundingClientRect().right,
+          textWidth: subject.scrollWidth,
+          clipped: subject.scrollWidth > subject.clientWidth,
+        };
       });
-      expect(result.overflowing).toEqual([]);
+      const measured = JSON.stringify({ width, ...result });
+      expect(result.overflowing, measured).toEqual([]);
       // 긴 제목은 남은 폭을 다 쓰고 말줄임표로 끝난다. 이름표가 제목을 밀어내지 않는다.
-      expect(result.subjectRight).toBeLessThanOrEqual(result.tableRight);
-      expect(result.subjectWidth).toBeGreaterThan(width < 1000 ? 120 : 300);
-      expect(result.clipped).toBe(true);
+      expect(result.subjectRight, measured).toBeLessThanOrEqual(result.tableRight);
+      expect(result.subjectWidth, measured).toBeGreaterThan(width < 1000 ? 120 : 300);
+      expect(result.clipped, measured).toBe(true);
     }
     await graph.screenshot({ path: test.info().outputPath("git-graph-1600.png") });
   });
