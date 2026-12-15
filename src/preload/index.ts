@@ -200,13 +200,8 @@ const api: MultiCliWorkApi = {
     sendDraftAnnotations: (projectId, remoteName, prNumber) => ipcRenderer.invoke("github:send-draft-annotations", projectId, remoteName, prNumber),
   },
   gitGraph: {
-    list: (target, options) => ipcRenderer.invoke("git-graph:list", target, options),
-    commitDetails: (target, hash) => ipcRenderer.invoke("git-graph:commit-details", target, hash),
-    fileDiff: (target, hash, path) => ipcRenderer.invoke("git-graph:file-diff", target, hash, path),
-    createBranch: (target, hash, name, checkout) => ipcRenderer.invoke("git-graph:create-branch", target, hash, name, checkout),
-    createTag: (target, hash, name) => ipcRenderer.invoke("git-graph:create-tag", target, hash, name),
-    cherryPick: (target, hash) => ipcRenderer.invoke("git-graph:cherry-pick", target, hash),
-    revert: (target, hash) => ipcRenderer.invoke("git-graph:revert", target, hash),
+    available: (target) => ipcRenderer.invoke("git-graph:available", target),
+    open: (target) => ipcRenderer.invoke("git-graph:open", target),
   },
   htmlPreview: {
     open: (viewId, target, relativePath, bounds) => ipcRenderer.invoke("html-preview:open", viewId, target, relativePath, bounds),

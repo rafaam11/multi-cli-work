@@ -339,15 +339,6 @@ export function validateViewBounds(value: unknown): HtmlPreviewBounds {
   };
 }
 
-export function validateGitGraphPageOptions(value: unknown): { offset: number; limit: number } {
-  const options = exactObject(value, ["offset", "limit"], "Git Graph page options");
-  const offset = integer(options.offset, "Git Graph offset");
-  const limit = integer(options.limit, "Git Graph limit");
-  if (offset < 0) throw new Error("Git Graph offset must be non-negative");
-  if (limit < 1 || limit > 500) throw new Error("Git Graph limit must be between 1 and 500");
-  return { offset, limit };
-}
-
 export function validateGitCommitRequest(value: unknown): GitCommitRequest {
   const input = exactObject(value, ["summary", "description", "paths"], "Git commit input");
   if (typeof input.description !== "string") throw new Error("Commit description must be a string");

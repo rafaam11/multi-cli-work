@@ -44,7 +44,7 @@ import {
 } from "./control/control-cli-installer";
 import { jkMcpLaunchArgs, removeJkMcpConfig } from "./control/jk-mcp-launch";
 import { handleControlCommand, type ControlCommandContext } from "./control/control-commands";
-import { DeliveryQueue } from "./control/delivery-queue";
+import { DeliveryQueue, sessionLabel } from "./control/delivery-queue";
 import { createWorkbenchStore } from "./workbench/workbench-store";
 import { ActivityJournal } from "./workbench/activity-journal";
 import { UsageHistoryStore } from "./usage/usage-history";
@@ -66,15 +66,9 @@ import {
 } from "./projects/git-commands";
 import { pullBaseBranch, readBasePullTarget } from "./projects/base-pull";
 import { createProjectActions } from "./projects/project-actions";
-import {
-  cherryPickGitCommit,
-  createGitGraphBranch,
-  createGitGraphTag,
-  listGitGraph,
-  readGitCommitDetails,
-  readGitCommitFileDiff,
-  revertGitCommit,
-} from "./projects/git-graph";
+import { registerGitGraphIpc } from "./git-graph/git-graph-ipc";
+import { GitGraphWindows, hasGitGraph } from "./git-graph/git-graph-windows";
+import { resolveRendererTarget } from "./window-security";
 import { HtmlPreviewController } from "./providers/html-preview-controller";
 import { HtmlPreviewView } from "./providers/html-preview-view";
 import { ProjectService } from "./projects/project-service";
@@ -1034,6 +1028,36 @@ export async function createDesktopRuntime(
     bounds: createWindowBoundsStore(path.join(userData, "remote-windows.json")),
     workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
   });
+  const gitGraphWindows = new GitGraphWindows({
+    createWindow: (options) =>
+      new BrowserWindow({ ...options, icon: nativeImage.createFromDataURL(trayIconDataUrl(32)) }),
+    preloadPath: path.join(__dirname, "../preload/git-graph.js"),
+    page: resolveRendererTarget({
+      isPackaged: app.isPackaged,
+      rendererUrl: process.env.ELECTRON_RENDERER_URL && new URL("git-graph.html", process.env.ELECTRON_RENDERER_URL).href,
+      rendererFilePath: path.join(__dirname, "../renderer/git-graph.html"),
+    }),
+    appearance: () => {
+      const { appearance, general } = settingsService.current();
+      return { theme: appearance.theme, effects: appearance.effects, reduceMotion: general.reduceMotion };
+    },
+    bounds: createWindowBoundsStore(path.join(userData, "git-graph-windows.json")),
+    workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
+  });
+  registerGitGraphIpc(ipcMain, {
+    windows: gitGraphWindows,
+    withLock: withRepoLock,
+    workingSessions: (rootPath) => {
+      const root = normalizeForCompare(rootPath, process.platform);
+      return coordinator
+        .list()
+        .filter((session) => session.status === "working")
+        .filter((session) => withinRoot(root, normalizeForCompare(session.cwd, process.platform), process.platform))
+        .map(sessionLabel);
+    },
+    copyText: (text) => clipboard.writeText(text),
+    openExternal: (url) => shell.openExternal(url),
+  });
   // 원격 창을 닫아 둔 동안에도 그 PC의 세션이 사람을 기다리면 알 수 있게, 페어링된 호스트마다
   // 출력 없이 상태만 받는 연결을 하나씩 유지한다.
   const hostStatusLinks = new HostStatusLinks({
@@ -1107,6 +1131,7 @@ export async function createDesktopRuntime(
     if (patch.general?.taskbarProgress !== undefined) applyTaskbarProgress();
     if (patch.usage?.enabled === true) void usageService.refresh(true);
     if (patch.appearance) void claudeTheme.sync();
+    if (patch.appearance || patch.general?.reduceMotion !== undefined) gitGraphWindows.appearanceChanged();
     if (patch.handoff?.turnRecord !== undefined) {
       // Only sessions opened from now on see the change; open sessions keep their environment.
       if (next.handoff.turnRecord) sessionEnvironment.MULTI_CLI_WORK_TURN_DIR = sessionTurnDir;
@@ -1428,13 +1453,8 @@ export async function createDesktopRuntime(
     },
     github,
     gitGraph: {
-      list: listGitGraph,
-      commitDetails: readGitCommitDetails,
-      fileDiff: readGitCommitFileDiff,
-      createBranch: createGitGraphBranch,
-      createTag: createGitGraphTag,
-      cherryPick: cherryPickGitCommit,
-      revert: revertGitCommit,
+      available: hasGitGraph,
+      open: (rootPath) => gitGraphWindows.open(rootPath),
     },
     htmlPreview: {
       open: (viewId, rootPath, relativePath, bounds) => htmlPreviewController.open(viewId, rootPath, relativePath, bounds),
@@ -1597,6 +1617,7 @@ export async function createDesktopRuntime(
     () => controlServer?.close(),
     () => hostStatusLinks.closeAll(),
     () => remoteWindows.closeAll(),
+    () => gitGraphWindows.closeAll(),
     () => remoteAccess.dispose(),
     () => remoteFlow?.dispose(),
     () => duetWatcher.dispose(),

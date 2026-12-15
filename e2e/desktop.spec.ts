@@ -652,7 +652,7 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await expect(page.getByRole("region", { name: `${SHELL_ID} 터미널` })).toBeHidden();
   });
 
-  test("keeps the Git sidebar contained at 220, 280, and 480px and opens the native graph", async () => {
+  test("keeps the Git sidebar contained at 220, 280, and 480px and opens the Git Graph window", async () => {
     const projectRoot = path.join(tempRoot, "sample-project");
     const longParent = path.join(projectRoot, "a-very-long-parent-directory-name-that-must-not-expand-the-sidebar", "another-long-parent-directory");
     await fs.mkdir(longParent, { recursive: true });
@@ -722,10 +722,12 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     }
 
     await page.evaluate(() => document.querySelector<HTMLElement>(".app-shell")!.style.setProperty("--right-sidebar-width", "280px"));
-    await page.getByRole("button", { name: "Git Graph 열기" }).click();
-    await expect(page.getByRole("region", { name: "Git Graph" })).toBeVisible();
-    await expect(page.locator(".native-graph-row").first()).toBeVisible();
-    await expect(page.getByText(/VS Code|serve-web/)).toHaveCount(0);
+    // 그래프는 패인이 아니라 저장소마다 하나인 별도 창에 열린다(e2e/git-graph.spec.ts).
+    const opening = app.waitForEvent("window");
+    await page.locator(".git-panel").getByRole("button", { name: "Git Graph 열기" }).click();
+    const graph = await opening;
+    await expect(graph.locator(".gg-row").first()).toBeVisible();
+    await graph.close();
     await execFileAsync("git", ["checkout", "main"], { cwd: projectRoot });
   });
 

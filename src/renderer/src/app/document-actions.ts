@@ -7,6 +7,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { ConfirmRequest } from "../confirm-dialog";
 import type { OpenFileTab } from "../file-tabs";
 import { errorMessage } from "../ipc-error";
+import { openGitGraphWindow } from "../PaneGitGraphButton";
 import { documentPaneId, type DocumentPane } from "../pane-items";
 import { documentTargetKey, type OpenDocument } from "./app-model";
 
@@ -92,13 +93,7 @@ export function createDocumentActions(context: DocumentContext) {
     });
   };
   const openGitGraph = () => {
-    if (!fileExplorerTarget) return;
-    openDocument({
-      id: documentPaneId("graph", documentTargetKey(fileExplorerTarget)),
-      kind: "graph",
-      target: fileExplorerTarget,
-      targetLabel: fileExplorerTargetLabel,
-    });
+    if (fileExplorerTarget) void openGitGraphWindow(fileExplorerTarget);
   };
   const openPullRequest = (remoteName: string, item: PullRequestListItem) => {
     if (!fileExplorerOwnerProject) return;

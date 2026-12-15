@@ -11,11 +11,16 @@ export interface GitGraphNode {
   colorIndex: number;
 }
 
+/**
+ * A line from a commit to one of its parents. It leaves `fromLane`, runs down `viaLane`, and lands in
+ * `toLane`, so it bends at most twice: just below the commit and just above the parent.
+ */
 export interface GitGraphEdge {
   fromRow: number;
-  /** The parent's row, or null when the parent has not been paged in yet. */
+  /** The parent's row, or null when the parent has not been loaded yet. */
   toRow: number | null;
   fromLane: number;
+  viaLane: number;
   toLane: number;
   colorIndex: number;
   /** True for a merge's second and later parents. */
@@ -29,23 +34,22 @@ export interface GitGraphLayout {
 }
 
 /**
- * Assigns every commit a lane and a colour in one pass over the topo-ordered log.
+ * Assigns every commit a lane and a colour in one pass over the children-first log.
  *
- * A lane slot holds the hash of the commit expected to occupy that column next, so by the time a
- * commit is reached its slot is already reserved by whichever child first named it. The commit hands
- * its lane and colour to its first parent — that is what keeps a branch's mainline a straight,
- * single-coloured column — while the extra parents of a merge fan out into lanes of their own. A
- * slot is freed the moment its commit is consumed, so lanes are reused densely rather than growing
- * without bound.
+ * The first child to name a parent decides where that parent goes: a first parent continues its
+ * child's lane and colour, which keeps a branch one straight, single-coloured column, while the extra
+ * parents of a merge open lanes of their own. A lane slot holds the hash its line is heading for and
+ * stays taken until that commit's row, so a side branch on its way back to the mainline can never have
+ * another commit drawn on top of it.
  *
- * Pure and deterministic, so appending a page leaves the lanes and colours above it untouched.
+ * Nothing here looks ahead, so loading more commits leaves the rows above untouched.
  */
 export function layoutGitGraph(commits: readonly GitGraphTopology[]): GitGraphLayout {
   const rowOf = new Map<string, number>();
   commits.forEach((commit, row) => rowOf.set(commit.hash, row));
 
   const lanes: (string | null)[] = [];
-  const colorOf = new Map<string, number>();
+  const placeOf = new Map<string, { lane: number; colorIndex: number }>();
   const nodes: GitGraphNode[] = [];
   const edges: GitGraphEdge[] = [];
   let nextColor = 0;
@@ -56,49 +60,42 @@ export function layoutGitGraph(commits: readonly GitGraphTopology[]): GitGraphLa
     return free === -1 ? lanes.length : free;
   };
 
-  const claim = (lane: number, hash: string): void => {
+  const reserve = (lane: number, hash: string): void => {
     lanes[lane] = hash;
-    if (lane >= laneCount) laneCount = lane + 1;
-  };
-
-  // `inherit` is null when the caller wants a fresh colour. Resolving that here rather than at the
-  // call site is what stops a palette entry being spent on a parent that another child already
-  // coloured — spend it eagerly and every later branch shifts along the palette.
-  const placeParent = (hash: string, preferred: number, inherit: number | null): number => {
-    let lane = lanes.indexOf(hash);
-    if (lane === -1) {
-      lane = preferred >= lanes.length || lanes[preferred] === null ? preferred : firstFreeLane();
-      claim(lane, hash);
-    }
-    if (!colorOf.has(hash)) colorOf.set(hash, inherit ?? nextColor++);
-    return lane;
+    laneCount = Math.max(laneCount, lane + 1);
   };
 
   commits.forEach((commit, row) => {
-    let lane = lanes.indexOf(commit.hash);
-    if (lane === -1) {
-      // A branch tip that no loaded child pointed at, so it opens its own lane and colour.
-      lane = firstFreeLane();
-      claim(lane, commit.hash);
-      if (!colorOf.has(commit.hash)) colorOf.set(commit.hash, nextColor++);
-    }
-    const colorIndex = colorOf.get(commit.hash) ?? 0;
-    nodes.push({ hash: commit.hash, row, lane, colorIndex });
-    lanes[lane] = null;
+    // A branch tip no loaded child pointed at opens its own lane and colour.
+    const place = placeOf.get(commit.hash) ?? { lane: firstFreeLane(), colorIndex: nextColor++ };
+    laneCount = Math.max(laneCount, place.lane + 1);
+    nodes.push({ hash: commit.hash, row, ...place });
+    // Every line that was heading here has arrived.
+    lanes.forEach((waiting, lane) => {
+      if (waiting === commit.hash) lanes[lane] = null;
+    });
+    if (lanes.length <= place.lane) lanes[place.lane] = null;
 
     commit.parents.forEach((parent, index) => {
       const isMerge = index > 0;
-      const parentLane = isMerge
-        ? placeParent(parent, firstFreeLane(), null)
-        : placeParent(parent, lane, colorIndex);
+      const claimed = placeOf.get(parent);
+      let target = claimed;
+      if (!target) {
+        target = isMerge
+          ? { lane: firstFreeLane(), colorIndex: nextColor++ }
+          : { lane: place.lane, colorIndex: place.colorIndex };
+        placeOf.set(parent, target);
+      }
+      // A first parent is reached down this commit's own lane, a merged one down the parent's.
+      const viaLane = isMerge ? target.lane : place.lane;
+      reserve(viaLane, parent);
       edges.push({
         fromRow: row,
         toRow: rowOf.get(parent) ?? null,
-        fromLane: lane,
-        toLane: parentLane,
-        // A merge's side edge belongs to the branch it dives into; the mainline edge stays this
-        // commit's colour even when the parent it lands on is coloured differently.
-        colorIndex: isMerge ? colorOf.get(parent) ?? colorIndex : colorIndex,
+        fromLane: place.lane,
+        viaLane,
+        toLane: target.lane,
+        colorIndex: isMerge ? target.colorIndex : place.colorIndex,
         isMerge,
       });
     });

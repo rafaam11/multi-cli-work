@@ -27,6 +27,7 @@ import { AgentIcon, agentAccentClass } from "./brand-icons";
 import { FollowUpMark } from "./FollowUpMark";
 import { MAX_LAYOUT_SLOTS } from "./grid-layouts";
 import { PaneBasePullButton } from "./PaneBasePullButton";
+import { PaneGitGraphButton } from "./PaneGitGraphButton";
 import type { PaneContext } from "./pane-context";
 import { SessionChips } from "./SessionChips";
 import { SessionNameInput } from "./SessionNameInput";
@@ -123,8 +124,8 @@ interface PaneHeaderProps {
   pendingAction: boolean;
   /** A missing folder blocks resume until it is relinked; tool sessions never are. */
   resumeBlocked: boolean;
-  /** 최신 dev·main을 받을 레포. 폴더 밖의 세션과 폴더가 사라진 세션은 null. */
-  pullTarget?: FileExplorerTarget | null;
+  /** 이 세션이 일하는 레포. 폴더 밖의 세션과 폴더가 사라진 세션은 null. */
+  repoTarget?: FileExplorerTarget | null;
   /** This pane's column, and what splitting it would do. */
   columnSplit: ColumnSplitControls;
   /** 이 세션의 터미널 크기를 가진 원격 기기의 이름. 이 PC가 갖고 있으면 null. */
@@ -246,7 +247,7 @@ export function PaneHeader({
   renaming,
   pendingAction,
   resumeBlocked,
-  pullTarget = null,
+  repoTarget = null,
   columnSplit,
   remoteSizeDevice = null,
   onReclaimSize,
@@ -277,7 +278,7 @@ export function PaneHeader({
       <div className="pane-header-context">
         <PaneContextLine context={context} />
         <SessionId key={session.id} id={session.id} />
-        {pullTarget && context ? <PaneBasePullButton target={pullTarget} folder={context.folder} /> : null}
+        {repoTarget && context ? <PaneBasePullButton target={repoTarget} folder={context.folder} /> : null}
       </div>
       <div className="pane-header-main">
         <PaneStatus status={session.status} />
@@ -302,6 +303,7 @@ export function PaneHeader({
           </span>
         ) : null}
         <div className="pane-actions">
+          {repoTarget ? <PaneGitGraphButton target={repoTarget} /> : null}
           <button
             className={`icon-button follow-up-toggle${session.followUp === "continue" ? " active" : ""}`}
             type="button"

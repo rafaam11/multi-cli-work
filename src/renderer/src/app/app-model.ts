@@ -112,7 +112,6 @@ export function persistCollapsed(key: string, collapsed: Set<string>): void {
  */
 export type OpenDocument =
   | { id: string; kind: "diff"; file: GitDiffFile }
-  | { id: string; kind: "graph"; target: FileExplorerTarget; targetLabel: string | null }
   | { id: string; kind: "pull-request"; projectId: string; remoteName: string; number: number; label: string };
 
 export function documentTargetKey(target: FileExplorerTarget): string {

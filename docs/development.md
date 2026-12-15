@@ -60,6 +60,17 @@ Windows에서 이 재빌드가 `'GetCommitHash.bat' is not recognized`로 실패
   `.icon-button`, 입력칸·드롭다운은 `.text-field`를 쓴다. 부모 선택자(`.어떤부모 button`)로 모양을 새로 만들지 않는다 —
   부모는 배치만 정한다. `button-contract.test.ts`가 클래스를 빠뜨린 버튼을 잡는다. 폰·원격 웹(`mobile/`)은 `base.css`를 따로 쓴다.
 
+## Git Graph 창
+
+- 메인 창과 따로 뜨는 BrowserWindow다. 진입은 `src/renderer/git-graph.html` → `src/renderer/src/git-graph/main.tsx`, preload는
+  `src/preload/git-graph.ts`(`window.gitGraph`만 내놓는다), main 쪽은 `src/main/git-graph/`에 있다.
+- 창 하나가 저장소 하나다. 열쇠는 `git rev-parse --git-common-dir`의 실제 경로라 하위 폴더·worktree도 같은 창으로 모인다.
+  창은 `graph-window:*` 채널만 쓰고 경로를 넘기지 않는다 — main이 요청을 보낸 창(sender)으로 저장소를 찾는다.
+- 기록을 바꾸는 작업은 화면이 본 HEAD를 함께 보내고, 실행 직전에 다르면 거절한다. 같은 저장소의 다른 git 작업과는 `withRepoLock`으로 줄을 선다.
+- 레인 배치는 `src/shared/git-graph-layout.ts`의 순수 함수다. git을 부르는 테스트는 `src/main/git-graph/test-repo.ts`로 임시 저장소를
+  만들고, e2e는 `e2e/git-graph.spec.ts`다.
+- VS Code의 Git Graph 확장은 화면과 동작만 참고했다. 그 확장의 라이선스는 파생물 배포를 막으므로 코드를 가져오지 않는다.
+
 ## CI
 
 | 트리거 | 실행 |

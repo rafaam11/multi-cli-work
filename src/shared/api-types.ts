@@ -141,60 +141,6 @@ export interface GitFileOriginal {
   truncated: boolean;
 }
 
-export type GitGraphRefKind = "head" | "local" | "remote" | "tag";
-
-export interface GitGraphRef {
-  name: string;
-  fullName: string;
-  kind: GitGraphRefKind;
-}
-
-export interface GitGraphCommit {
-  hash: string;
-  parents: string[];
-  subject: string;
-  authorName: string;
-  authoredAt: string;
-  refs: GitGraphRef[];
-}
-
-export interface GitGraphPage {
-  commits: GitGraphCommit[];
-  offset: number;
-  limit: number;
-  hasMore: boolean;
-}
-
-export type GitCommitFileStatus = "M" | "A" | "D" | "R";
-
-export interface GitCommitFile {
-  path: string;
-  oldPath?: string;
-  status: GitCommitFileStatus;
-}
-
-export interface GitCommitDetails {
-  hash: string;
-  parents: string[];
-  subject: string;
-  message: string;
-  authorName: string;
-  authorEmail: string;
-  authoredAt: string;
-  committerName: string;
-  committerEmail: string;
-  committedAt: string;
-  files: GitCommitFile[];
-}
-
-export interface GitCommitFileDiff extends GitCommitFile {
-  hash: string;
-  original: string;
-  modified: string;
-  binary: boolean;
-  truncated: boolean;
-}
-
 /** Placeholder rect the renderer measures so the main process can line the html preview up over it. */
 export interface HtmlPreviewBounds {
   x: number;
@@ -619,13 +565,10 @@ export interface MultiCliWorkApi {
     sendDraftAnnotations(projectId: string, remoteName: string, prNumber: number): Promise<PullRequestReviewAnnotationSendResult>;
   };
   gitGraph: {
-    list(target: FileExplorerTarget, options: { offset: number; limit: number }): Promise<GitGraphPage>;
-    commitDetails(target: FileExplorerTarget, hash: string): Promise<GitCommitDetails>;
-    fileDiff(target: FileExplorerTarget, hash: string, path: string): Promise<GitCommitFileDiff>;
-    createBranch(target: FileExplorerTarget, hash: string, name: string, checkout: boolean): Promise<void>;
-    createTag(target: FileExplorerTarget, hash: string, name: string): Promise<void>;
-    cherryPick(target: FileExplorerTarget, hash: string): Promise<void>;
-    revert(target: FileExplorerTarget, hash: string): Promise<void>;
+    /** 작업 폴더가 있는 Git 저장소인지. 패인 머리줄이 버튼을 보일지 정한다. */
+    available(target: FileExplorerTarget): Promise<boolean>;
+    /** 이 저장소의 Git Graph 창을 연다. 저장소마다 창은 하나라, 이미 있으면 그 창이 앞으로 나온다. */
+    open(target: FileExplorerTarget): Promise<void>;
   };
   htmlPreview: {
     /** Renders the file as a browser page over the main area, resolving relative resources. */

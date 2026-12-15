@@ -2,19 +2,19 @@ import type { AgentId } from "@shared/agent-types";
 import type { TerminalSessionView } from "@shared/api-types";
 import type { SessionFollowUp } from "@shared/follow-up";
 import type { TerminalStatus } from "@shared/terminal-types";
-import { FileText, GitCompare, GitPullRequest, Network } from "lucide-react";
+import { FileText, GitCompare, GitPullRequest } from "lucide-react";
 import type { ReactNode } from "react";
 
 /**
  * A pane is a terminal or a document, and the grid does not care which. Anything opened from the
- * right-hand sidebar — a file, a diff, the commit graph, a pull request — takes a slot exactly like
+ * right-hand sidebar — a file, a diff, a pull request — takes a slot exactly like
  * a session does, so a folder's work and the file it is about can sit side by side instead of one
  * replacing the other.
  *
  * Documents live only as long as the app runs. Their ids carry a kind prefix so a slot id says what
  * it refers to without a lookup, and so main's session bookkeeping leaves them alone.
  */
-export type DocumentKind = "file" | "diff" | "graph" | "pull-request";
+export type DocumentKind = "file" | "diff" | "pull-request";
 
 /**
  * The tree node a document hangs under. Every document knows the folder or worktree it was opened
@@ -92,14 +92,14 @@ export function paneContentId(item: PaneContent): string {
 
 /** Slot ids are session ids and document ids in one array; the prefix tells them apart. */
 export function isDocumentPaneId(id: string): boolean {
-  return /^(file|diff|graph|pull-request):/.test(id);
+  return /^(file|diff|pull-request):/.test(id);
 }
 
 export function documentPaneId(kind: DocumentKind, key: string): string {
   return `${kind}:${key}`;
 }
 
-const DOCUMENT_ICONS = { file: FileText, diff: GitCompare, graph: Network, "pull-request": GitPullRequest };
+const DOCUMENT_ICONS = { file: FileText, diff: GitCompare, "pull-request": GitPullRequest };
 
 export function DocumentPaneIcon({ kind, size = 13 }: { kind: DocumentKind; size?: number }): ReactNode {
   const Icon = DOCUMENT_ICONS[kind];

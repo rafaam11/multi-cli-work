@@ -10,6 +10,7 @@ import { canSplitColumn, columnOfSlot, type GridLayout } from "./grid-layouts";
 import type { PaneContext } from "./pane-context";
 import { DocumentPaneIcon, paneContentId, type PaneContent } from "./pane-items";
 import { ColumnSplitButton, PaneContextLine, PaneHeader, type ColumnSplitControls } from "./PaneHeader";
+import { PaneGitGraphButton } from "./PaneGitGraphButton";
 import { TerminalPane, type TerminalCommands } from "./TerminalPane";
 import { isSessionDrag, readSessionDrag, startSessionDrag } from "./session-drag";
 import { sessionLabel } from "./session-labels";
@@ -91,8 +92,8 @@ interface WorkspaceGridProps {
   onCancelRename(): void;
 }
 
-/** 이 세션이 일하는 레포. 도구 세션은 폴더 밖에서 돌아 받을 레포가 없다. */
-function pullTargetOf(session: TerminalSessionView): FileExplorerTarget | null {
+/** 이 세션이 일하는 레포. 도구 세션은 폴더 밖에서 돌아 레포가 없다. */
+function repoTargetOf(session: TerminalSessionView): FileExplorerTarget | null {
   if (session.projectId === null) return null;
   return session.worktreeId ? { kind: "worktree", id: session.worktreeId } : { kind: "project", id: session.projectId };
 }
@@ -325,6 +326,7 @@ export function WorkspaceGrid({
                   </span>
                   {document.dirty ? <span className="pane-dirty" title="저장하지 않은 변경" /> : null}
                   <div className="pane-actions">
+                    {document.owner ? <PaneGitGraphButton target={document.owner} /> : null}
                     <ColumnSplitButton {...columnSplitFor(index)} />
                     <button
                       className="icon-button"
@@ -362,7 +364,7 @@ export function WorkspaceGrid({
               renaming={renamingSessionId === session.id}
               pendingAction={pendingAction}
               resumeBlocked={!session.tool && isProjectMissing(session.projectId)}
-              pullTarget={isProjectMissing(session.projectId) ? null : pullTargetOf(session)}
+              repoTarget={isProjectMissing(session.projectId) ? null : repoTargetOf(session)}
               columnSplit={columnSplitFor(index)}
               remoteSizeDevice={remoteSizeOwners?.[session.id] ?? null}
               onReclaimSize={() => onReclaimSize?.(session.id)}

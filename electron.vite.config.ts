@@ -42,6 +42,7 @@ export default defineConfig({
           index: resolve("src/preload/index.ts"),
           // 원격 창(다른 PC가 서빙한 페이지)에 심는 셸 브리지.
           "remote-shell": resolve("src/preload/remote-shell.ts"),
+          "git-graph": resolve("src/preload/git-graph.ts"),
         },
       },
     },
@@ -60,6 +61,8 @@ export default defineConfig({
           index: resolve("src/renderer/index.html"),
           // 모바일 컴패니언 화면. 데스크톱 설치본에 같이 들어가고 원격 서버가 /mobile/로 서빙한다.
           mobile: resolve("src/renderer/mobile.html"),
+          // 저장소마다 하나 뜨는 Git Graph 창.
+          "git-graph": resolve("src/renderer/git-graph.html"),
         },
       },
     },

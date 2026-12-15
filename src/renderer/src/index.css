@@ -1626,98 +1626,11 @@ body.sidebar-resizing {
   font: var(--type-caption);
 }
 
-.git-graph-embed {
-  position: relative;
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-}
-
 @container (max-width: 310px) {
   .git-toolbar > .git-dropdown-anchor { flex-basis: 100%; }
   .git-toolbar-secondary { flex-basis: 100%; }
   .git-sync-row .command-button { flex: 1 1 calc(33% - 4px); }
   .git-ahead-behind { flex-basis: 100%; }
-}
-
-.native-graph-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-width: 0;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--line);
-}
-
-.native-graph-header > div { display: flex; align-items: center; gap: 7px; min-width: 0; }
-.native-graph-header strong { font-size: var(--type-ui-size); }
-.native-graph-header span { min-width: 0; overflow: hidden; color: var(--quiet); font-size: var(--type-caption-size); text-overflow: ellipsis; white-space: nowrap; }
-.native-graph-error { margin: 7px 10px; }
-.native-graph-list { position: relative; min-width: 0; min-height: 0; overflow: auto; scrollbar-color: var(--line-strong) transparent; scrollbar-width: thin; }
-/* Rows sit absolutely inside this box so a single SVG can span the whole graph and stay aligned
-   with them — per-row SVGs left the lines to meet only by coincidence. */
-.native-graph-content { position: relative; min-width: 620px; }
-.graph-svg { position: absolute; top: 0; left: 0; pointer-events: none; }
-.graph-edge { fill: none; stroke-width: 1.6; stroke-linecap: round; }
-.graph-edge-truncated, .graph-edge-pending { stroke-dasharray: 2 3; }
-.graph-node-pending { fill: var(--bg); stroke-width: 1.6; }
-.native-graph-row { position: absolute; left: 0; right: 0; display: grid; grid-template-columns: minmax(0, 1fr) 92px minmax(70px, 132px) 66px 26px; gap: 10px; align-items: center; height: 26px; padding-right: 8px; color: inherit; font-size: var(--type-ui-size); text-align: left; cursor: pointer; }
-.native-graph-row:hover, .native-graph-row.selected { background: var(--surface-hover); }
-.native-graph-row.matched { background: color-mix(in srgb, var(--amber) calc(14% * var(--tint-scale)), transparent); }
-.native-graph-row.active-match { background: color-mix(in srgb, var(--amber) calc(28% * var(--tint-scale)), transparent); }
-.native-graph-row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
-.native-graph-pending { color: var(--quiet); font-style: italic; cursor: default; }
-.native-graph-subject { display: flex; min-width: 0; align-items: center; gap: 5px; overflow: hidden; white-space: nowrap; }
-.native-graph-subject > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.native-graph-ref { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 3px; max-width: 150px; padding: 1px 5px; overflow: hidden; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-size: var(--type-caption-size); text-overflow: ellipsis; }
-.native-graph-ref.ref-head { color: var(--green); border-color: color-mix(in srgb, var(--green) 50%, var(--line)); }
-.native-graph-ref.ref-tag { color: var(--amber); }
-.native-graph-ref.ref-remote { color: var(--violet); }
-button.native-graph-ref { background: transparent; font-family: inherit; cursor: pointer; }
-button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-color: var(--accent); outline: none; }
-.native-graph-date, .native-graph-author, .native-graph-hash { overflow: hidden; color: var(--quiet); font-size: var(--type-caption-size); text-overflow: ellipsis; white-space: nowrap; }
-.native-graph-hash { color: var(--muted); }
-/* Revealed on hover so a dense list is not a wall of icons. */
-.native-graph-more { width: 22px; height: 22px; color: var(--quiet); opacity: 0; }
-.native-graph-row:hover .native-graph-more, .native-graph-more:focus-visible { opacity: 1; }
-.native-graph-details-slot { position: absolute; left: 0; right: 0; }
-.native-graph-details { padding: 10px 18px 12px max(32px, 5%); background: color-mix(in srgb, var(--surface) 70%, transparent); }
-.native-graph-message { margin: 0 0 9px; color: var(--text); font: var(--type-secondary); white-space: pre-wrap; }
-.native-graph-details dl { display: grid; gap: 3px; margin: 0 0 10px; color: var(--muted); font-size: var(--type-caption-size); }
-.native-graph-details dl > div { display: grid; grid-template-columns: 58px minmax(0, 1fr); }
-.native-graph-details dt { color: var(--quiet); }
-.native-graph-details dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.native-graph-files { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
-.native-graph-files button { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 5px 8px; border: 0; border-bottom: 1px solid var(--line); color: var(--muted); background: transparent; text-align: left; cursor: pointer; }
-.native-graph-files button:last-child { border-bottom: 0; }
-.native-graph-files button:hover, .native-graph-files button.active { color: var(--text); background: var(--surface-hover); }
-.native-graph-files button span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.native-graph-diff { height: 360px; margin-top: 8px; border: 1px solid var(--line); }
-.native-graph-inline-state, .native-graph-warning { display: flex; align-items: center; gap: 6px; padding: 10px; color: var(--quiet); font-size: var(--type-caption-size); }
-.native-graph-warning { padding-bottom: 0; color: var(--amber); }
-.native-graph-find { display: flex; flex: 0 1 auto; align-items: center; gap: 4px; padding: 2px 6px; border: 1px solid var(--line); border-radius: 5px; color: var(--quiet); }
-.native-graph-find input { width: 150px; padding: 2px 0; border: 0; color: var(--text); background: transparent; font-size: var(--type-ui-size); outline: none; }
-.native-graph-find-count { flex: 0 0 auto; font-size: var(--type-caption-size); font-variant-numeric: tabular-nums; }
-.native-graph-find-note { margin: 0; padding: 5px 12px 0; color: var(--quiet); font-size: var(--type-caption-size); }
-.native-graph-menu { position: fixed; z-index: 80; width: 210px; }
-.native-graph-dialog { width: min(420px, calc(100vw - 32px)); padding: 14px; border: 1px solid var(--line-strong); border-radius: 8px; color: var(--text); background: var(--surface); box-shadow: 0 18px 60px rgb(var(--shadow-rgb) / calc(53.333% * var(--shadow-scale))); }
-.native-graph-dialog header, .native-graph-dialog footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.native-graph-dialog h2 { margin: 0; font-size: var(--type-panel-title-size); }
-.native-graph-dialog p { color: var(--muted); font-size: var(--type-secondary-size); overflow-wrap: anywhere; }
-.native-graph-dialog > label:not(.native-graph-check) { display: flex; flex-direction: column; gap: 5px; color: var(--muted); font-size: var(--type-caption-size); }
-.native-graph-dialog input[type="text"], .native-graph-dialog label > input:not([type]) { padding: 7px 8px; border: 1px solid var(--line); border-radius: 4px; color: var(--text); background: var(--bg); }
-.native-graph-check { display: flex; align-items: center; gap: 7px; margin: 10px 0; font-size: var(--type-caption-size); }
-.native-graph-dialog footer { justify-content: flex-end; margin-top: 14px; }
-
-/* The native WebContentsView is drawn over this hole by the main process; it must keep filling the
-   main area so its measured rect stays correct. The status text sits behind it and shows only while
-   the view is absent (loading) or fell back to an external window. */
-.git-graph-hole {
-  position: absolute;
-  inset: 0;
 }
 
 .git-graph-status {
@@ -1743,11 +1656,6 @@ button.native-graph-ref:hover, button.native-graph-ref:focus-visible { border-co
   max-width: 420px;
   color: var(--quiet);
   font-size: var(--type-secondary-size);
-}
-
-.git-graph-hint {
-  flex-direction: row;
-  gap: 8px;
 }
 
 .html-view {
@@ -5228,13 +5136,11 @@ select.text-field:not([size]) { height: 28px; }
 }
 
 .modal-backdrop > [role="dialog"],
-.context-menu,
-.native-graph-menu {
+.context-menu {
   animation: surface-in var(--motion-duration-base) var(--ease-out);
 }
 
-.context-menu,
-.native-graph-menu {
+.context-menu {
   transform-origin: top left;
 }
 

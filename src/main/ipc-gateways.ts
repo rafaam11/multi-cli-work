@@ -3,11 +3,8 @@ import type {
   CreateTerminalInput,
   CreateToolTerminalInput,
   GitCommitRequest,
-  GitCommitDetails,
-  GitCommitFileDiff,
   GitDiffResult,
   GitFileOriginal,
-  GitGraphPage,
   GitPanelData,
   GitStatusResult,
   HtmlPreviewBounds,
@@ -286,13 +283,8 @@ export interface GitHubGateway {
 }
 
 export interface GitGraphGateway {
-  list(rootPath: string, options: { offset: number; limit: number }): Promise<GitGraphPage>;
-  commitDetails(rootPath: string, hash: string): Promise<GitCommitDetails>;
-  fileDiff(rootPath: string, hash: string, path: string): Promise<GitCommitFileDiff>;
-  createBranch(rootPath: string, hash: string, name: string, checkout: boolean): Promise<void>;
-  createTag(rootPath: string, hash: string, name: string): Promise<void>;
-  cherryPick(rootPath: string, hash: string): Promise<void>;
-  revert(rootPath: string, hash: string): Promise<void>;
+  available(rootPath: string): Promise<boolean>;
+  open(rootPath: string): Promise<void>;
 }
 
 export interface HtmlPreviewGateway {

@@ -18,7 +18,6 @@ import { FanOutDialog } from "./FanOutDialog";
 import { HandoffDialog } from "./HandoffDialog";
 import { ForkDialog } from "./ForkDialog";
 import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
-import { GitGraphEmbed } from "./GitGraphEmbed";
 import type { GitWorktreeOption } from "./GitPanel";
 import { AuxiliaryToolsDialog, type AuxiliaryTool } from "./AuxiliaryToolsDialog";
 import { RightSidebar, type RightSidebarTab } from "./RightSidebar";
@@ -183,7 +182,7 @@ export function App() {
   const { keymap, handleMenuActionRef, keyActionEnabledRef } = useAppShortcuts(appSettings.keybindings);
   const [auxiliaryTool, setAuxiliaryTool] = useState<AuxiliaryTool | null>(null);
   const [rightSidebarTab, setRightSidebarTab] = useState<RightSidebarTab>("files");
-  /** Diffs, commit graphs and pull requests on the grid. Files live in `openFileTabs` instead. */
+  /** Diffs and pull requests on the grid. Files live in `openFileTabs` instead. */
   const [documents, setDocuments] = useState<OpenDocument[]>([]);
   const [openFileTabs, setOpenFileTabs] = useState<OpenFileTab[]>([]);
   const [fileTabCloseRequest, setFileTabCloseRequest] = useState<OpenFileTab | null>(null);
@@ -399,7 +398,7 @@ export function App() {
   );
 
   /**
-   * Every open document as a pane: the file tabs and the diffs, graphs and pull requests opened from
+   * Every open document as a pane: the file tabs and the diffs and pull requests opened from
    * the right sidebar. A slot holds one of these exactly as it holds a session.
    */
   const documentPanes = useMemo<DocumentPane[]>(
@@ -421,16 +420,6 @@ export function App() {
             detail: document.file.targetLabel,
             dirty: false,
             owner: document.file.target,
-          };
-        }
-        if (document.kind === "graph") {
-          return {
-            id: document.id,
-            kind: "graph" as DocumentKind,
-            label: "커밋 그래프",
-            detail: document.targetLabel,
-            dirty: false,
-            owner: document.target,
           };
         }
         // A pull request belongs to the folder whose remote it lives on — it has no worktree of
@@ -1831,13 +1820,6 @@ export function App() {
             />
           </Suspense>
         ),
-      };
-    }
-    if (document.kind === "graph") {
-      return {
-        kind: "document",
-        document: pane,
-        content: <GitGraphEmbed target={document.target} targetLabel={document.targetLabel} />,
       };
     }
     return {

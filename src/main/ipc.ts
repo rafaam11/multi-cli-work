@@ -29,7 +29,6 @@ import {
   validateEditorPosition,
   validateOpenEntryOptions,
   validateViewBounds,
-  validateGitGraphPageOptions,
   validateGitCommitRequest,
   positiveInteger,
   booleanValue,
@@ -656,28 +655,8 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     dependencies.github.deleteAnnotation(nonEmptyString(projectId, "Project id"), nonEmptyString(remoteName, "Remote name"), positiveInteger(prNumber, "PR number"), nonEmptyString(annotationId, "Annotation id")));
   ipc.handle("github:send-draft-annotations", (_event, projectId: unknown, remoteName: unknown, prNumber: unknown) =>
     dependencies.github.sendDraftAnnotations(nonEmptyString(projectId, "Project id"), nonEmptyString(remoteName, "Remote name"), positiveInteger(prNumber, "PR number")));
-  ipc.handle("git-graph:list", async (_event, target: unknown, options: unknown) =>
-    dependencies.gitGraph.list(await targetRoot(target), validateGitGraphPageOptions(options)),
-  );
-  ipc.handle("git-graph:commit-details", async (_event, target: unknown, hash: unknown) =>
-    dependencies.gitGraph.commitDetails(await targetRoot(target), nonEmptyString(hash, "Commit hash")),
-  );
-  ipc.handle("git-graph:file-diff", async (_event, target: unknown, hash: unknown, filePath: unknown) =>
-    dependencies.gitGraph.fileDiff(await targetRoot(target), nonEmptyString(hash, "Commit hash"), nonEmptyString(filePath, "Diff path")),
-  );
-  ipc.handle("git-graph:create-branch", async (_event, target: unknown, hash: unknown, name: unknown, checkout: unknown) => {
-    if (typeof checkout !== "boolean") throw new Error("Checkout must be a boolean");
-    return dependencies.gitGraph.createBranch(await targetRoot(target), nonEmptyString(hash, "Commit hash"), nonEmptyString(name, "Branch name"), checkout);
-  });
-  ipc.handle("git-graph:create-tag", async (_event, target: unknown, hash: unknown, name: unknown) =>
-    dependencies.gitGraph.createTag(await targetRoot(target), nonEmptyString(hash, "Commit hash"), nonEmptyString(name, "Tag name")),
-  );
-  ipc.handle("git-graph:cherry-pick", async (_event, target: unknown, hash: unknown) =>
-    dependencies.gitGraph.cherryPick(await targetRoot(target), nonEmptyString(hash, "Commit hash")),
-  );
-  ipc.handle("git-graph:revert", async (_event, target: unknown, hash: unknown) =>
-    dependencies.gitGraph.revert(await targetRoot(target), nonEmptyString(hash, "Commit hash")),
-  );
+  ipc.handle("git-graph:available", async (_event, target: unknown) => dependencies.gitGraph.available(await targetRoot(target)));
+  ipc.handle("git-graph:open", async (_event, target: unknown) => dependencies.gitGraph.open(await targetRoot(target)));
 
   const htmlPreviewRequests = new Map<string, object>();
   const htmlPreviewBounds = new Map<string, HtmlPreviewBounds>();

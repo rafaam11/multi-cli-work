@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { motionDuration, motionEase } from "./motion-tokens";
 
 const stylesheet = readFileSync(resolve("src/renderer/src/index.css"), "utf8");
+const graph = readFileSync(resolve("src/renderer/src/git-graph/git-graph.css"), "utf8");
 const root = stylesheet.match(/:root\s*\{([^{}]*)\}/)?.[1] ?? "";
 
 function token(name: string): string {
@@ -29,6 +30,7 @@ describe("motion contract", () => {
 
   it("never transitions every property", () => {
     expect(stylesheet).not.toMatch(/transition(?:-property)?\s*:\s*all\b/);
+    expect(graph).not.toMatch(/transition(?:-property)?\s*:\s*all\b/);
   });
 
   it("gives every OS reduced-motion rule a twin for the app's own setting", () => {

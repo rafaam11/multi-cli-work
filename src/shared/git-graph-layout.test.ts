@@ -13,6 +13,22 @@ function nodesByHash(commits: { hash: string; parents: string[] }[]) {
   };
 }
 
+/** A children-first history with merges, side branches and several tips. Same seed, same history. */
+function randomHistory(seed: number, size: number) {
+  let state = seed;
+  const next = (limit: number) => {
+    state = (state * 1103515245 + 12345) % 2147483648;
+    return Math.floor((state / 2147483648) * limit);
+  };
+  return Array.from({ length: size }, (_unused, row) => {
+    const left = size - row - 1;
+    if (left === 0 || next(25) === 0) return commit(`c${row}`);
+    const first = row + 1 + next(Math.min(left, 6));
+    const second = row + 1 + next(Math.min(left, 10));
+    return next(4) === 0 && second !== first ? commit(`c${row}`, `c${first}`, `c${second}`) : commit(`c${row}`, `c${first}`);
+  });
+}
+
 describe("layoutGitGraph", () => {
   it("keeps a linear history in one lane and one colour", () => {
     const layout = layoutGitGraph([commit("c", "b"), commit("b", "a"), commit("a")]);
@@ -99,6 +115,55 @@ describe("layoutGitGraph", () => {
     expect(color("x")).toBe(0);
     expect(color("m")).toBe(1);
     expect(color("y")).toBe(2);
+  });
+
+  it("keeps a side branch's lane until it reaches the parent", () => {
+    // "r" joins "b" two rows down. Freeing its lane at "r" let the unrelated tip "t" be drawn on the line.
+    const { lane, layout } = nodesByHash([
+      commit("m", "l", "r"),
+      commit("l", "b"),
+      commit("r", "b"),
+      commit("t", "u"),
+      commit("u"),
+      commit("b"),
+    ]);
+
+    expect(lane("r")).toBe(1);
+    expect(lane("t")).toBe(2);
+    expect(layout.edges.find((edge) => edge.fromRow === 2)).toMatchObject({ fromLane: 1, viaLane: 1, toLane: 0 });
+  });
+
+  it("turns a merge into the other branch's lane straight away", () => {
+    const { layout } = nodesByHash([commit("m", "l", "r"), commit("l", "b"), commit("r", "b"), commit("b")]);
+
+    expect(layout.edges.find((edge) => edge.isMerge)).toMatchObject({ fromLane: 0, viaLane: 1, toLane: 1 });
+  });
+
+  it("never runs a line through another commit, nor two unrelated lines down one lane", () => {
+    for (let seed = 1; seed <= 60; seed += 1) {
+      const commits = randomHistory(seed, 70);
+      const { nodes, edges } = layoutGitGraph(commits);
+      for (const edge of edges) {
+        const end = edge.toRow ?? commits.length;
+        const crossed = nodes.filter((node) => node.row > edge.fromRow && node.row < end && node.lane === edge.viaLane);
+        expect(crossed, `seed ${seed}, edge from row ${edge.fromRow}`).toEqual([]);
+        for (const other of edges) {
+          if (other === edge || other.viaLane !== edge.viaLane || other.toRow === edge.toRow) continue;
+          const from = Math.max(edge.fromRow, other.fromRow);
+          const to = Math.min(end, other.toRow ?? commits.length);
+          // One shared row is a line ending where the next begins; more than that is an overlap.
+          expect(to - from, `seed ${seed}, rows ${edge.fromRow} and ${other.fromRow}`).toBeLessThanOrEqual(1);
+        }
+      }
+    }
+  });
+
+  it("leaves the rows above untouched when more commits are loaded", () => {
+    const commits = randomHistory(7, 90);
+    const short = layoutGitGraph(commits.slice(0, 40));
+    const long = layoutGitGraph(commits);
+
+    expect(long.nodes.slice(0, 40)).toEqual(short.nodes);
   });
 
   it("returns an empty layout for an empty log", () => {

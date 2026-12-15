@@ -199,13 +199,8 @@ function setup(
     fileOriginal: vi.fn(async () => ({ content: "", truncated: false })),
   };
   const gitGraphGateway = {
-    list: vi.fn(async () => ({ commits: [], offset: 0, limit: 200, hasMore: false })),
-    commitDetails: vi.fn(),
-    fileDiff: vi.fn(),
-    createBranch: vi.fn(async () => undefined),
-    createTag: vi.fn(async () => undefined),
-    cherryPick: vi.fn(async () => undefined),
-    revert: vi.fn(async () => undefined),
+    available: vi.fn(async () => true),
+    open: vi.fn(async () => undefined),
   };
   const githubGateway = {
     remotes: vi.fn(async () => []), status: vi.fn(), authenticate: vi.fn(), list: vi.fn(), detail: vi.fn(),

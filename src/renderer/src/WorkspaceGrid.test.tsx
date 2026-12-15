@@ -106,11 +106,18 @@ function renderGrid(overrides: Partial<Parameters<typeof WorkspaceGrid>[0]> = {}
 
 const basePullTarget = vi.fn();
 const pullBase = vi.fn();
+const graphAvailable = vi.fn();
+const openGraph = vi.fn();
 
 beforeEach(() => {
   basePullTarget.mockReset().mockResolvedValue(null);
   pullBase.mockReset().mockResolvedValue({ status: "up-to-date", target: null });
-  Object.defineProperty(window, "multiCliWork", { configurable: true, value: { git: { basePullTarget, pullBase } } });
+  graphAvailable.mockReset().mockResolvedValue(false);
+  openGraph.mockReset().mockResolvedValue(undefined);
+  Object.defineProperty(window, "multiCliWork", {
+    configurable: true,
+    value: { git: { basePullTarget, pullBase }, gitGraph: { available: graphAvailable, open: openGraph } },
+  });
 });
 
 afterEach(cleanup);
@@ -138,6 +145,30 @@ describe("WorkspaceGrid", () => {
     ]);
     expect(pullButton("tool")).toBeNull();
     expect(pullButton("gone")).toBeNull();
+  });
+
+  it("opens the Git Graph window of the repository each session works in, and offers none outside one", async () => {
+    graphAvailable.mockResolvedValue(true);
+    const slots = [
+      sessionSlot(makeSession("in-folder")),
+      sessionSlot(makeSession("in-worktree", { worktreeId: "worktree-1" })),
+      sessionSlot(makeSession("tool", { projectId: null, tool: "claude-update" })),
+      sessionSlot(makeSession("gone", { projectId: "project-gone" })),
+    ];
+    await act(async () => {
+      renderGrid({ layout: layoutById("cols:1-1-1-1")!, slots, isProjectMissing: (projectId) => projectId === "project-gone" });
+    });
+    const graphButton = (id: string) =>
+      within(screen.getByTestId(`terminal-${id}`).closest("section")!).queryByRole("button", { name: "Git Graph 열기" });
+
+    await act(async () => fireEvent.click(graphButton("in-folder")!));
+    await act(async () => fireEvent.click(graphButton("in-worktree")!));
+    expect(openGraph.mock.calls).toEqual([
+      [{ kind: "project", id: "project-atlas" }],
+      [{ kind: "worktree", id: "worktree-1" }],
+    ]);
+    expect(graphButton("tool")).toBeNull();
+    expect(graphButton("gone")).toBeNull();
   });
 
   it("updates activity and progress independently without replacing the terminal or focus", () => {
