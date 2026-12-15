@@ -1045,11 +1045,12 @@ export async function createDesktopRuntime(
   const remoteWindows = new RemoteWindows({
     createWindow: (options) =>
       new BrowserWindow({ ...options, icon: nativeImage.createFromDataURL(trayIconDataUrl(32)) }),
-    ipc: { on: (channel, listener) => ipcMain.on(channel, (event) => listener(event)) },
+    ipc: { on: (channel, listener) => ipcMain.on(channel, (event, ...args) => listener(event, ...args)) },
     preloadPath: path.join(__dirname, "../preload/remote-shell.js"),
     pairing: (hostId) => remoteHostRegistry.pairing(hostId),
     onUnpaired: (hostId) => remoteHosts.unpaired(hostId),
     showMainWindow,
+    writeClipboard: (text) => clipboard.writeText(text),
     bounds: createWindowBoundsStore(path.join(userData, "remote-windows.json")),
     workAreas: () => screen.getAllDisplays().map((display) => display.workArea),
   });

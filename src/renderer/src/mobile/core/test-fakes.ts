@@ -9,6 +9,7 @@ import type { RemoteClient, RemoteClientState } from "../remote-client";
 
 type KeyHandler = (event: KeyboardEvent) => boolean;
 type DataListener = (data: string) => void;
+type OscHandler = (data: string) => boolean | Promise<boolean>;
 
 /**
  * 쓰기·크기 바꾸기의 순서를 적는다. hold가 true면 write 콜백(파싱)을 callbacks에 모아 두었다가 테스트가
@@ -60,6 +61,14 @@ export class FakeTerminal {
   keyHandler: KeyHandler | null = null;
   /** onData로 받은 콜백 — xterm이 PTY로 보낼 바이트를 내는 곳. */
   readonly dataListeners = new Set<DataListener>();
+  /** parser.registerOscHandler로 받은 처리기. 키는 OSC 번호다. */
+  readonly oscHandlers = new Map<number, OscHandler>();
+  readonly parser = {
+    registerOscHandler: (ident: number, handler: OscHandler): { dispose(): void } => {
+      this.oscHandlers.set(ident, handler);
+      return { dispose: () => this.oscHandlers.delete(ident) };
+    },
+  };
   readonly addons: unknown[] = [];
   disposed = false;
 
@@ -116,6 +125,11 @@ export class FakeTerminal {
   /** xterm이 onData로 바이트를 낸 것처럼 — 키 입력, 자동 응답, 마우스 보고. */
   emitData(data: string): void {
     for (const listener of this.dataListeners) listener(data);
+  }
+
+  /** xterm이 출력에서 OSC 문자열을 파싱한 것처럼. 맡은 처리기가 없으면 아무 일도 없다. */
+  emitOsc(ident: number, data: string): void {
+    this.oscHandlers.get(ident)?.(data);
   }
 }
 

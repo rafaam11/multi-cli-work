@@ -11,6 +11,7 @@ import { currentTheme, useResolvedTheme } from "../../theme";
 import type { RemoteClient } from "../remote-client";
 import { clipboardKeyAction, createReplayGate } from "../terminal-input";
 import { planTouchScroll, shouldSendWheel } from "../touch-scroll";
+import { parseOsc52 } from "./osc52";
 import { createSizePolicy, type SizeMode, type SizePolicy, type TerminalGrid } from "./size-policy";
 import { createFitScheduler, type FitScheduler } from "./terminal-fit";
 import "./terminal-view.css";
@@ -44,6 +45,8 @@ export interface TerminalViewProps {
   onReady?(ready: boolean): void;
   /** 폰: 두 손가락 핀치(손가락 사이 거리, px). 이 동안은 스크롤하지 않는다. 단계 계산은 쓰는 쪽이 한다. */
   onPinch?(phase: "start" | "move" | "end", distance: number): void;
+  /** PC: 이 화면에서 조작한 프로그램이 글을 클립보드에 넣어 달라고 했다(OSC 52). */
+  onProgramCopy?(text: string): void;
 }
 
 const FONT_FAMILY = 'ui-monospace, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace';
@@ -69,6 +72,8 @@ function claimsSize(event: KeyboardEvent): boolean {
 }
 /** 누르고 뗀 사이에 이보다 많이(px) 움직였으면 누르기가 아니라 끌기다(스크롤·선택). */
 const TAP_SLOP_PX = 6;
+/** 프로그램의 복사 요청은 이 화면이 마지막으로 입력을 보낸 뒤 이 시간 안에 온 것만 받는다. */
+const PROGRAM_COPY_WINDOW_MS = 5_000;
 
 /**
  * 세션 하나를 그리는 xterm. 배치(PC 한 칸, 폰 화면)와 무관하다 — 터미널은 연결·세션·기기·변형이 바뀔
@@ -79,7 +84,7 @@ const TAP_SLOP_PX = 6;
  * 누르기, PC 창 크기 변경, handle.claim·send다. 측정 신호는 terminal-fit 한 줄로 모은다.
  */
 export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(function TerminalView(
-  { client, session, deviceId, variant, fontSize, lineHeight, pinned, frozen = false, autoFocus = false, onMode, onMeasured, onReady, onPinch },
+  { client, session, deviceId, variant, fontSize, lineHeight, pinned, frozen = false, autoFocus = false, onMode, onMeasured, onReady, onPinch, onProgramCopy },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -90,8 +95,8 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
   const reattachRef = useRef<(() => void) | null>(null);
   // 터미널을 만드는 effect는 아래 값을 의존성으로 두지 않는다 — 바뀔 때 터미널을 다시 만들지 않으려고.
   // 콜백과 처음 값은 여기서 최신으로 읽고, 바뀐 값은 따로 둔 effect가 터미널·정책에 반영한다.
-  const latest = useRef({ fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady, onPinch });
-  latest.current = { fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady, onPinch };
+  const latest = useRef({ fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady, onPinch, onProgramCopy });
+  latest.current = { fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady, onPinch, onProgramCopy };
   const [mode, setMode] = useState<SizeMode>(pinned ? "pinned" : "own");
   const resolvedTheme = useResolvedTheme();
   const running = session.status !== "exited" && session.status !== "error";
@@ -337,10 +342,25 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     // 재생(지난 출력)을 그리는 동안 xterm이 내는 바이트는 그 안의 질의(DA·색·커서 위치)에 대한 자동 응답이다.
     // 질의한 프로그램은 이미 답을 받았으므로 보내지 않는다 — 보내면 지금 도는 셸·CLI의 입력에 섞인다. 재생은
     // 세션을 열 때마다 하므로(원격 PC는 세션을 바꿀 때마다) 매번 끼어든다. 막 연 그 짧은 사이의 키 입력도 버린다.
+    let lastInputAt: number | null = null;
     const input = terminal.onData((data) => {
       if (replaying) return;
+      lastInputAt = Date.now();
       client.send({ type: "write", sessionId, data });
     });
+    // 마우스를 직접 받는 프로그램(Claude Code 전체 화면) 위에서는 xterm이 글을 고르지 않는다. 프로그램이 끌기를
+    // 받아 스스로 고르고, 놓으면 그 글을 OSC 52로 내보낸다. 재생에 섞인 지난 요청은 버린다 — 세션을 열기만 해도
+    // 클립보드가 바뀐다. 같은 세션을 보는 다른 화면의 복사도 받지 않으려고 방금 입력을 보낸 화면만 받는다.
+    // onData에는 자동 응답도 섞이므로 사람의 조작인지까지 엄밀히 가리지는 않는다. 크기를 누가 쥐었는지는 보지
+    // 않는다 — 끌기는 크기를 가져오지 않는다.
+    const programCopy = desk
+      ? terminal.parser.registerOscHandler(52, (data) => {
+          if (replaying || lastInputAt === null || Date.now() - lastInputAt > PROGRAM_COPY_WINDOW_MS) return true;
+          const text = parseOsc52(data);
+          if (text !== null) latest.current.onProgramCopy?.(text);
+          return true;
+        })
+      : null;
     if (initial.autoFocus) terminal.focus();
 
     // 폰: xterm은 손가락 드래그를 스크롤백 이동으로 바꾸지 않는다. 세로 드래그는 여기서 받아, 넘친 틀과
@@ -448,6 +468,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
       offMessage();
       offState();
       input.dispose();
+      programCopy?.dispose();
       reattachRef.current = null;
       scheduler.dispose();
       schedulerRef.current = null;

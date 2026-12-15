@@ -40,4 +40,11 @@ describe("readShellBridge", () => {
     expect(readShellBridge({ McwShell: raw({ platform: () => "desktop" }) })!.platform).toBe("desktop");
     expect(readShellBridge({ McwShell: raw() })!.platform).toBeUndefined();
   });
+
+  it("offers copyText only when the shell has it", () => {
+    const copyText = vi.fn();
+    readShellBridge({ McwShell: raw({ copyText }) })!.copyText!("한글");
+    expect(copyText).toHaveBeenCalledExactlyOnceWith("한글");
+    expect(readShellBridge({ McwShell: raw() })!.copyText).toBeUndefined();
+  });
 });

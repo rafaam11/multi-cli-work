@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page } from "@playwright/test";
+import type { BrowserWindow } from "electron";
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import net from "node:net";
@@ -7,15 +8,33 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { startAgentSession } from "./workspace-header-helpers";
 
-/** 원격 창 터미널에서 마우스로 끌어 고른 여러 줄이 Ctrl+C로 통째로 복사되는지. */
+/**
+ * 원격 창 터미널의 글이 이 PC의 클립보드에 들어가는지 — 마우스로 끌어 고른 여러 줄을 Ctrl+C로, 마우스를 직접
+ * 받는 프로그램에서는 그 프로그램의 복사 요청(OSC 52)으로.
+ */
 const execFileAsync = promisify(execFile);
 const PROJECT_ID = "11111111-1111-4111-8111-111111111111";
 const NOW = "2026-07-11T12:00:00.000Z";
 const SHELL_LABEL = process.platform === "win32" ? "PowerShell" : "Bash";
 
+const PROGRAM_TEXT = "한글 복사\n둘째 줄";
+/** Claude Code 전체 화면처럼 마우스를 직접 받는 프로그램. y를 받으면 글을 복사해 달라고 하고 끝난다. */
+const COPY_PROGRAM = `
+const modes = [1000, 1002, 1003, 1006];
+const set = (on) => modes.map((mode) => "\\x1b[?" + mode + (on ? "h" : "l")).join("");
+process.stdin.setRawMode(true);
+process.stdin.on("data", (data) => {
+  if (!data.toString().includes("y")) return;
+  const text = Buffer.from(${JSON.stringify(PROGRAM_TEXT)}).toString("base64");
+  process.stdout.write("\\x1b]52;c;" + text + "\\x07" + set(false), () => process.exit(0));
+});
+process.stdout.write(set(true) + "MOUSE_PROGRAM_READY\\r\\n");
+`;
+
 let tempRoot: string;
 let app: ElectronApplication;
 let page: Page;
+let remote: Page;
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -111,7 +130,7 @@ test.describe.serial("Remote window copy", () => {
     );
     const remotePromise = app.waitForEvent("window");
     await page.getByRole("region", { name: "원격 PC" }).getByRole("button", { name: added.name }).click();
-    const remote = await remotePromise;
+    remote = await remotePromise;
     await remote.setViewportSize({ width: 1280, height: 800 });
 
     const copied = async (terminal: Locator) => {
@@ -144,5 +163,33 @@ test.describe.serial("Remote window copy", () => {
     await expect(terminal.locator(".xterm-rows")).toContainText("COPY_THREE");
 
     await copied(terminal);
+  });
+
+  test("copies what a program that takes the mouse asks to copy", async () => {
+    await fs.writeFile(path.join(tempRoot, "copy-program.cjs"), COPY_PROGRAM, "utf8");
+    const terminal = remote.locator(".d-terminal").getByRole("region", { name: /터미널$/ });
+    await terminal.click();
+    await remote.keyboard.type("node ../copy-program.cjs");
+    await remote.keyboard.press("Enter");
+    const ready = terminal.locator(".xterm-rows > div", { hasText: /^MOUSE_PROGRAM_READY/ });
+    await expect(ready).toBeVisible();
+
+    // 끌기는 프로그램으로 간다 — xterm이 고른 것이 없어서 Ctrl+C로 복사할 글도 없다.
+    const box = (await ready.boundingBox())!;
+    await remote.mouse.move(box.x + 2, box.y + box.height / 2);
+    await remote.mouse.down();
+    await remote.mouse.move(box.x + 150, box.y + box.height / 2, { steps: 8 });
+    await remote.mouse.up();
+    await expect(terminal.locator(".xterm-selection > div")).toHaveCount(0);
+
+    const remoteWindow = await app.browserWindow(remote);
+    await remoteWindow.evaluate((target: BrowserWindow) => target.focus());
+    await expect.poll(() => remoteWindow.evaluate((target: BrowserWindow) => target.isFocused())).toBe(true);
+    await app.evaluate(({ clipboard }) => clipboard.writeText("before"));
+    await remote.keyboard.press("y");
+    // Windows 클립보드는 줄바꿈을 CRLF로 돌려줄 수 있다.
+    await expect
+      .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()).then((text) => text.replace(/\r\n/g, "\n")))
+      .toBe(PROGRAM_TEXT);
   });
 });
