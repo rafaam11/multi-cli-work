@@ -7,8 +7,6 @@ import { runReadOnlyGit } from "./read-only-git";
 
 const execFileAsync = promisify(execFile);
 
-/** `git worktree add` checks files out, so it gets far more time than a status query. */
-const ADD_TIMEOUT_MS = 60_000;
 const REMOVE_TIMEOUT_MS = 30_000;
 const STATUS_TIMEOUT_MS = 5_000;
 
@@ -74,12 +72,6 @@ export function parseGitWorktreePorcelain(output: string): ParsedGitWorktree[] {
   return result;
 }
 
-/**
- * Branch names come from a dialog, so the check is about mistakes, not attacks (execFile never
- * touches a shell): no option-lookalikes, no traversal, and only characters git accepts unescaped.
- */
-export const WORKTREE_BRANCH_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,99}$/;
-
 export class GitWorktreeError extends Error {
   constructor(message: string, options?: ErrorOptions) {
     super(message, options);
@@ -121,73 +113,6 @@ export async function gitCommonDir(rootPath: string): Promise<string> {
     return path.resolve(result.stdout.trim());
   } catch (error) {
     throw gitFailure("git rev-parse --git-common-dir", error);
-  }
-}
-
-export async function nextAvailableWorktreePath(projectRootPath: string, branch: string): Promise<string> {
-  const base = defaultWorktreePath(projectRootPath, branch);
-  for (let suffix = 1; ; suffix += 1) {
-    const candidate = suffix === 1 ? base : `${base}-${suffix}`;
-    const exists = await import("node:fs/promises").then(({ stat }) => stat(candidate).then(() => true, () => false));
-    if (!exists) return candidate;
-  }
-}
-
-export async function addGitWorktree(repoRootPath: string, worktreePath: string, branch: string): Promise<void> {
-  if (!WORKTREE_BRANCH_PATTERN.test(branch) || branch.includes("..")) {
-    throw new GitWorktreeError(`Branch name is invalid: ${branch}`);
-  }
-  try {
-    await execFileAsync("git", ["-C", repoRootPath, "worktree", "add", "-b", branch, worktreePath], {
-      windowsHide: true,
-      timeout: ADD_TIMEOUT_MS,
-    });
-  } catch (error) {
-    throw gitFailure("git worktree add", error);
-  }
-}
-
-export async function addGitWorktreeRequest(
-  repoRootPath: string,
-  worktreePath: string,
-  request: import("../../shared/worktree-types").WorktreeCreateRequest,
-): Promise<void> {
-  const branch = request.kind === "remote" ? request.localBranch : request.branch;
-  if (!WORKTREE_BRANCH_PATTERN.test(branch) || branch.includes("..")) {
-    throw new GitWorktreeError(`Branch name is invalid: ${branch}`);
-  }
-  const args =
-    request.kind === "new"
-      ? ["worktree", "add", "-b", request.branch, worktreePath, request.startPoint]
-      : request.kind === "local"
-        ? ["worktree", "add", worktreePath, request.branch]
-        : ["worktree", "add", "-b", request.localBranch, worktreePath, request.remoteRef];
-  try {
-    await execFileAsync("git", ["-C", repoRootPath, ...args], { windowsHide: true, timeout: ADD_TIMEOUT_MS });
-  } catch (error) {
-    throw gitFailure("git worktree add", error);
-  }
-}
-
-export async function unlockGitWorktree(repoRootPath: string, worktreePath: string): Promise<void> {
-  try {
-    await execFileAsync("git", ["-C", repoRootPath, "worktree", "unlock", worktreePath], {
-      windowsHide: true,
-      timeout: STATUS_TIMEOUT_MS,
-    });
-  } catch (error) {
-    throw gitFailure("git worktree unlock", error);
-  }
-}
-
-export async function pruneGitWorktrees(repoRootPath: string): Promise<void> {
-  try {
-    await execFileAsync("git", ["-C", repoRootPath, "worktree", "prune"], {
-      windowsHide: true,
-      timeout: STATUS_TIMEOUT_MS,
-    });
-  } catch (error) {
-    throw gitFailure("git worktree prune", error);
   }
 }
 

@@ -1,7 +1,7 @@
 import type { AgentView } from "@shared/agent-types";
 import type { TerminalSessionView } from "@shared/api-types";
 import { ChevronDown, ChevronRight, EyeOff } from "lucide-react";
-import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent } from "react";
+import type { DragEvent as ReactDragEvent, MouseEvent as ReactMouseEvent, ReactNode } from "react";
 import { DocumentRow, SessionRow } from "./PaneRows";
 import { findAgent } from "./session-labels";
 import {
@@ -18,6 +18,8 @@ export interface SessionPanelProps {
   onChangeWaitingOnly(waitingOnly: boolean): void;
   open: boolean;
   onToggleOpen(): void;
+  /** 머리줄 오른쪽 끝의 버튼. 사이드바가 제 접기 버튼을 둔다. */
+  headingAction?: ReactNode;
   selected: boolean;
   dropTarget: boolean;
   onSelectWorkspace(): void;
@@ -59,6 +61,7 @@ export function SessionPanel({
   onChangeWaitingOnly,
   open,
   onToggleOpen,
+  headingAction,
   selected,
   dropTarget,
   onSelectWorkspace,
@@ -196,6 +199,7 @@ export function SessionPanel({
             대기
           </button>
         </div>
+        {headingAction}
       </div>
       {open ? (
         <ul className="session-tree session-panel-list" role="group" aria-label="세션 목록">

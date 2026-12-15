@@ -294,7 +294,7 @@ describe("DeskApp", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
-  it("starts a new session in the chosen worktree and opens it when the host says started", () => {
+  it("starts a new session in the chosen folder and opens it when the host says started", () => {
     fitHarness.proposal = { cols: 120, rows: 40 };
     start("#session=s1");
     fireEvent.click(screen.getByRole("button", { name: "새 세션" }));
@@ -302,16 +302,16 @@ describe("DeskApp", () => {
     const dialog = screen.getByRole("dialog", { name: "새 세션" });
     receive({
       type: "catalog",
-      projects: [{ id: "p", name: "A", worktrees: [{ id: "w1", branch: "feat/x" }] }],
+      projects: [{ id: "p0", name: "첫째" }, { id: "p", name: "A" }],
       agents: [
         { id: "claude", label: "Claude" },
         { id: "codex", label: "Codex" },
       ],
     });
-    fireEvent.change(within(dialog).getByLabelText("작업 위치"), { target: { value: "w1" } });
+    fireEvent.change(within(dialog).getByLabelText("폴더"), { target: { value: "p" } });
     fireEvent.change(within(dialog).getByLabelText("에이전트"), { target: { value: "codex" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "시작" }));
-    expect(sentOf("create")).toEqual([{ type: "create", projectId: "p", kind: "codex", worktreeId: "w1", cols: 120, rows: 40 }]);
+    expect(sentOf("create")).toEqual([{ type: "create", projectId: "p", kind: "codex", cols: 120, rows: 40 }]);
     expect(screen.queryByRole("dialog")).toBeNull();
 
     const created: RemoteSessionSummary = { ...SESSIONS[0]!, id: "s9", label: "새 Codex 세션", kind: "codex" };
@@ -329,7 +329,7 @@ describe("DeskApp", () => {
     });
     const { container } = start();
     fireEvent.click(screen.getByRole("button", { name: "새 세션" }));
-    receive({ type: "catalog", projects: [{ id: "p", name: "A", worktrees: [] }], agents: [{ id: "claude", label: "Claude" }] });
+    receive({ type: "catalog", projects: [{ id: "p", name: "A" }], agents: [{ id: "claude", label: "Claude" }] });
     fireEvent.click(within(screen.getByRole("dialog", { name: "새 세션" })).getByRole("button", { name: "시작" }));
     // 13px·줄 높이 1.25의 어림: 780 / 7.8 → 100열, 476 / 17 → 28줄.
     expect(sentOf("create")).toEqual([{ type: "create", projectId: "p", kind: "claude", cols: 100, rows: 28 }]);

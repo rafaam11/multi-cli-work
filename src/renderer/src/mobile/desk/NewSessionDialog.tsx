@@ -4,14 +4,14 @@ import { NewSessionForm } from "../NewSessionForm";
 import { useModalFocus } from "../use-modal-focus";
 
 interface NewSessionDialogProps {
-  /** 호스트에 물어 둔 폴더·워크트리·에이전트. 아직 답이 없으면 null. */
+  /** 호스트에 물어 둔 폴더·에이전트. 아직 답이 없으면 null. */
   catalog: RemoteCatalog | null;
-  onStart(projectId: string, kind: string, worktreeId: string | null): void;
+  onStart(projectId: string, kind: string): void;
   onClose(): void;
 }
 
 /**
- * 머리줄 +로 여는 작은 대화상자. 고르는 것은 폰과 같은 NewSessionForm이다(폴더, 작업 위치, 에이전트).
+ * 머리줄 +로 여는 작은 대화상자. 고르는 것은 폰과 같은 NewSessionForm이다(폴더, 에이전트).
  * Escape·바깥 누르기로 닫히고, 열려 있는 동안 키보드는 이 안에 머문다.
  */
 export function NewSessionDialog({ catalog, onStart, onClose }: NewSessionDialogProps) {

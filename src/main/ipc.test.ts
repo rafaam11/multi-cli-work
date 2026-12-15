@@ -8,6 +8,7 @@ import type { PcRootsInfo } from "../shared/pc-roots-types";
 import { registerMainIpc, type IpcRegistrar } from "./ipc";
 import type { DeliveryRecord } from "../shared/delivery-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
+import { EMPTY_ASSISTANT_SNAPSHOT } from "../shared/assistant-types";
 import { EMPTY_DUET_SNAPSHOT, type DuetSnapshot } from "../shared/duet-types";
 import {
   emptyDriveStatus,
@@ -25,6 +26,8 @@ function setup(
     isTrustedSender?: (event: unknown) => boolean;
     noHandoff?: boolean;
     duet?: { snapshot(): DuetSnapshot; refresh(): Promise<DuetSnapshot> };
+    assistants?: import("./ipc-gateways").AssistantsGateway;
+    systemMap?: import("./ipc-gateways").SystemMapGateway;
     remoteControl?: { snapshot(): import("../shared/remote-control-types").RemoteControlSnapshot };
   } = {},
 ) {
@@ -139,18 +142,7 @@ function setup(
     list: vi.fn(async () => [worktree]),
     sync: vi.fn(async () => ({ workspaces: [], warnings: {} })),
     get: vi.fn(async (id: string) => (id === worktree.id ? worktree : null)),
-    creationOptions: vi.fn(async () => ({
-      localBranches: ["main"],
-      remoteBranches: [],
-      checkedOutBranches: ["main"],
-      defaultStartPoint: "main",
-    })),
-    previewPath: vi.fn(async () => "C:\\Work-wt\\feature"),
-    create: vi.fn(async () => ({ worktree, setupSessionId: null, setupError: null })),
-    unlock: vi.fn(async () => undefined),
-    cleanupStale: vi.fn(async () => ({ workspaces: [], warnings: {} })),
     ownerForPath: vi.fn(async () => null),
-    remove: vi.fn(async () => ({ removed: true as const })),
   };
   const workspaceFiles = {
     listDirectory: vi.fn(async () => []),
@@ -361,10 +353,11 @@ function setup(
     board,
     deliveries,
     indicators: { snapshot: () => [] },
-    worktreeScripts: { get: vi.fn(async () => null), set: vi.fn(async () => undefined), forget: vi.fn(async () => undefined) },
     usage: { state: () => ({ claude: null, codex: null }), refresh: async () => ({ claude: null, codex: null }) },
     handoff: options.noHandoff ? undefined : handoffGateway,
     duet: options.duet,
+    assistants: options.assistants,
+    systemMap: options.systemMap,
     remoteControl: options.remoteControl,
   });
   return {
@@ -451,6 +444,59 @@ describe("main IPC boundary", () => {
     const bare = setup();
     await expect(Promise.resolve(bare.handlers.get("duet:snapshot")!({}))).resolves.toEqual(EMPTY_DUET_SNAPSHOT);
     await expect(Promise.resolve(bare.handlers.get("duet:refresh")!({}))).resolves.toEqual(EMPTY_DUET_SNAPSHOT);
+  });
+
+  it("serves the assistant mailbox, and an empty one without a reader", async () => {
+    const live = { ...EMPTY_ASSISTANT_SNAPSHOT, state: "ready" as const, folder: "D:\\mail" };
+    const assistants = { snapshot: () => live, refresh: vi.fn(async () => live), open: vi.fn(async () => undefined) };
+    const { handlers } = setup({ assistants });
+    await expect(Promise.resolve(handlers.get("assistants:snapshot")!({}))).resolves.toBe(live);
+    await expect(Promise.resolve(handlers.get("assistants:refresh")!({}))).resolves.toBe(live);
+    await handlers.get("assistants:open")!({}, "2026-12-14-muse-to-duet-x.md");
+    expect(assistants.open).toHaveBeenCalledWith("2026-12-14-muse-to-duet-x.md");
+    expect(() => handlers.get("assistants:open")!({}, 3)).toThrow(/Mail file/);
+
+    const bare = setup();
+    await expect(Promise.resolve(bare.handlers.get("assistants:snapshot")!({}))).resolves.toEqual(EMPTY_ASSISTANT_SNAPSHOT);
+    await expect(Promise.resolve(bare.handlers.get("assistants:refresh")!({}))).resolves.toEqual(EMPTY_ASSISTANT_SNAPSHOT);
+  });
+
+  it("stores the mailbox folder only from the folder dialog", async () => {
+    const { handlers, settingsGateway, chooseDirectory } = setup();
+    chooseDirectory.mockResolvedValueOnce("D:\\mail");
+    await handlers.get("assistants:choose-folder")!({});
+    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { assistantMailboxDir: "D:\\mail" } });
+
+    settingsGateway.update.mockClear();
+    chooseDirectory.mockResolvedValueOnce(null);
+    await handlers.get("assistants:choose-folder")!({});
+    expect(settingsGateway.update).not.toHaveBeenCalled();
+
+    await handlers.get("assistants:clear-folder")!({});
+    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { assistantMailboxDir: null } });
+
+    await handlers.get("settings:update")!({}, { general: { assistantMailbox: false } });
+    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { assistantMailbox: false } });
+    expect(() => handlers.get("settings:update")!({}, { general: { assistantMailbox: "no" } })).toThrow(/assistantMailbox/);
+
+    const links = { pickle: null, muse: null, duet: "https://claude.ai/duet", dots: null };
+    await handlers.get("settings:update")!({}, { general: { assistantReplyLinks: links }, notifications: { assistantMail: false } });
+    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { assistantReplyLinks: links }, notifications: { assistantMail: false } });
+    for (const unsafe of [{ ...links, duet: "file:///C:/Windows" }, { duet: null }, "https://claude.ai"]) {
+      expect(() => handlers.get("settings:update")!({}, { general: { assistantReplyLinks: unsafe } })).toThrow(/assistantReplyLinks/);
+    }
+    expect(() => handlers.get("settings:update")!({}, { general: { assistantMailboxDir: "D:\\else" } })).toThrow();
+  });
+
+  it("reads the system map and opens a note by its name only", async () => {
+    const map = { state: "ready" as const, nodes: [] };
+    const open = vi.fn(async () => undefined);
+    const { handlers } = setup({ systemMap: { read: async () => map, open } });
+    await expect(Promise.resolve(handlers.get("system-map:read")!({}))).resolves.toBe(map);
+    await handlers.get("system-map:open")!({}, "desk");
+    expect(open).toHaveBeenCalledWith("desk");
+    expect(() => handlers.get("system-map:open")!({}, 3)).toThrow();
+    await expect(Promise.resolve(setup().handlers.get("system-map:read")!({}))).resolves.toEqual({ state: "missing", nodes: [] });
   });
 
   it("serves the remote-control snapshot, and an empty one without a monitor", async () => {
@@ -943,25 +989,18 @@ describe("main IPC boundary", () => {
     expect(coordinator.setFollowUp).toHaveBeenCalledTimes(2);
   });
 
-  it("validates every worktree creation variant with exact keys", async () => {
-    const { handlers, worktrees } = setup();
-    const create = handlers.get("worktrees:create")!;
-
-    await create({}, "project-1", { kind: "new", branch: "feature/a", startPoint: "main" });
-    await create({}, "project-1", { kind: "local", branch: "existing" });
-    await create({}, "project-1", { kind: "remote", remoteRef: "origin/topic", localBranch: "topic" });
-
-    expect(worktrees.create).toHaveBeenNthCalledWith(1, "project-1", { kind: "new", branch: "feature/a", startPoint: "main" });
-    expect(worktrees.create).toHaveBeenNthCalledWith(2, "project-1", { kind: "local", branch: "existing" });
-    expect(worktrees.create).toHaveBeenNthCalledWith(3, "project-1", { kind: "remote", remoteRef: "origin/topic", localBranch: "topic" });
-    await expect(async () => create({}, "project-1", { kind: "local", branch: "existing", startPoint: "HEAD" })).rejects.toThrow(/unknown fields/i);
-    await expect(async () => create({}, "project-1", { kind: "remote", remoteRef: "origin/topic" })).rejects.toThrow(/local branch/i);
-  });
-
   it("synchronizes worktrees against the current project registry", async () => {
     const { handlers, worktrees, project } = setup();
     await handlers.get("worktrees:sync")!({});
     expect(worktrees.sync).toHaveBeenCalledWith([project]);
+  });
+
+  /** 워크트리는 에이전트나 git이 만든 것을 보여 줄 뿐이라, 렌더러에는 만들거나 지우는 길이 없다. */
+  it("exposes worktrees to the renderer for viewing only", () => {
+    const { handlers } = setup();
+    expect([...handlers.keys()].filter((channel) => channel.startsWith("worktree")).sort()).toEqual([
+      "worktrees:git-diff", "worktrees:git-status", "worktrees:list", "worktrees:open-editor", "worktrees:reveal", "worktrees:sync",
+    ]);
   });
 
   it("validates refresh session ids and uses the side-effect-free coordinator attach", async () => {

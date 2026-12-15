@@ -8,9 +8,10 @@ import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SharedProject } from "../../shared/project-types";
 import { readGitDiff } from "./git-diff";
-import { defaultWorktreePath, normalizeWorkspacePath } from "./git-worktree";
-import { parseWorktreeRegistry, readWorktreeRegistry } from "./worktree-registry";
-import { WorktreeService, type WorktreeServiceOptions } from "./worktree-service";
+import type { SharedWorktree } from "../../shared/worktree-types";
+import { normalizeWorkspacePath } from "./git-worktree";
+import { addWorktreeEntry, parseWorktreeRegistry, readWorktreeRegistry } from "./worktree-registry";
+import { WorktreeService } from "./worktree-service";
 
 const execFileAsync = promisify(execFile);
 
@@ -48,7 +49,6 @@ function service(
   removeWorktreeSessions = vi.fn(async () => undefined),
   hasWorktreeSessions?: (id: string) => boolean | Promise<boolean>,
   stopWorktreeSessions = vi.fn(async () => undefined),
-  runTeardown?: WorktreeServiceOptions["runTeardown"],
 ) {
   let nextId = 0;
   return {
@@ -60,11 +60,19 @@ function service(
       removeWorktreeSessions,
       stopWorktreeSessions,
       ...(hasWorktreeSessions ? { hasWorktreeSessions } : {}),
-      ...(runTeardown ? { runTeardown } : {}),
       idFactory: () => `worktree-${++nextId}`,
       now: () => "2026-07-13T01:00:00.000Z",
     }),
   };
+}
+
+/** 앱 밖(에이전트·git)에서 만든 워크트리를 동기화로 들인다. 앱이 워크트리를 아는 길은 이것뿐이다. */
+async function discover(worktrees: WorktreeService, branch: string): Promise<SharedWorktree> {
+  const worktreePath = path.join(tempRoot, "outside", branch);
+  await git(repoRoot, "worktree", "add", "-b", branch, worktreePath);
+  const { workspaces } = await worktrees.sync([project()]);
+  const found = workspaces.find((workspace) => normalizeWorkspacePath(workspace.path) === normalizeWorkspacePath(worktreePath));
+  return (await worktrees.get(found!.worktreeId!))!;
 }
 
 beforeEach(async () => {
@@ -124,84 +132,13 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
     });
   });
 
-  it("creates new, existing local and remote tracking branches with collision-free paths", async () => {
-    const { service: worktrees } = service();
-    await git(repoRoot, "branch", "existing");
-    const bare = path.join(tempRoot, "remote.git");
-    await git(tempRoot, "init", "--bare", bare);
-    await git(repoRoot, "remote", "add", "origin", bare);
-    await git(repoRoot, "push", "-u", "origin", "main");
-    await git(repoRoot, "branch", "-r");
-
-    const firstPath = defaultWorktreePath(repoRoot, "feature/new");
-    await fs.mkdir(firstPath, { recursive: true });
-    const preview = await worktrees.previewPath("project-1", "feature/new");
-    expect(preview).toBe(`${firstPath}-2`);
-
-    const created = await worktrees.create("project-1", {
-      kind: "new",
-      branch: "feature/new",
-      startPoint: "main",
-    });
-    const local = await worktrees.create("project-1", { kind: "local", branch: "existing" });
-    const remote = await worktrees.create("project-1", {
-      kind: "remote",
-      remoteRef: "origin/main",
-      localBranch: "tracked-main",
-    });
-
-    expect(created.path).toBe(`${firstPath}-2`);
-    expect((await git(local.path, "branch", "--show-current")).trim()).toBe("existing");
-    expect((await git(remote.path, "rev-parse", "--abbrev-ref", "@{upstream}")).trim()).toBe("origin/main");
-  });
-
   it("refreshes an existing registry entry after an external branch checkout", async () => {
     const { service: worktrees } = service();
-    const created = await worktrees.create("project-1", "before");
-    await git(repoRoot, "branch", "after");
-    await git(created.path, "checkout", "after");
+    const found = await discover(worktrees, "before");
+    await git(found.path, "checkout", "-b", "after");
 
-    await expect(worktrees.create("project-1", { kind: "local", branch: "before" })).resolves.toMatchObject({ branch: "before" });
-    const refreshed = await worktrees.get(created.id);
-    expect(refreshed).toMatchObject({ id: created.id, path: created.path, branch: "after" });
-  });
-
-  it("excludes automation refs from creation choices without deleting Git refs", async () => {
-    const { service: worktrees } = service();
-    for (const branch of ["dependabot/npm/pkg", "renovate/pkg", "feature/real", "release/next"]) {
-      await git(repoRoot, "branch", branch);
-    }
-    await git(repoRoot, "update-ref", "refs/remotes/company/dependabot/npm/pkg", "HEAD");
-    await git(repoRoot, "update-ref", "refs/remotes/company/feature/real", "HEAD");
-    const options = await worktrees.creationOptions("project-1");
-    expect(options.localBranches).toEqual(["feature/real", "main", "release/next"]);
-    expect(options.remoteBranches).toEqual(["company/feature/real"]);
-    expect(await git(repoRoot, "branch", "--list", "dependabot/*")).toContain("dependabot/npm/pkg");
-  });
-
-  it("creates a git worktree outside the repo and records it", async () => {
-    const { service: worktrees } = service();
-
-    const created = await worktrees.create("project-1", "feature/one");
-
-    expect(created.path).toBe(defaultWorktreePath(repoRoot, "feature/one"));
-    expect(created.path.startsWith(repoRoot + path.sep)).toBe(false);
-    expect((await fs.stat(created.path)).isDirectory()).toBe(true);
-    expect((await git(created.path, "rev-parse", "--abbrev-ref", "HEAD")).trim()).toBe("feature/one");
-    expect((await readWorktreeRegistry({ registryPath })).worktrees[created.id]).toEqual(created);
-  });
-
-  it("refuses duplicates, from the registry and from git, leaving no entry behind", async () => {
-    const { service: worktrees } = service();
-    await worktrees.create("project-1", "feature-dup");
-
-    // Same branch again: the registry already claims that path.
-    await expect(worktrees.create("project-1", "feature-dup")).rejects.toThrow(/already uses/);
-
-    // A branch that exists in git but not in the registry: git itself refuses.
-    await git(repoRoot, "branch", "taken");
-    await expect(worktrees.create("project-1", "taken")).rejects.toThrow(/git worktree add/);
-    expect(Object.keys((await readWorktreeRegistry({ registryPath })).worktrees)).toHaveLength(1);
+    await worktrees.sync([project()]);
+    expect(await worktrees.get(found.id)).toMatchObject({ id: found.id, path: found.path, branch: "after" });
   });
 
   it("removes a clean worktree after stopping its sessions", async () => {
@@ -212,7 +149,7 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
       expect(stopWorktreeSessions).toHaveBeenCalled();
     });
     const { service: worktrees } = service(removeWorktreeSessions, undefined, stopWorktreeSessions);
-    const created = await worktrees.create("project-1", "feature-clean");
+    const created = await discover(worktrees, "feature-clean");
     createdPath = created.path;
 
     const result = await worktrees.remove(created.id, false);
@@ -224,42 +161,6 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
     expect((await readWorktreeRegistry({ registryPath })).worktrees).toEqual({});
   });
 
-  it("runs the teardown script after the sessions stop and before git deletes the worktree", async () => {
-    let createdPath = "";
-    const stopWorktreeSessions = vi.fn(async () => undefined);
-    const runTeardown = vi.fn(async () => {
-      expect(stopWorktreeSessions).toHaveBeenCalled();
-      await fs.stat(createdPath);
-      return { ok: true as const };
-    });
-    const { service: worktrees } = service(undefined, undefined, stopWorktreeSessions, runTeardown);
-    const created = await worktrees.create("project-1", "feature-teardown");
-    createdPath = created.path;
-
-    expect(await worktrees.remove(created.id, false)).toEqual({ removed: true });
-    expect(runTeardown).toHaveBeenCalledWith(expect.objectContaining({ id: created.id }), expect.objectContaining({ id: "project-1" }));
-    await expect(fs.stat(created.path)).rejects.toThrow();
-  });
-
-  it("keeps the worktree when its teardown fails, and removes it when told to skip the script", async () => {
-    const runTeardown = vi.fn(async () => ({ ok: false as const, message: "정리 실패", output: "boom" }));
-    const { service: worktrees, removeWorktreeSessions } = service(undefined, undefined, undefined, runTeardown);
-    const created = await worktrees.create("project-1", "feature-teardown-fails");
-
-    expect(await worktrees.remove(created.id, false)).toEqual({
-      removed: false,
-      reason: "teardown-failed",
-      message: "정리 실패",
-      output: "boom",
-    });
-    await fs.stat(created.path);
-    expect(removeWorktreeSessions).not.toHaveBeenCalled();
-    expect((await readWorktreeRegistry({ registryPath })).worktrees[created.id]).toBeDefined();
-
-    expect(await worktrees.remove(created.id, false, { skipTeardown: true })).toEqual({ removed: true });
-    expect(runTeardown).toHaveBeenCalledOnce();
-  });
-
   it("keeps sessions and the registry when git removal fails after processes stop", async () => {
     const removeWorktreeSessions = vi.fn(async () => undefined);
     let createdPath = "";
@@ -267,7 +168,7 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
       await fs.writeFile(path.join(createdPath, "readme.md"), "changed after status\n", "utf8");
     });
     const { service: worktrees } = service(removeWorktreeSessions, undefined, stopWorktreeSessions);
-    const created = await worktrees.create("project-1", "feature-remove-fails");
+    const created = await discover(worktrees, "feature-remove-fails");
     createdPath = created.path;
 
     await expect(worktrees.remove(created.id, false)).rejects.toThrow();
@@ -282,7 +183,7 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
       .mockRejectedValueOnce(new Error("log cleanup failed"))
       .mockResolvedValueOnce(undefined);
     const { service: worktrees } = service(removeWorktreeSessions);
-    const created = await worktrees.create("project-1", "feature-cleanup-retry");
+    const created = await discover(worktrees, "feature-cleanup-retry");
 
     await expect(worktrees.remove(created.id, false)).rejects.toThrow("log cleanup failed");
     await expect(fs.stat(created.path)).rejects.toThrow();
@@ -297,7 +198,7 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
     const removeWorktreeSessions = vi.fn(async () => undefined);
     const stopWorktreeSessions = vi.fn(async () => undefined);
     const { service: worktrees } = service(removeWorktreeSessions, undefined, stopWorktreeSessions);
-    const created = await worktrees.create("project-1", "feature-status-fails");
+    const created = await discover(worktrees, "feature-status-fails");
     await fs.rename(path.join(created.path, ".git"), path.join(created.path, ".git-missing"));
 
     await expect(worktrees.remove(created.id, false)).rejects.toThrow();
@@ -314,7 +215,7 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
   it("refuses to remove a dirty worktree without touching its sessions, until forced", async () => {
     const removeWorktreeSessions = vi.fn(async () => undefined);
     const { service: worktrees } = service(removeWorktreeSessions);
-    const created = await worktrees.create("project-1", "feature-dirty");
+    const created = await discover(worktrees, "feature-dirty");
     await fs.writeFile(path.join(created.path, "wip.txt"), "uncommitted\n", "utf8");
 
     const refused = await worktrees.remove(created.id, false);
@@ -330,19 +231,18 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
     await expect(fs.stat(created.path)).rejects.toThrow();
   });
 
-  it("requires an explicit unlock before removal", async () => {
+  it("refuses to remove a locked worktree", async () => {
     const { service: worktrees } = service();
-    const created = await worktrees.create("project-1", "feature-locked");
+    const created = await discover(worktrees, "feature-locked");
     await git(repoRoot, "worktree", "lock", "--reason", "test lock", created.path);
 
     await expect(worktrees.remove(created.id, false)).rejects.toThrow(/unlocked/i);
-    await worktrees.unlock(created.id);
-    await expect(worktrees.remove(created.id, false)).resolves.toEqual({ removed: true });
+    expect((await fs.stat(created.path)).isDirectory()).toBe(true);
   });
 
   it("removes stale registry entries without sessions during sync", async () => {
     const { service: worktrees } = service();
-    const created = await worktrees.create("project-1", "feature-stale-sessionless");
+    const created = await discover(worktrees, "feature-stale-sessionless");
     await git(repoRoot, "worktree", "remove", created.path);
 
     const snapshot = await worktrees.sync([project()]);
@@ -351,20 +251,20 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
     expect((await readWorktreeRegistry({ registryPath })).worktrees[created.id]).toBeUndefined();
   });
 
-  it("keeps a worktree created while a sync is in flight, under its original id", async () => {
+  it("keeps a worktree registered while a sync is in flight, under its original id", async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
     });
     let staleChecks = 0;
     // The stale entry parks the first sync inside this session check, holding it in flight while
-    // create() writes a fresh entry the sync's registry snapshot has never seen.
+    // a PR review registers its own checkout, an entry the sync's registry snapshot has never seen.
     const { service: worktrees } = service(undefined, async () => {
       staleChecks += 1;
       if (staleChecks === 1) await gate;
       return false;
     });
-    const stale = await worktrees.create("project-1", "feature-stale-race");
+    const stale = await discover(worktrees, "feature-stale-race");
     await git(repoRoot, "worktree", "remove", stale.path);
 
     // Both waits sit on real git commands. vi.waitFor's default 1 s is shorter than those can take
@@ -372,14 +272,14 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
     const gitWait = { timeout: 10_000 };
     const inFlight = worktrees.sync([project()]);
     await vi.waitFor(() => expect(staleChecks).toBe(1), gitWait);
-    const creating = worktrees.create("project-1", "feature-race");
-    await vi.waitFor(async () => {
-      const { worktrees: entries } = await readWorktreeRegistry({ registryPath });
-      expect(Object.values(entries).some((entry) => entry.branch === "feature-race")).toBe(true);
-    }, gitWait);
+    const racePath = path.join(tempRoot, "outside", "feature-race");
+    await git(repoRoot, "worktree", "add", "-b", "feature-race", racePath);
+    const stamp = "2026-07-13T01:00:00.000Z";
+    const created: SharedWorktree = {
+      id: "review-1", projectId: "project-1", path: racePath, branch: "feature-race", createdAt: stamp, updatedAt: stamp,
+    };
+    await addWorktreeEntry(created, { registryPath });
     release();
-
-    const created = await creating;
     await inFlight;
     const registry = await readWorktreeRegistry({ registryPath });
     expect(registry.worktrees[created.id]).toBeDefined();
@@ -391,10 +291,10 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
     });
   }, 30_000);
 
-  it("keeps stale registry entries that still own sessions during explicit cleanup", async () => {
+  it("keeps a stale registry entry while it still owns sessions, then drops it on the next sync", async () => {
     const active = new Set<string>();
     const { service: worktrees } = service(undefined, (id) => active.has(id));
-    const created = await worktrees.create("project-1", "feature-stale");
+    const created = await discover(worktrees, "feature-stale");
     active.add(created.id);
     await git(repoRoot, "worktree", "remove", created.path);
 
@@ -405,11 +305,8 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
     });
     expect((await readWorktreeRegistry({ registryPath })).worktrees[created.id]).toBeDefined();
 
-    await worktrees.cleanupStale("project-1");
-    expect((await readWorktreeRegistry({ registryPath })).worktrees[created.id]).toBeDefined();
-
     active.clear();
-    await worktrees.cleanupStale("project-1");
+    await worktrees.sync([project()]);
     expect((await readWorktreeRegistry({ registryPath })).worktrees[created.id]).toBeUndefined();
   });
 

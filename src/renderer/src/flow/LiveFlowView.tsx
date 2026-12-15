@@ -6,13 +6,14 @@ import type { SessionIndicators } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
 import { duetFlowSummary, duetHasNewCommits, type DuetSnapshot } from "@shared/duet-types";
 import { CloudDownload, GitBranch, LayoutGrid, ListTodo, Lock, Monitor, User, Waypoints, Zap, ZapOff } from "lucide-react";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AgentIcon, GoogleDriveIcon } from "../brand-icons";
 import { buildCrossPcView } from "../cross-pc-model";
 import { motionDuration } from "../motion-tokens";
 import { findAgent } from "../session-labels";
 import { SessionSignalsContext, signalClassOf } from "../session-signals";
 import { useCrossPcHandoff } from "../use-cross-pc-handoff";
+import { useElementWidth } from "../use-element-width";
 import { useTransientSet } from "../use-transient-set";
 import { FlowDetailPanel } from "./FlowDetailPanel";
 import { layoutFlow, signalPath } from "./flow-layout";
@@ -60,23 +61,6 @@ interface LiveFlowViewProps {
   /** Duet 커밋 수신 스냅샷. 없으면 Duet 노드를 그리지 않는다. */
   duet?: DuetSnapshot | null;
   onSelectSession(session: TerminalSessionView): void;
-}
-
-/** 이 요소의 폭(CSS 픽셀). ResizeObserver가 없는 환경(jsdom)에서는 기본값이다. */
-function useElementWidth<T extends HTMLElement>(): [RefObject<T>, number] {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState(DEFAULT_WIDTH);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || typeof ResizeObserver === "undefined") return undefined;
-    const observer = new ResizeObserver((entries) => {
-      const next = Math.round(entries[0]?.contentRect.width ?? 0);
-      if (next > 0) setWidth(next);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width];
 }
 
 function progressSuffixFor(indicators: Readonly<Record<string, SessionIndicators>> | undefined) {
@@ -127,7 +111,7 @@ export function LiveFlowView({
   duet = null,
   onSelectSession,
 }: LiveFlowViewProps) {
-  const [viewRef, viewWidth] = useElementWidth<HTMLElement>();
+  const [viewRef, viewWidth] = useElementWidth<HTMLElement>(DEFAULT_WIDTH);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [animationsOn, setAnimationsOn] = useStoredFlag(FLOW_ANIMATIONS_KEY, true);
   const osReducedMotion = usePrefersReducedMotion();

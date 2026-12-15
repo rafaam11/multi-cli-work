@@ -11,6 +11,7 @@ import type { SharedWorktree } from "@shared/worktree-types";
 import type { TerminalEvent } from "@shared/terminal-types";
 import { emptyLocalHandoffSnapshot } from "@shared/handoff-types";
 import { emptyDriveStatus } from "@shared/cross-pc-types";
+import { EMPTY_ASSISTANT_SNAPSHOT } from "@shared/assistant-types";
 import { EMPTY_DUET_SNAPSHOT } from "@shared/duet-types";
 import { DEFAULT_SETTINGS, mergeSettingsPatch, type AppSettings, type AppSettingsPatch } from "@shared/settings-types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -297,6 +298,7 @@ function createApi(options?: {
   const listeners = new Set<(event: TerminalEvent) => void>();
   const attentionListeners = new Set<(unread: Record<string, "input" | "approval">) => void>();
   const navigationListeners = new Set<(sessionId: string) => void>();
+  const assistantMailListeners = new Set<(file: string) => void>();
   const shelfMoveListeners = new Set<(sessionId: string, shelf: "active" | "hidden") => void>();
   const windowStateListeners = new Set<(state: WindowChromeState) => void>();
   const workspaceListeners = new Set<() => void>();
@@ -467,6 +469,15 @@ function createApi(options?: {
       refresh: vi.fn(async () => EMPTY_DUET_SNAPSHOT),
       onChanged: vi.fn(() => () => undefined),
     },
+    assistants: {
+      snapshot: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
+      refresh: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
+      open: vi.fn(async () => undefined),
+      chooseFolder: vi.fn(async () => undefined),
+      clearFolder: vi.fn(async () => undefined),
+      onChanged: vi.fn(() => () => undefined),
+    },
+    systemMap: { read: vi.fn(async () => ({ state: "missing" as const, nodes: [] })), open: vi.fn(async () => undefined) },
     remoteControl: {
       snapshot: vi.fn(async () => ({ servers: [] })),
       onChanged: vi.fn(() => () => undefined),
@@ -490,10 +501,6 @@ function createApi(options?: {
       post: vi.fn(),
       onChange: vi.fn(() => () => undefined),
     },
-    worktreeScripts: {
-      get: vi.fn().mockResolvedValue(null),
-      set: vi.fn().mockResolvedValue(undefined),
-    },
     worktrees: {
       list: vi.fn().mockResolvedValue(options?.worktrees ?? []),
       sync: vi.fn().mockResolvedValue({
@@ -503,12 +510,6 @@ function createApi(options?: {
         ],
         warnings: {},
       }),
-      creationOptions: vi.fn().mockResolvedValue({ localBranches: [], remoteBranches: [], checkedOutBranches: [], defaultStartPoint: "main" }),
-      previewPath: vi.fn().mockResolvedValue("C:\\Work-wt\\feature"),
-      create: vi.fn(),
-      unlock: vi.fn().mockResolvedValue(undefined),
-      cleanupStale: vi.fn().mockResolvedValue({ workspaces: [], warnings: {} }),
-      remove: vi.fn().mockResolvedValue({ removed: true }),
       reveal: vi.fn().mockResolvedValue(undefined),
       openInEditor: vi.fn().mockResolvedValue(undefined),
       gitStatus: vi.fn().mockResolvedValue({ isRepo: true, branch: "feature", changedFileCount: 0 }),
@@ -595,6 +596,10 @@ function createApi(options?: {
       }),
     },
     navigation: {
+      onAssistantMailRequested: vi.fn((listener) => {
+        assistantMailListeners.add(listener);
+        return () => assistantMailListeners.delete(listener);
+      }),
       onSessionRequested: vi.fn((listener) => {
         navigationListeners.add(listener);
         return () => navigationListeners.delete(listener);
@@ -720,6 +725,9 @@ function createApi(options?: {
     },
     requestSession(sessionId: string) {
       for (const listener of navigationListeners) listener(sessionId);
+    },
+    requestAssistantMail(file: string) {
+      for (const listener of assistantMailListeners) listener(file);
     },
     requestShelfMove(sessionId: string, shelf: "active" | "hidden") {
       for (const listener of shelfMoveListeners) listener(sessionId, shelf);
@@ -1953,6 +1961,45 @@ describe("folder workspace", () => {
     await waitFor(() => expect(harness.api.projects.relink).toHaveBeenCalledWith(atlas.id));
     expect(screen.queryByText("폴더를 찾을 수 없습니다")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "새 PowerShell 세션" })).toBeEnabled();
+  });
+
+  it("keeps the sidebar's collapse button in the session panel's own row", async () => {
+    window.multiCliWork = createApi().api;
+    render(<App />);
+    await screen.findByRole("button", { name: "Atlas 폴더 선택" });
+    expect(screen.queryByText("로컬 워크스페이스")).not.toBeInTheDocument();
+    const panel = screen.getByRole("region", { name: "세션 패널" });
+    fireEvent.click(within(panel).getByRole("button", { name: "사이드바 접기" }));
+    expect(screen.queryByRole("region", { name: "세션 패널" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "사이드바 펼치기" }));
+    expect(screen.getByRole("region", { name: "세션 패널" })).toBeInTheDocument();
+  });
+
+  it("counts the assistants' mails that need me on the home button, and opens one from its notification", async () => {
+    const harness = createApi();
+    const now = new Date().toISOString();
+    const stuck = {
+      file: "2026-12-15-muse-to-duet-a.md",
+      archived: false,
+      taskId: null,
+      from: "muse",
+      to: "duet",
+      status: "blocked" as const,
+      priority: null,
+      title: "막힌 일감",
+      sentAt: now,
+      sentAtExact: true,
+      updatedAt: now,
+      sections: [],
+    };
+    harness.api.assistants.snapshot = vi.fn(async () => ({ state: "ready" as const, folder: "D:/mail", checkedAt: now, mails: [stuck], broken: 0 }));
+    window.multiCliWork = harness.api;
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Atlas 폴더 선택" }));
+    expect(await screen.findByRole("button", { name: "홈 대시보드 열기 (내가 볼 일감 1개)" })).not.toHaveAttribute("aria-current");
+    act(() => harness.requestAssistantMail(stuck.file));
+    expect(await screen.findByRole("complementary", { name: "막힌 일감" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^홈 대시보드 열기/ })).toHaveAttribute("aria-current", "page");
   });
 
   it("clamps a draggable sidebar between stable minimum and viewport-aware maximum widths", async () => {
@@ -3446,78 +3493,6 @@ describe("worktrees", () => {
     expect(screen.getByRole("region", { name: "PowerShell" })).toBeInTheDocument();
   });
 
-  it("blocks removal behind a dirty check and requires the explicit force confirmation", async () => {
-    const harness = createApi({
-      sessions: [worktreeSession],
-      worktrees: [atlasWorktree],
-      selection: { selectedProjectId: atlas.id, selectedSessionId: null },
-    });
-    window.multiCliWork = harness.api;
-    vi.mocked(harness.api.worktrees.remove).mockResolvedValueOnce({
-      removed: false,
-      reason: "dirty",
-      message: "feature-x에 커밋되지 않은 변경 2개가 있습니다.",
-    });
-    render(<App />);
-
-    // Startup restores the worktree session, which scopes the page to that worktree; the folder
-    // itself is what we want, so the card lists the worktree as one you can still open.
-    fireEvent.click(await screen.findByRole("button", { name: "Atlas 폴더 선택" }));
-    fireEvent.click(await screen.findByRole("button", { name: "폴더 상세" }));
-    const card = await screen.findByRole("region", { name: "워크트리" });
-    fireEvent.contextMenu(within(card).getByRole("button", { name: "feature-x 워크트리 열기" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Worktree 제거" }));
-
-    // First: the session-teardown confirmation.
-    const confirm = await screen.findByRole("dialog", { name: "Worktree 제거" });
-    expect(confirm).toHaveTextContent("세션 1개");
-    fireEvent.click(within(confirm).getByRole("button", { name: "제거" }));
-
-    // git refused: the force dialog quotes the reason, and only its explicit button forces.
-    const force = await screen.findByRole("dialog", { name: "Worktree 강제 제거" });
-    expect(force).toHaveTextContent("커밋되지 않은 변경 2개");
-    expect(harness.api.worktrees.remove).toHaveBeenCalledWith(atlasWorktree.id, false);
-
-    fireEvent.click(within(force).getByRole("button", { name: "변경을 버리고 강제 제거" }));
-    await waitFor(() => expect(harness.api.worktrees.remove).toHaveBeenCalledWith(atlasWorktree.id, true));
-    await waitFor(() =>
-      expect(within(card).queryByRole("button", { name: "feature-x 워크트리 열기" })).not.toBeInTheDocument(),
-    );
-    expect(within(card).getByText("아직 워크트리가 없습니다")).toBeInTheDocument();
-  });
-
-  it("shows a failed teardown script's output and removes without it only when asked", async () => {
-    const harness = createApi({
-      sessions: [worktreeSession],
-      worktrees: [atlasWorktree],
-      selection: { selectedProjectId: atlas.id, selectedSessionId: null },
-    });
-    window.multiCliWork = harness.api;
-    vi.mocked(harness.api.worktrees.remove).mockResolvedValueOnce({
-      removed: false,
-      reason: "teardown-failed",
-      message: "정리 스크립트가 코드 1로 끝났습니다.",
-      output: "docker: not found",
-    });
-    render(<App />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "Atlas 폴더 선택" }));
-    fireEvent.click(await screen.findByRole("button", { name: "폴더 상세" }));
-    const card = await screen.findByRole("region", { name: "워크트리" });
-    fireEvent.contextMenu(within(card).getByRole("button", { name: "feature-x 워크트리 열기" }));
-    fireEvent.click(screen.getByRole("menuitem", { name: "Worktree 제거" }));
-    fireEvent.click(within(await screen.findByRole("dialog", { name: "Worktree 제거" })).getByRole("button", { name: "제거" }));
-
-    const failed = await screen.findByRole("dialog", { name: "Worktree 정리 스크립트 실패" });
-    expect(failed).toHaveTextContent("코드 1");
-    expect(within(failed).getByLabelText("정리 스크립트 출력")).toHaveTextContent("docker: not found");
-    fireEvent.click(within(failed).getByRole("button", { name: "스크립트 없이 제거" }));
-    await waitFor(() =>
-      expect(harness.api.worktrees.remove).toHaveBeenLastCalledWith(atlasWorktree.id, false, { skipTeardown: true }),
-    );
-    await waitFor(() => expect(within(card).getByText("아직 워크트리가 없습니다")).toBeInTheDocument());
-  });
-
   it("nests worktree sessions under a third tree level and scopes the grid and detail page to it", async () => {
     const harness = createApi({
       sessions: [powershellSession, worktreeSession],
@@ -3582,9 +3557,10 @@ describe("worktrees", () => {
     expect(within(nav).queryByText("dependabot/npm_and_yarn/vitest-4")).not.toBeInTheDocument();
     fireEvent.click(within(nav).getByRole("button", { name: "WT 세션 세션 열기" }));
     fireEvent.click(screen.getByRole("tab", { name: "Git" }));
-    await waitFor(() => expect(
-      screen.getByTitle("워크트리 전환 — 파일 탐색기도 함께 전환됩니다"),
-    ).toHaveTextContent("Atlas · dependabot/npm_and_yarn/vitest-4"));
+    // Git 패널은 그 세션의 체크아웃을 따라가고, 어디인지는 제목이 말한다.
+    await waitFor(() => expect(document.querySelector(".git-panel .section-heading")).toHaveTextContent(
+      "Atlas · dependabot/npm_and_yarn/vitest-4",
+    ));
   });
 
   it("일반 작업 worktree와 자동화 worktree가 섞이면 작업 브랜치만 계층에 남긴다", async () => {
@@ -3629,6 +3605,33 @@ describe("worktrees", () => {
     // 트리의 worktree 줄도 상세 페이지 카드와 같은 메뉴를 연다.
     fireEvent.contextMenu(within(nav).getByRole("button", { name: "feature-x worktree 선택" }));
     expect(await screen.findByRole("menu", { name: "feature-x worktree 작업" })).toBeInTheDocument();
+  });
+
+  /** 워크트리는 에이전트나 git이 만든 것을 트리에 보여 줄 뿐, 앱에서 만들거나 지우지 않는다. */
+  it("worktree 메뉴에는 여는 동작만 있고 만들기·제거는 어느 화면에도 없다", async () => {
+    window.multiCliWork = createApi({
+      sessions: [],
+      worktrees: [atlasWorktree],
+      selection: { selectedProjectId: atlas.id, selectedSessionId: null },
+    }).api;
+    render(<App />);
+
+    const nav = await screen.findByRole("navigation", { name: "프로젝트" });
+    fireEvent.contextMenu(await within(nav).findByRole("button", { name: "feature-x worktree 선택" }));
+    const menu = await screen.findByRole("menu", { name: "feature-x worktree 작업" });
+    const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items.slice(items.indexOf("파일 탐색기에서 열기"))).toEqual([
+      "파일 탐색기에서 열기", "VS Code에서 열기", "경로 복사", "변경 보기", "Git에서 동기화", "Fetch --prune",
+    ]);
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // 시작 화면과 폴더 상세에는 워크트리 칸이 없다.
+    fireEvent.click(await within(nav).findByRole("button", { name: "Atlas 폴더 선택" }));
+    const start = await screen.findByRole("region", { name: "Atlas 시작" });
+    expect(screen.queryByRole("region", { name: /워크트리/ })).not.toBeInTheDocument();
+    fireEvent.click(within(start).getByRole("button", { name: "폴더 상세" }));
+    expect(await screen.findByRole("region", { name: "프로젝트 상세" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /워크트리/ })).not.toBeInTheDocument();
   });
 
   it("copies a worktree's path from its context menu", async () => {

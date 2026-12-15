@@ -14,9 +14,8 @@
 | `projects.json` | 사이드바에 등록한 폴더 목록과 마지막 사용 시각 |
 | `work-projects.json` | 업무 프로젝트(폴더 묶음)와 소속 폴더 |
 | `project-tags.json` | 업무 프로젝트에 붙인 자유 태그. 사이드바 "묶기"의 후보 |
-| `worktrees.json` | 앱이 만든 worktree의 원본 저장소·브랜치·경로 |
+| `worktrees.json` | 앱이 찾은 worktree(에이전트·git이 만든 것과 PR 리뷰용 체크아웃)의 원본 저장소·브랜치·경로 |
 | `pr-reviews.json` | PR 리뷰 세션의 진행 상태와 비공개 line note |
-| `worktree-scripts.json` | 폴더별 워크트리 준비·정리 스크립트(v1.40.0). 레포에는 쓰지 않는다 |
 
 ## 실행 상태 — Electron `userData`
 
@@ -51,7 +50,6 @@
 | `handoff/published.json` | Drive에 마지막으로 올린 내용의 해시 캐시. 바뀐 파일만 다시 올리는 데 쓴다. 지워도 되고, 지우면 다음 발행 때 전부 다시 올린다 |
 | `claude-settings.json` | 위 훅만 얹은 Claude 설정 오버레이 |
 | `bin/` | jk-coding-cli 클라이언트와 명령 shim. 앱이 띄운 세션의 PATH 앞에 붙는다 |
-| `worktree-scripts/` | 워크트리 스크립트를 실행할 때 쓴 스크립트 파일(worktree id별) |
 | `usage-snapshot.json` | 마지막으로 읽은 Claude·Codex 구독 사용량(퍼센트·초기화 시각·플랜). 토큰은 담지 않는다 |
 | `duet-watch.json` | Duet 커밋 수신이 레포별로 이미 알린 커밋 SHA(최근 300개)와 마지막 겹침. 지우면 다음 확인 때 그때 있던 커밋을 기준으로 삼고 다시 알리지 않는다. 레포 쪽에는 아무것도 쓰지 않는다 |
 
@@ -59,7 +57,7 @@
 
 설정 › PC · 프로필의 **내보내기**는 `<Google Drive>\_config\multi-cli-work\profile.json`(다른 위치도 고를 수 있다)에
 설정·구분·업무 프로젝트·폴더 목록·태그를 쓴다. 경로는 `dev/…`·`data/…`·`drive/…`·`home/…` 논리 경로로 적고,
-어느 루트에도 속하지 않는 경로만 절대경로로 남긴다. 원격 설정·`pcRoots`는 넣지 않는다.
+어느 루트에도 속하지 않는 경로만 절대경로로 남긴다. 원격 설정·`pcRoots`·비서 우편함 폴더는 넣지 않는다.
 **불러오기**는 미리보기 뒤 병합만 한다 — 지우는 것은 없고, 이 PC에 없는 폴더는 건너뛴다.
 
 업무 프로젝트와 드라이브 폴더의 연결은 저장하지 않는다. 이름이 같은 프로젝트 폴더를 매번 찾아 쓴다.

@@ -255,6 +255,20 @@ describe("설정 프로필", () => {
     expect(await readdir(result.backupDir)).toEqual([]);
   });
 
+  it("비서 우편함 폴더는 PC마다 다르므로 싣지 않고, 불러올 때도 이 PC의 것을 지킨다", async () => {
+    await home.deps.settings.update({ general: { assistantMailboxDir: path.join(base, "home-mailbox"), duetWatchMinutes: 9 } });
+    await lab.deps.settings.update({ general: { assistantMailboxDir: path.join(base, "lab-mailbox") } });
+    const profile = await buildProfile(home.deps);
+    expect(profile.settings.general).toMatchObject({ assistantMailboxDir: null });
+
+    // 이 처리가 없던 판이 내보낸 파일이라도 같다.
+    const old = { ...profile, settings: { ...profile.settings, general: { ...(profile.settings.general as object), assistantMailboxDir: "Z:/other" } } };
+    for (const source of [profile, old]) {
+      await applyProfileImport(parseProfile(JSON.parse(JSON.stringify(source))), lab.deps);
+      expect(lab.getSettings().general).toMatchObject({ assistantMailboxDir: path.join(base, "lab-mailbox"), duetWatchMinutes: 9 });
+    }
+  });
+
   it("다시 불러오면 이름으로 같은 업무 프로젝트를 찾아 갱신하고 멤버를 겹쳐 붙이지 않는다", async () => {
     seedHome();
     const profile = await buildProfile(home.deps);

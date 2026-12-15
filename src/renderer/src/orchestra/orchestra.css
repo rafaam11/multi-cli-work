@@ -1,0 +1,1178 @@
+/*
+ * 홈의 비서 보기. 무대(.orchestra-scene)는 흐름 보기의 캔버스처럼 두 테마 모두 어둡고, 색은 theme-colors.css에 있다.
+ * 아래 목록은 앱 테마를 따른다. 늘 도는 움직임은 transform과 opacity만 바꾼다. 선을 따라 흐르는 점만 다시 그려야 해서
+ * 걸음을 띄엄띄엄 둔다.
+ */
+
+.home-view-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: 1120px;
+  margin: 0 auto 14px;
+}
+
+.home-view-bar:has(+ .orchestra) {
+  max-width: 1400px;
+}
+
+.home-view-bar .home-view-toggle {
+  margin: 0;
+}
+
+.orchestra {
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+.orchestra-tools {
+  display: flex;
+  gap: 8px;
+}
+
+/* ── 무대 ─────────────────────────────────────────────────────────────────── */
+
+.orchestra-scene {
+  position: relative;
+  /* 밝은 테마에서도 이 안의 스크롤바는 어둡다. */
+  color-scheme: dark;
+  overflow: hidden;
+  border: 1px solid var(--orchestra-frame);
+  border-radius: 14px;
+  background: var(--orchestra-night);
+  color: var(--orchestra-text);
+}
+
+.orchestra-scene button {
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.orchestra-scene button:focus-visible {
+  outline: 2px solid var(--orchestra-focus);
+  outline-offset: 3px;
+}
+
+.orchestra-stage {
+  position: relative;
+  isolation: isolate;
+}
+
+.orchestra-wash,
+.orchestra-floor,
+.orchestra-air {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.orchestra-wash {
+  background: var(--orchestra-wash);
+}
+
+.orchestra-air {
+  z-index: 7;
+}
+
+.orchestra-pool {
+  position: absolute;
+  width: 540px;
+  height: 260px;
+  margin: -112px 0 0 -270px;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--who) 62%, transparent),
+    color-mix(in srgb, var(--who) 20%, transparent) 44%,
+    transparent 80%
+  );
+  mix-blend-mode: screen;
+  opacity: var(--load);
+  pointer-events: none;
+  transition: opacity 900ms var(--ease-out);
+}
+
+.orchestra-pool.arrived {
+  animation: orchestra-arrive 1100ms var(--ease-out);
+}
+
+@keyframes orchestra-arrive {
+  from {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.orchestra-link,
+.orchestra-tether,
+.orchestra-wire {
+  fill: none;
+  stroke-linecap: round;
+  transition: opacity 300ms;
+}
+
+.orchestra-flow {
+  stroke: var(--mail-in_progress);
+  stroke-width: 3;
+  stroke-dasharray: 0.5 22;
+  animation: orchestra-flow 1.5s steps(12) infinite;
+}
+
+@keyframes orchestra-flow {
+  from {
+    stroke-dashoffset: 22.5;
+  }
+}
+
+.orchestra-tether {
+  stroke: var(--mail-review);
+  stroke-width: 1.2;
+  stroke-dasharray: 1 6;
+  opacity: 0.8;
+}
+
+.orchestra-wire {
+  stroke: var(--orchestra-line);
+  stroke-width: 1.2;
+  stroke-dasharray: 2 6;
+}
+
+/* ── 비서 ─────────────────────────────────────────────────────────────────── */
+
+.orchestra-who {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  gap: 34px;
+  padding: 0;
+}
+
+.orchestra-scene .orchestra-who:focus-visible {
+  border-radius: 22px;
+}
+
+.orchestra-who.right {
+  transform: translate(-48px, -48px);
+}
+
+.orchestra-scene .orchestra-who.left {
+  flex-direction: row-reverse;
+  transform: translate(calc(-100% + 48px), -48px);
+  text-align: right;
+}
+
+.orchestra-who.up .orchestra-label {
+  margin-top: -10px;
+}
+
+.orchestra-who.down .orchestra-label {
+  margin-top: 36px;
+}
+
+.orchestra-scene .orchestra-who.below {
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  width: 200px;
+  transform: translate(-100px, -48px);
+  text-align: center;
+}
+
+.orchestra-tile {
+  position: relative;
+  flex: none;
+  width: 96px;
+  height: 96px;
+}
+
+.orchestra-logo {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 23%;
+  background: var(--orchestra-logo-paper);
+}
+
+/* 흰 로고가 밝은 테마의 흰 바탕에 묻히지 않게. */
+.orchestra-lists .orchestra-logo {
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.orchestra-logo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 원형으로 잘린 원본을 타일에 꽉 채운다. */
+.orchestra-logo[data-assistant="muse"] img {
+  transform: scale(1.5);
+}
+
+/* 여백 없는 마크라 타일 안에 숨 쉴 자리를 준다. */
+.orchestra-logo[data-assistant="dots"] img {
+  width: 70%;
+  height: 70%;
+}
+
+.orchestra-logo-other {
+  background: var(--surface-raised);
+  color: var(--muted);
+  font: var(--type-caption-semibold);
+}
+
+.orchestra-tile .orchestra-logo {
+  width: 96px;
+  height: 96px;
+  box-shadow:
+    0 10px 34px color-mix(in srgb, var(--who) 40%, transparent),
+    var(--orchestra-logo-shadow);
+}
+
+.orchestra-ripple {
+  position: absolute;
+  z-index: -1;
+  top: 64px;
+  left: -44px;
+  width: 184px;
+  height: 60px;
+  border: 1.5px solid var(--who);
+  border-radius: 50%;
+  opacity: 0.28;
+  pointer-events: none;
+}
+
+.busy .orchestra-ripple {
+  animation: orchestra-ripple 4.2s var(--ease-out) infinite;
+}
+
+@keyframes orchestra-ripple {
+  from {
+    opacity: 0.75;
+    transform: scale(0.45);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+.busy .orchestra-tile::before {
+  position: absolute;
+  inset: -15px;
+  border: 1.5px solid var(--mail-in_progress);
+  border-radius: 30px;
+  opacity: 0.7;
+  animation: orchestra-breathe 2.6s ease-in-out infinite;
+  content: "";
+}
+
+@keyframes orchestra-breathe {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+.orchestra-badge {
+  display: grid;
+  place-items: center;
+  background: var(--orchestra-badge);
+  color: var(--orchestra-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.orchestra-tile .orchestra-badge {
+  position: absolute;
+  z-index: 7;
+  top: -9px;
+  right: -11px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
+  border: 3px solid var(--orchestra-night);
+  border-radius: 14px;
+  font: 700 14px/1 var(--font-family-ui);
+}
+
+.orchestra-label strong {
+  display: block;
+  font: 600 19px/24px var(--font-family-ui);
+  letter-spacing: -0.01em;
+}
+
+.orchestra-label em {
+  display: block;
+  color: var(--orchestra-muted);
+  font: 400 12.5px/18px var(--font-family-ui);
+}
+
+.orchestra-load {
+  display: block;
+  margin-top: 4px;
+  color: var(--orchestra-soft);
+  font: 400 12.5px/18px var(--font-family-ui);
+}
+
+.orchestra-load i {
+  font-style: normal;
+  font-weight: 600;
+}
+
+.orchestra-load .working {
+  color: var(--mail-in_progress);
+}
+
+.orchestra-load .blocked {
+  color: var(--mail-blocked);
+}
+
+.orchestra-load .wake {
+  color: var(--mail-review);
+}
+
+/* ── 나와 이 PC ────────────────────────────────────────────────────────────── */
+
+.orchestra-scene .orchestra-me {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  width: 116px;
+  height: 116px;
+  margin: -58px 0 0 -58px;
+  place-content: center;
+  border-radius: 50%;
+  background: var(--orchestra-me);
+  box-shadow: var(--orchestra-me-ring);
+  text-align: center;
+}
+
+.orchestra-scene .orchestra-me:enabled:hover {
+  background: var(--orchestra-me-hover);
+}
+
+.orchestra-scene .orchestra-me.need {
+  box-shadow:
+    0 0 0 1.5px var(--mail-review),
+    0 0 46px color-mix(in srgb, var(--mail-review) 34%, transparent);
+}
+
+.orchestra-me svg {
+  margin: 0 auto 2px;
+  color: var(--orchestra-soft);
+}
+
+.orchestra-me b {
+  font: 600 34px/34px var(--font-family-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.orchestra-me small {
+  margin-top: 3px;
+  color: var(--orchestra-soft);
+  font: 400 12.5px/18px var(--font-family-ui);
+}
+
+.orchestra-scene .orchestra-sessions {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 14px;
+  border: 1px solid var(--orchestra-panel-line);
+  border-radius: 10px;
+  background: var(--orchestra-panel);
+  color: var(--orchestra-soft);
+  font: 400 12.5px/18px var(--font-family-ui);
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+
+.orchestra-scene .orchestra-sessions:hover {
+  border-color: var(--orchestra-line);
+}
+
+.orchestra-sessions img {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+.orchestra-sessions b {
+  display: block;
+  color: var(--orchestra-text);
+  font-weight: 600;
+}
+
+.orchestra-sessions i {
+  font-style: normal;
+  font-weight: 600;
+}
+
+.orchestra-sessions .working {
+  color: var(--mail-in_progress);
+}
+
+.orchestra-sessions .awaiting-input {
+  color: var(--orchestra-violet);
+}
+
+.orchestra-sessions .awaiting-approval {
+  color: var(--mail-review);
+}
+
+/* ── 편지: 자리가 곧 상태다 ────────────────────────────────────────────────── */
+
+.mail-in_progress {
+  --state: var(--mail-in_progress);
+}
+
+.mail-review {
+  --state: var(--mail-review);
+}
+
+.mail-blocked {
+  --state: var(--mail-blocked);
+}
+
+.mail-completed {
+  --state: var(--mail-completed);
+}
+
+.orchestra-scene .orchestra-letter {
+  position: absolute;
+  z-index: 6;
+  width: 22px;
+  height: 16px;
+  margin: -8px 0 0 -11px;
+  padding: 0;
+  border-radius: 5px;
+  transition:
+    left 700ms var(--ease-out),
+    top 700ms var(--ease-out),
+    opacity 260ms;
+}
+
+/* 작은 편지를 누르기 쉽게 넓힌다. */
+.orchestra-letter::before {
+  position: absolute;
+  inset: -9px;
+  content: "";
+}
+
+.orchestra-letter svg {
+  display: block;
+  width: 22px;
+  height: 16px;
+  overflow: visible;
+}
+
+.orchestra-letter:hover svg,
+.orchestra-letter:focus-visible svg {
+  transform: scale(1.25);
+}
+
+.envelope {
+  fill: var(--state, var(--orchestra-night));
+  stroke: var(--state, var(--who));
+  stroke-width: 1.4;
+}
+
+.flap {
+  fill: none;
+  stroke: var(--orchestra-night);
+  stroke-linejoin: round;
+  stroke-width: 1.4;
+}
+
+.mail-pending .flap {
+  stroke: var(--who);
+}
+
+.orchestra-scene .orchestra-flight {
+  top: 0;
+  left: 0;
+  margin: 0;
+  offset-anchor: center;
+  offset-rotate: 0deg;
+}
+
+.orchestra-letter.orbit {
+  animation: orchestra-orbit 11s linear infinite;
+}
+
+.orchestra-letter.orbit:hover,
+.orchestra-letter.orbit:focus-visible {
+  animation-play-state: paused;
+}
+
+.orchestra-scene .orchestra-flight {
+  z-index: 8;
+  animation: orchestra-travel 1500ms var(--ease-in-out) both;
+  pointer-events: none;
+}
+
+/* 로고 둘레의 둥근 네모(한 변 126px, 모서리 30px)를 한 바퀴. offset-path는 프레임마다 화면을 다시 그려서 쓰지 않는다. */
+@keyframes orchestra-orbit {
+  0% { transform: translate(-33px, 63px); }
+  14.59% { transform: translate(33px, 63px); }
+  16.67% { transform: translate(42.3px, 61.5px); }
+  18.75% { transform: translate(50.6px, 57.3px); }
+  20.83% { transform: translate(57.3px, 50.6px); }
+  22.92% { transform: translate(61.5px, 42.3px); }
+  25% { transform: translate(63px, 33px); }
+  39.59% { transform: translate(63px, -33px); }
+  41.67% { transform: translate(61.5px, -42.3px); }
+  43.75% { transform: translate(57.3px, -50.6px); }
+  45.83% { transform: translate(50.6px, -57.3px); }
+  47.92% { transform: translate(42.3px, -61.5px); }
+  50% { transform: translate(33px, -63px); }
+  64.59% { transform: translate(-33px, -63px); }
+  66.67% { transform: translate(-42.3px, -61.5px); }
+  68.75% { transform: translate(-50.6px, -57.3px); }
+  70.83% { transform: translate(-57.3px, -50.6px); }
+  72.92% { transform: translate(-61.5px, -42.3px); }
+  75% { transform: translate(-63px, -33px); }
+  89.59% { transform: translate(-63px, 33px); }
+  91.67% { transform: translate(-61.5px, 42.3px); }
+  93.75% { transform: translate(-57.3px, 50.6px); }
+  95.83% { transform: translate(-50.6px, 57.3px); }
+  97.92% { transform: translate(-42.3px, 61.5px); }
+  100% { transform: translate(-33px, 63px); }
+}
+
+@keyframes orchestra-travel {
+  from {
+    offset-distance: 0%;
+  }
+
+  to {
+    offset-distance: 100%;
+  }
+}
+
+.orchestra-letter.mail-blocked::after {
+  position: absolute;
+  inset: -6px;
+  border: 1.5px solid var(--mail-blocked);
+  border-radius: 8px;
+  animation: orchestra-halt 2.2s var(--ease-out) infinite;
+  content: "";
+  pointer-events: none;
+}
+
+@keyframes orchestra-halt {
+  from {
+    opacity: 0.9;
+    transform: scale(0.8);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
+.orchestra-letter-tag {
+  position: absolute;
+  top: 25px;
+  left: 50%;
+  color: var(--orchestra-blocked-text);
+  font: 600 12px/16px var(--font-family-ui);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.orchestra-streak {
+  fill: none;
+  stroke: var(--streak);
+  stroke-dasharray: 0.16 2;
+  stroke-linecap: round;
+  stroke-width: 3.5;
+  animation: orchestra-streak 1500ms var(--ease-in-out) both;
+  filter: drop-shadow(0 0 6px var(--streak));
+}
+
+@keyframes orchestra-streak {
+  from {
+    opacity: 0;
+    stroke-dashoffset: 0.16;
+  }
+
+  12%,
+  84% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    stroke-dashoffset: -1;
+  }
+}
+
+.orchestra-tip {
+  position: absolute;
+  z-index: 20;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--orchestra-badge);
+  box-shadow: var(--orchestra-float-shadow);
+  color: var(--orchestra-ink);
+  font: 400 12.5px/18px var(--font-family-ui);
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 12px));
+}
+
+.orchestra-tip b {
+  display: block;
+  font-weight: 600;
+}
+
+/* ── 범례와 다시 보기 ──────────────────────────────────────────────────────── */
+
+.orchestra-key,
+.orchestra-clock {
+  position: absolute;
+  z-index: 3;
+  bottom: 14px;
+  left: 18px;
+  color: var(--orchestra-muted);
+  font: 400 12px/18px var(--font-family-ui);
+}
+
+.orchestra-key {
+  display: flex;
+  gap: 14px;
+}
+
+.orchestra-key > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.orchestra-key svg {
+  width: 16px;
+  height: 12px;
+}
+
+.orchestra-key .orchestra-badge {
+  min-width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  font: 700 11px/18px var(--font-family-ui);
+}
+
+.orchestra-clock b {
+  display: block;
+  color: var(--orchestra-text);
+  font: 600 20px/24px var(--font-family-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+.orchestra-dial {
+  fill: none;
+  stroke: var(--orchestra-line);
+  opacity: 0.4;
+}
+
+.orchestra-hour {
+  fill: var(--orchestra-muted);
+  font: 400 11px var(--font-family-ui);
+  text-anchor: middle;
+}
+
+.orchestra-tick {
+  opacity: 0.14;
+  stroke-linecap: round;
+  stroke-width: 2.4;
+  transition: opacity 300ms;
+}
+
+.orchestra-tick.passed {
+  opacity: 1;
+}
+
+.orchestra-sweep {
+  stroke: var(--orchestra-text);
+  stroke-linecap: round;
+  stroke-width: 1.5;
+  opacity: 0.85;
+}
+
+.orchestra-now {
+  fill: var(--orchestra-text);
+}
+
+/* ── 무대 전체의 상태 ──────────────────────────────────────────────────────── */
+
+.focus .orchestra-link:not(.sel),
+.focus .orchestra-letter:not(.sel),
+.focus .orchestra-who:not(.sel) .orchestra-label {
+  opacity: 0.3;
+}
+
+/* 로고는 투명하게 하면 뒤의 선이 비쳐 어둡게만 한다. */
+.focus .orchestra-who:not(.sel) .orchestra-logo,
+.focus .orchestra-who:not(.sel) .orchestra-badge {
+  filter: brightness(0.42) saturate(0.6);
+}
+
+.replaying .orchestra-letter:not(.orchestra-flight) {
+  opacity: 0.12;
+}
+
+.offline .orchestra-who {
+  opacity: 0.38;
+}
+
+.offline .orchestra-pool {
+  opacity: 0.1;
+}
+
+.orchestra-stage.still *,
+.orchestra-stage.still *::before,
+.orchestra-stage.still *::after {
+  animation: none;
+  transition: none;
+}
+
+.orchestra-stage.still .busy .orchestra-ripple:not(:first-child) {
+  display: none;
+}
+
+.orchestra-stage.paused *,
+.orchestra-stage.paused *::before,
+.orchestra-stage.paused *::after {
+  animation-play-state: paused;
+}
+
+/* ── 내가 볼 것과 상세 ─────────────────────────────────────────────────────── */
+
+.orchestra-dock-side,
+.orchestra-dock-top {
+  display: flex;
+  outline: none;
+}
+
+.orchestra-dock-side {
+  position: absolute;
+  z-index: 15;
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: 340px;
+}
+
+.orchestra-detail {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--orchestra-detail);
+  font: var(--type-ui);
+}
+
+.orchestra-dock-side .orchestra-detail {
+  overflow: hidden;
+  border: 1px solid var(--orchestra-panel-line);
+  border-radius: 12px;
+  box-shadow: var(--orchestra-float-shadow);
+}
+
+.orchestra-dock-top .orchestra-detail {
+  max-height: 480px;
+  border-bottom: 1px solid var(--orchestra-panel-line);
+}
+
+/* 목록만 있을 때는 무대가 조금이라도 보이게 한다. */
+.orchestra-dock-top .orchestra-detail:not(:has(> footer)) {
+  max-height: 340px;
+}
+
+.orchestra-detail > header {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 12px 8px 16px;
+}
+
+.orchestra-detail > header:has(.orchestra-icon-button + h3) {
+  padding-left: 10px;
+}
+
+.orchestra-detail h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 2px 0 0;
+  font: var(--type-page-title);
+  overflow-wrap: anywhere;
+}
+
+.orchestra-scene .orchestra-icon-button {
+  display: grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--orchestra-muted);
+}
+
+.orchestra-scene .orchestra-icon-button:hover,
+.orchestra-scene .orchestra-row:hover {
+  background: var(--orchestra-hover);
+}
+
+.orchestra-detail-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 16px 14px;
+}
+
+.orchestra-detail > footer {
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--orchestra-panel-line);
+  background: var(--orchestra-panel);
+}
+
+.orchestra-detail-meta {
+  margin: 0 0 10px;
+  color: var(--orchestra-muted);
+  font: 400 12.5px/18px var(--font-family-ui);
+}
+
+.orchestra-detail-meta b {
+  color: var(--state, var(--orchestra-text));
+  font-weight: 600;
+}
+
+.orchestra-detail dl {
+  margin: 0;
+}
+
+.orchestra-detail dt {
+  margin-top: 12px;
+  color: var(--orchestra-muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-detail dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.orchestra-detail [role="alert"] {
+  margin: 8px 0 0;
+  color: var(--orchestra-blocked-text);
+}
+
+.orchestra-answered {
+  margin-top: 16px;
+}
+
+.orchestra-answered h4 {
+  margin: 0 0 4px;
+  color: var(--orchestra-muted);
+  font: var(--type-secondary-semibold);
+}
+
+.orchestra-answered .orchestra-row {
+  opacity: 0.72;
+}
+
+/* 도크의 줄은 좁아서 제목을 두 줄까지 보인다. */
+.orchestra-detail .orchestra-row {
+  align-items: start;
+  gap: 10px;
+}
+
+.orchestra-detail .orchestra-row-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
+
+.orchestra-row-reason {
+  display: block;
+  color: var(--state, var(--orchestra-soft));
+  font: var(--type-secondary);
+}
+
+.need-approve,
+.need-wake {
+  --state: var(--mail-review);
+}
+
+.need-blocked {
+  --state: var(--mail-blocked);
+}
+
+/* ── 답하기 ────────────────────────────────────────────────────────────────── */
+
+.orchestra-reply {
+  display: grid;
+  gap: 8px;
+}
+
+.orchestra-reply p,
+.orchestra-after p {
+  margin: 0;
+}
+
+.orchestra-answers,
+.orchestra-reply-actions,
+.orchestra-reply-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.orchestra-scene .orchestra-answer,
+.orchestra-scene .orchestra-quiet,
+.orchestra-scene .orchestra-primary {
+  flex: none;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid var(--orchestra-panel-line);
+  border-radius: 7px;
+  font: var(--type-secondary-semibold);
+}
+
+.orchestra-scene .orchestra-answer:hover,
+.orchestra-scene .orchestra-quiet:hover {
+  background: var(--orchestra-hover);
+}
+
+.orchestra-scene .orchestra-answer[aria-pressed="true"] {
+  border-color: var(--orchestra-focus);
+  background: color-mix(in srgb, var(--orchestra-focus) 20%, transparent);
+}
+
+.orchestra-scene .orchestra-primary {
+  border-color: var(--orchestra-focus);
+  background: var(--orchestra-focus);
+  color: var(--orchestra-ink);
+}
+
+.orchestra-scene .orchestra-primary:disabled {
+  opacity: 0.45;
+}
+
+.orchestra-reply textarea,
+.orchestra-reply input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border: 1px solid var(--orchestra-panel-line);
+  border-radius: 7px;
+  background: var(--orchestra-night);
+  color: var(--orchestra-text);
+  font: var(--type-ui);
+}
+
+.orchestra-reply textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.orchestra-reply input {
+  flex: 1 1 160px;
+  width: auto;
+}
+
+.orchestra-reply textarea:focus-visible,
+.orchestra-reply input:focus-visible {
+  outline: 2px solid var(--orchestra-focus);
+  outline-offset: 0;
+}
+
+.orchestra-reply ::placeholder {
+  color: var(--orchestra-muted);
+}
+
+.orchestra-reply-note {
+  color: var(--orchestra-muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-scene .orchestra-inline {
+  padding: 0;
+  color: var(--orchestra-soft);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.orchestra-after {
+  display: grid;
+  gap: 10px;
+}
+
+.orchestra-detail-body > .orchestra-quiet {
+  margin-top: 16px;
+}
+
+.orchestra-connect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--orchestra-detail);
+  font: var(--type-ui);
+}
+
+.orchestra-connect p {
+  flex: 1 1 320px;
+  margin: 0;
+  color: var(--orchestra-soft);
+}
+
+.orchestra-connect b {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--orchestra-text);
+  font-weight: 600;
+}
+
+/* ── 목록 ─────────────────────────────────────────────────────────────────── */
+
+.orchestra-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 20px 28px;
+  margin-top: 20px;
+}
+
+.orchestra-lists section {
+  min-width: 0;
+}
+
+.orchestra-lists h2 {
+  margin: 0 0 8px;
+  font: var(--type-panel-title);
+}
+
+.orchestra-rows {
+  margin: 0 -8px;
+  padding: 0;
+  list-style: none;
+}
+
+.orchestra-rows li + li .orchestra-row::before {
+  position: absolute;
+  inset: -1px 8px auto;
+  height: 1px;
+  background: var(--line);
+  content: "";
+}
+
+.orchestra-scene .orchestra-rows li + li .orchestra-row::before {
+  background: var(--orchestra-panel-line);
+}
+
+.orchestra-row {
+  position: relative;
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+
+.orchestra-scene .orchestra-row {
+  color: var(--orchestra-text);
+}
+
+.orchestra-row:hover {
+  background: var(--surface-hover);
+}
+
+.orchestra-pair {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+
+.orchestra-row-copy {
+  min-width: 0;
+}
+
+.orchestra-row-title {
+  display: block;
+  overflow: hidden;
+  font: var(--type-ui-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orchestra-row-route {
+  display: block;
+  overflow: hidden;
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orchestra-row-state {
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.orchestra-scene .orchestra-row-route,
+.orchestra-scene .orchestra-row-state,
+.orchestra-scene .orchestra-empty {
+  color: var(--orchestra-muted);
+}
+
+.orchestra-row-state b {
+  display: block;
+  color: var(--state, var(--text));
+  font: var(--type-secondary-semibold);
+}
+
+.orchestra-scene .orchestra-row-state b {
+  color: var(--state, var(--orchestra-text));
+}
+
+.orchestra-empty,
+.orchestra-broken {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-ui);
+}
+
+.orchestra-broken {
+  margin-top: 8px;
+  color: var(--warning-text);
+}

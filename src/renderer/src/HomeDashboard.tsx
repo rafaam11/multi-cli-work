@@ -5,7 +5,7 @@ import type { SharedWorktree } from "@shared/worktree-types";
 import type { ProjectCategorySetting } from "@shared/settings-types";
 import type { SessionIndicators, SessionProgress, TerminalKind, TerminalStatus, ToolCommand } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
-import { Briefcase, Clock, Info, LayoutGrid, Waypoints, Wrench } from "lucide-react";
+import { Briefcase, Clock, Info, LayoutGrid, Mails, Map as MapIcon, Waypoints, Wrench } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { AgentIcon, GitHubIcon, agentAccentClass } from "./brand-icons";
@@ -15,11 +15,16 @@ import { HomeFollowUp } from "./HomeFollowUp";
 import { HomeDuetNotice } from "./HomeDuetNotice";
 import { refreshDuet, useDuetSnapshot } from "./use-duet";
 import { duetRepoForPath } from "@shared/duet-types";
+import { DEFAULT_REPLY_LINKS, type AssistantReplyLinks } from "@shared/assistant-types";
 import { SessionChips } from "./SessionChips";
 import { ControlOverview } from "./ControlOverview";
 import { CrossPcCard } from "./CrossPcCard";
 import { claimBadge, latestClaim } from "./cross-pc-model";
 import { LiveFlowView } from "./flow/LiveFlowView";
+import { AssistantsView } from "./orchestra/AssistantsView";
+import { useAssistantSnapshot } from "./orchestra/use-assistants";
+import { SystemMapView } from "./system-map/SystemMapView";
+import { useSystemMap } from "./system-map/use-system-map";
 import { UsageHistoryPanel } from "./UsageHistoryPanel";
 import { recentProjects } from "./recent-folders";
 import { TagChips } from "./TagChips";
@@ -37,15 +42,24 @@ import {
 } from "./session-labels";
 import { categoryAccentClass, isWorkProjectDormant } from "./work-project-accent";
 
-/** 홈이 카드 그리드를 보일지 흐름 그래프를 보일지. 마지막 선택을 localStorage에 남긴다. */
-export type HomeViewMode = "cards" | "flow";
-export const HOME_VIEW_KEY = "mcw.home.view";
+/** 홈이 비서 무대, 시스템 지도, 흐름 그래프, 카드 그리드 중 무엇을 보일지. 마지막 선택을 localStorage에 남긴다. */
+const HOME_VIEWS = [
+  { mode: "assistants", label: "비서", Icon: Mails },
+  { mode: "map", label: "지도", Icon: MapIcon },
+  { mode: "flow", label: "흐름", Icon: Waypoints },
+  { mode: "cards", label: "카드", Icon: LayoutGrid },
+] as const;
+export type HomeViewMode = (typeof HOME_VIEWS)[number]["mode"];
+export const HOME_VIEW_KEY = "mcw.home.view.v2";
+/** 비서 보기가 생기기 전의 키. 새로 고르기 전까지, 우편함이 연결되지 않은 PC에서는 이때 고른 보기를 그대로 쓴다. */
+export const LEGACY_HOME_VIEW_KEY = "mcw.home.view";
 
-function readHomeView(): HomeViewMode {
+function readStored(key: string): HomeViewMode | null {
   try {
-    return localStorage.getItem(HOME_VIEW_KEY) === "flow" ? "flow" : "cards";
+    const stored = localStorage.getItem(key);
+    return HOME_VIEWS.find((view) => view.mode === stored)?.mode ?? null;
   } catch {
-    return "cards";
+    return null;
   }
 }
 
@@ -106,6 +120,8 @@ export function promptPreview(text: string): { line: string; title: string } | n
   };
 }
 
+const NOTHING = () => undefined;
+
 interface HomeDashboardProps {
   showUsageHistory?: boolean;
   projects: SharedProject[];
@@ -134,6 +150,13 @@ interface HomeDashboardProps {
   excludedWorkProjects?: readonly string[];
   /** 앱 설정의 "애니메이션 줄이기". 켜져 있으면 흐름 보기가 움직이지 않는다. */
   reduceMotion?: boolean;
+  /** 앱 설정의 시각 효과가 "최소"다. 비서 무대가 움직이지 않는다. */
+  minimalEffects?: boolean;
+  /** 비서에게 답할 때 여는 주소. */
+  assistantReplyLinks?: AssistantReplyLinks;
+  /** 알림을 눌러 열어 달라고 한 비서 우편의 파일 이름. */
+  requestedAssistantMail?: string | null;
+  onAssistantMailShown?(): void;
   onSelectSession(session: TerminalSessionView): void;
   onSelectWorkProject(workProjectId: string): void;
   onStartSession(project: SharedProject, kind: TerminalKind): void;
@@ -159,6 +182,10 @@ export function HomeDashboard({
   disabledReasonFor = () => null,
   excludedWorkProjects = [],
   reduceMotion = false,
+  minimalEffects = false,
+  assistantReplyLinks = DEFAULT_REPLY_LINKS,
+  requestedAssistantMail = null,
+  onAssistantMailShown = NOTHING,
   onSelectSession,
   onSelectWorkProject,
   onStartSession,
@@ -170,15 +197,34 @@ export function HomeDashboard({
   const duetOverlaps = duet.enabled ? duet.repos.filter((repo) => repo.overlap.length > 0) : [];
   const [appVersion, setAppVersion] = useState("");
   const [updaterStatus, setUpdaterStatus] = useState<UpdaterStatus>({ state: "idle" });
-  const [viewMode, setViewMode] = useState<HomeViewMode>(readHomeView);
+  const assistants = useAssistantSnapshot();
+  const [chosenView, setChosenView] = useState(() => readStored(HOME_VIEW_KEY));
+  const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
+  // 설정에서 껐으면 비서 보기가 없다. 아직 읽기 전(checkedAt이 null)이면 꺼졌는지 모르므로 고른 것을 믿는다.
+  const assistantsOff = assistants.state === "off" && (assistants.checkedAt !== null || chosenView !== "assistants");
+  const { map: systemMap, reload: reloadSystemMap } = useSystemMap();
+  const isOffered = (mode: HomeViewMode) => {
+    if (mode === "assistants") return !assistantsOff;
+    // 지도 노트가 이 PC에 있을 때만. 읽기 전에는 비서 보기처럼 고른 것을 믿는다.
+    if (mode === "map") return systemMap.state === "ready" || (systemMap.state === "loading" && chosenView === "map");
+    return true;
+  };
+  const fallbackView = readStored(LEGACY_HOME_VIEW_KEY) ?? "cards";
+  const viewMode =
+    [chosenView, assistants.state === "ready" ? ("assistants" as const) : null].find((mode) => mode !== null && isOffered(mode)) ?? fallbackView;
   const chooseView = (next: HomeViewMode) => {
-    setViewMode(next);
+    setChosenView(next);
     try {
       localStorage.setItem(HOME_VIEW_KEY, next);
     } catch {
       // 저장소를 못 쓰면 이번 실행에서만 기억한다.
     }
   };
+
+  // 알림에서 왔으면 이번만 비서 보기를 연다. 골라 둔 보기는 바꾸지 않는다.
+  useEffect(() => {
+    if (requestedAssistantMail !== null) setChosenView("assistants");
+  }, [requestedAssistantMail]);
 
   useEffect(() => {
     // The first update check starts before this component mounts, so read the current state
@@ -197,18 +243,39 @@ export function HomeDashboard({
     <section className="home-dashboard" aria-label="홈 대시보드">
       <HomeFollowUp sessions={sessions} projects={projects} worktrees={worktrees} agents={agents} onSelectSession={onSelectSession} />
       <HomeDuetNotice snapshot={duet} onRefresh={refreshDuet} />
-      <ControlOverview sessions={sessions} onSelectSession={onSelectSession} />
-      <div className="home-view-toggle" role="group" aria-label="홈 보기 방식">
-        <button type="button" aria-pressed={viewMode === "cards"} onClick={() => chooseView("cards")}>
-          <LayoutGrid size={13} aria-hidden="true" />
-          <span>카드</span>
-        </button>
-        <button type="button" aria-pressed={viewMode === "flow"} onClick={() => chooseView("flow")}>
-          <Waypoints size={13} aria-hidden="true" />
-          <span>흐름</span>
-        </button>
+      <div className="home-view-bar">
+        <div className="home-view-toggle" role="group" aria-label="홈 보기 방식">
+          {HOME_VIEWS.filter((view) => isOffered(view.mode)).map(({ mode, label, Icon }) => (
+            <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => chooseView(mode)}>
+              <Icon size={13} aria-hidden="true" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        {/* 비서 보기와 지도 보기가 제 버튼을 이 자리에 그린다. */}
+        <div ref={setToolbar} className="home-view-tools" />
       </div>
-      {viewMode === "flow" ? (
+      {viewMode === "assistants" || viewMode === "map" ? null : <ControlOverview sessions={sessions} onSelectSession={onSelectSession} />}
+      {viewMode === "assistants" ? (
+        <AssistantsView
+          snapshot={assistants}
+          sessions={sessions}
+          links={assistantReplyLinks}
+          reduceMotion={reduceMotion || minimalEffects}
+          toolbar={toolbar}
+          requestedFile={requestedAssistantMail}
+          onRequestShown={onAssistantMailShown}
+          onOpenFlow={() => chooseView("flow")}
+        />
+      ) : viewMode === "map" ? (
+        <SystemMapView
+          snapshot={systemMap}
+          sessions={sessions}
+          assistantMailbox={assistants.state === "ready"}
+          toolbar={toolbar}
+          onReload={reloadSystemMap}
+        />
+      ) : viewMode === "flow" ? (
         <LiveFlowView
           sessions={sessions}
           projects={projects}

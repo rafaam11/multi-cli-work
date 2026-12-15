@@ -47,6 +47,52 @@ describe("SettingsDialog", () => {
     await waitFor(() => expect(update).toHaveBeenCalledWith({ general: { reduceMotion: true } }));
   });
 
+  it("비서 우편함 보기를 끄고, 폴더를 고르거나 자동으로 되돌린다", async () => {
+    const assistants = {
+      chooseFolder: vi.fn().mockRejectedValueOnce(new Error("고를 수 없는 폴더입니다")).mockResolvedValue(undefined),
+      clearFolder: vi.fn(async () => undefined),
+    };
+    Object.assign(window.multiCliWork, { assistants });
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    expect(screen.getByText("이 PC의 Drive에서 자동으로 찾기")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "비서 우편함 폴더 자동으로" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "비서 우편함 폴더 지정" }));
+    expect(await screen.findByText(/고를 수 없는 폴더입니다/)).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/^비서 우편함 보기/));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ general: { assistantMailbox: false } }));
+
+    cleanup();
+    const general = { ...DEFAULT_SETTINGS.general, assistantMailboxDir: "D:\\mail" };
+    render(<SettingsDialog settings={{ ...DEFAULT_SETTINGS, general }} onClose={() => undefined} />);
+    expect(screen.getByText("D:\\mail")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "비서 우편함 폴더 자동으로" }));
+    expect(assistants.clearFolder).toHaveBeenCalled();
+
+    cleanup();
+    render(<SettingsDialog settings={{ ...DEFAULT_SETTINGS, general: { ...general, assistantMailbox: false } }} onClose={() => undefined} />);
+    expect(screen.queryByText("D:\\mail")).not.toBeInTheDocument();
+  });
+
+  it("비서에게 답할 때 열 주소를 적고, 비서 우편 알림을 끈다", async () => {
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    expect(screen.getByLabelText("Claude Duet 대화창 주소")).toHaveValue("https://claude.ai/duet");
+    const pickle = screen.getByLabelText("피클 대화창 주소");
+    fireEvent.change(pickle, { target: { value: "http://example.com" } });
+    fireEvent.blur(pickle);
+    expect(update).not.toHaveBeenCalled();
+    expect(screen.getByText("https로 시작하는 주소를 적어 주세요.")).toBeInTheDocument();
+    fireEvent.change(pickle, { target: { value: "https://example.com/room" } });
+    fireEvent.blur(pickle);
+    const links = DEFAULT_SETTINGS.general.assistantReplyLinks;
+    await waitFor(() =>
+      expect(update).toHaveBeenCalledWith({ general: { assistantReplyLinks: { ...links, pickle: "https://example.com/room" } } }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "알림" }));
+    fireEvent.click(screen.getByLabelText("비서가 막히거나 나를 기다릴 때"));
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ notifications: { assistantMail: false } }));
+  });
+
   it("알림 탭에서 방해 금지 시간대를 켜고 시각을 바꾼다", async () => {
     render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: "알림" }));

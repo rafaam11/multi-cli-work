@@ -199,13 +199,13 @@ function Desk({ connection }: { connection: RemoteConnection }) {
     connection.requestCatalog();
     setNewSessionOpen(true);
   };
-  const startNewSession = (projectId: string, kind: string, worktreeId: string | null) => {
+  const startNewSession = (projectId: string, kind: string) => {
     // 보이는 터미널이 잰 격자가 있으면 그것을, 없으면(빈 칸) 새 터미널이 설 자리를 DOM에서 재어 어림한다.
     // 빈 칸이면 지난 터미널의 측정은 쓰지 않는다 — 그사이 창 크기가 바뀌었을 수 있다.
     const measured = openSession ? measuredRef.current : null;
     const area = measured || !mainRef.current ? null : measureTerminalSlot(mainRef.current);
     const grid = startSize({ measured, area, fontSize: prefs.fontSize, lineHeight: DESK_LINE_HEIGHT });
-    client.send({ type: "create", projectId, kind, ...(worktreeId ? { worktreeId } : {}), ...(grid ?? {}) });
+    client.send({ type: "create", projectId, kind, ...(grid ?? {}) });
     setNewSessionOpen(false);
   };
 

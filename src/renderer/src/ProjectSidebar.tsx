@@ -25,7 +25,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   RefreshCw,
-  SquareTerminal,
   TriangleAlert,
   X,
   Zap,
@@ -154,8 +153,6 @@ interface ProjectSidebarProps {
   onMovePaneToOtherShelf(kind: ShelfKind, paneId: string): void;
   /** The folder a jump just pointed at. It pulses for a moment, then App clears this. */
   flashProjectId: string | null;
-  isHome: boolean;
-  onOpenHome(): void;
   collapsed: boolean;
   onToggleCollapse(): void;
 }
@@ -306,8 +303,6 @@ export function ProjectSidebar({
   onSelectShelfPane,
   onMovePaneToOtherShelf,
   flashProjectId,
-  isHome,
-  onOpenHome,
   collapsed,
   onToggleCollapse,
 }: ProjectSidebarProps) {
@@ -1119,33 +1114,21 @@ export function ProjectSidebar({
     );
   };
 
+  const collapseButton = (
+    <button
+      type="button"
+      className="icon-button sidebar-collapse-toggle"
+      onClick={onToggleCollapse}
+      aria-label={collapsed ? "사이드바 펼치기" : "사이드바 접기"}
+      title={collapsed ? "사이드바 펼치기" : "사이드바 접기"}
+    >
+      {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+    </button>
+  );
+
   return (
     <aside className={`project-sidebar ${collapsed ? "collapsed" : ""}`}>
-      <div className="sidebar-top-row">
-        <button
-          type="button"
-          className={`brand-block ${isHome ? "selected" : ""}`}
-          onClick={onOpenHome}
-          aria-label="홈 대시보드 열기"
-        >
-          <span className="brand-mark" aria-hidden="true">
-            <SquareTerminal size={17} strokeWidth={1.8} />
-          </span>
-          <div className="brand-copy">
-            <h1>멀티 터미널 작업기</h1>
-            <span className="brand-context">로컬 워크스페이스</span>
-          </div>
-        </button>
-        <button
-          type="button"
-          className="icon-button sidebar-collapse-toggle"
-          onClick={onToggleCollapse}
-          aria-label={collapsed ? "사이드바 펼치기" : "사이드바 접기"}
-          title={collapsed ? "사이드바 펼치기" : "사이드바 접기"}
-        >
-          {collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
-        </button>
-      </div>
+      {collapsed ? <div className="sidebar-rail-top">{collapseButton}</div> : null}
 
       {/* 세션 패널은 작업공간 선반의 내용과 동작을 그대로 맡고, 숨김만 별도 예외 선반으로 남는다. */}
       {collapsed ? (
@@ -1188,6 +1171,7 @@ export function ProjectSidebar({
               setSessionPanelOpen(next);
               persist({ sessionPanelOpen: next });
             }}
+            headingAction={collapseButton}
             selected={selectedShelf === "active"}
             dropTarget={shelfDropKind === "active"}
             onSelectWorkspace={() => onSelectShelf("active")}

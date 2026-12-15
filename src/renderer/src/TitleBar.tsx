@@ -1,5 +1,5 @@
 import type { SessionAttention } from "@shared/api-types";
-import { ChevronRight, Copy, Minus, MonitorDot, Search, Square, X } from "lucide-react";
+import { ChevronRight, Copy, House, Minus, Search, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { TitleBarEntry, TitleBarMenu } from "./title-bar-menu";
 import { useDismissable } from "./use-dismissable";
@@ -7,6 +7,11 @@ import type { UsageSnapshot } from "@shared/usage-types";
 import { UsageGauge } from "./UsageGauge";
 
 interface TitleBarProps {
+  /** 홈 대시보드가 열려 있다. */
+  isHome: boolean;
+  onOpenHome(): void;
+  /** 홈에서 내가 볼 비서 일감 수. 0이면 숫자를 달지 않는다. */
+  homeCount?: number;
   menus: TitleBarMenu[];
   onAction(id: string): void;
   /** The 업무 프로젝트 the command centre names, when the open folder belongs to one. */
@@ -28,6 +33,9 @@ const ATTENTION_MARK: Record<SessionAttention, { mark: string; label: string }> 
 };
 
 export function TitleBar({
+  isHome,
+  onOpenHome,
+  homeCount = 0,
   menus,
   onAction,
   workProjectName,
@@ -184,59 +192,70 @@ export function TitleBar({
 
   return (
     <div className="title-bar">
-      <div className="title-bar-menus" role="menubar" ref={menuBar} onKeyDown={handleKeyDown}>
-        <span className="title-bar-icon" aria-hidden="true">
-          <MonitorDot size={15} />
-        </span>
-        {menus.map((menu) =>
-          menu.action ? (
-            <button
-              key={menu.id}
-              type="button"
-              role="menuitem"
-              className="title-bar-menu-button"
-              // 열린 메뉴에서 이 버튼으로 hover하면 드롭다운을 접는다 — 버튼엔 펼칠 것이 없다.
-              onMouseEnter={() => {
-                if (openMenuId) closeMenus();
-              }}
-              onClick={() => {
-                closeMenus();
-                onAction(menu.action!);
-              }}
-            >
-              {menu.label}
-            </button>
-          ) : (
-            <div className="title-bar-menu-anchor" key={menu.id}>
+      <div className="title-bar-start">
+        <h1 className="visually-hidden">멀티 터미널 작업기</h1>
+        <button
+          type="button"
+          className="title-bar-home"
+          onClick={onOpenHome}
+          aria-current={isHome ? "page" : undefined}
+          aria-label={homeCount > 0 ? `홈 대시보드 열기 (내가 볼 일감 ${homeCount}개)` : "홈 대시보드 열기"}
+        >
+          <House size={14} aria-hidden="true" />
+          홈
+          {homeCount > 0 ? <span className="title-bar-home-count">{homeCount}</span> : null}
+        </button>
+        <div className="title-bar-menus" role="menubar" ref={menuBar} onKeyDown={handleKeyDown}>
+          {menus.map((menu) =>
+            menu.action ? (
               <button
+                key={menu.id}
                 type="button"
                 role="menuitem"
-                className={`title-bar-menu-button ${openMenuId === menu.id ? "open" : ""}`}
-                aria-haspopup="menu"
-                aria-expanded={openMenuId === menu.id}
-                ref={(node) => {
-                  if (node) menuButtons.current.set(menu.id, node);
-                  else menuButtons.current.delete(menu.id);
-                }}
-                // Once one menu is open the bar behaves like a menu bar: hovering switches.
+                className="title-bar-menu-button"
+                // 열린 메뉴에서 이 버튼으로 hover하면 드롭다운을 접는다 — 버튼엔 펼칠 것이 없다.
                 onMouseEnter={() => {
-                  if (openMenuId && openMenuId !== menu.id) {
-                    setOpenMenuId(menu.id);
-                    setOpenSubmenuId(null);
-                  }
+                  if (openMenuId) closeMenus();
                 }}
-                onClick={() => (openMenuId === menu.id ? closeMenus() : openMenu(menu.id))}
+                onClick={() => {
+                  closeMenus();
+                  onAction(menu.action!);
+                }}
               >
                 {menu.label}
               </button>
-              {openMenuId === menu.id ? (
-                <div className="provider-menu title-bar-dropdown" role="menu" aria-label={menu.label}>
-                  {menu.entries.map((entry, index) => renderEntry(entry, menu.id, index))}
-                </div>
-              ) : null}
-            </div>
-          ),
-        )}
+            ) : (
+              <div className="title-bar-menu-anchor" key={menu.id}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={`title-bar-menu-button ${openMenuId === menu.id ? "open" : ""}`}
+                  aria-haspopup="menu"
+                  aria-expanded={openMenuId === menu.id}
+                  ref={(node) => {
+                    if (node) menuButtons.current.set(menu.id, node);
+                    else menuButtons.current.delete(menu.id);
+                  }}
+                  // Once one menu is open the bar behaves like a menu bar: hovering switches.
+                  onMouseEnter={() => {
+                    if (openMenuId && openMenuId !== menu.id) {
+                      setOpenMenuId(menu.id);
+                      setOpenSubmenuId(null);
+                    }
+                  }}
+                  onClick={() => (openMenuId === menu.id ? closeMenus() : openMenu(menu.id))}
+                >
+                  {menu.label}
+                </button>
+                {openMenuId === menu.id ? (
+                  <div className="provider-menu title-bar-dropdown" role="menu" aria-label={menu.label}>
+                    {menu.entries.map((entry, index) => renderEntry(entry, menu.id, index))}
+                  </div>
+                ) : null}
+              </div>
+            ),
+          )}
+        </div>
       </div>
 
       <div className="title-bar-command-centre">

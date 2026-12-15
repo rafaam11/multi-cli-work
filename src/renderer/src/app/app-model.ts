@@ -150,21 +150,6 @@ export interface WorktreeMenuState {
   y: number;
 }
 
-export interface WorktreeRemovalState {
-  worktree: SharedWorktree;
-  sessionCount: number;
-}
-
-/** The second, force-only confirmation after git refused because of uncommitted changes. */
-/**
- * The second removal step: uncommitted changes (`dirty`, asks to discard them) or a teardown script
- * that failed (`teardown-failed`, asks to remove without it — `force` carries whether discarding
- * changes was already confirmed).
- */
-export type WorktreeForceState =
-  | { worktree: SharedWorktree; reason: "dirty"; message: string }
-  | { worktree: SharedWorktree; reason: "teardown-failed"; message: string; output: string; force: boolean };
-
 export interface DiffViewState {
   title: string;
   result: GitDiffResult;

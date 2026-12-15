@@ -57,7 +57,7 @@ function setup(attention?: MobileAttentionStore, flow?: RemoteHubFlowSource) {
     },
     projectName: vi.fn(async () => "Sample Project"),
     catalog: vi.fn(async () => ({
-      projects: [{ id: "p1", name: "Sample Project", worktrees: [] }],
+      projects: [{ id: "p1", name: "Sample Project" }],
       agents: [{ id: "claude", label: "Claude" }],
     })),
     create: vi.fn(async (input: { projectId: string; kind: string; cols: number; rows: number }) =>
@@ -366,7 +366,7 @@ describe("RemoteSessionHub session management", () => {
     await flush();
     expect(sent.at(-1)).toEqual({
       type: "catalog",
-      projects: [{ id: "p1", name: "Sample Project", worktrees: [] }],
+      projects: [{ id: "p1", name: "Sample Project" }],
       agents: [{ id: "claude", label: "Claude" }],
     });
   });
@@ -405,18 +405,14 @@ describe("RemoteSessionHub session management", () => {
     expect(gateway.create).toHaveBeenLastCalledWith({ projectId: "p1", kind: "codex", cols: 20, rows: 200 });
   });
 
-  it("starts a session in the chosen worktree and passes on the host's refusal", async () => {
+  it("passes on the host's refusal to start a session", async () => {
     const { handle, hello, gateway, sent } = setup();
     await hello();
-    handle.receive('{"type":"create","projectId":"p1","kind":"codex","worktreeId":"w1"}');
-    await flush();
-    expect(gateway.create).toHaveBeenLastCalledWith({ projectId: "p1", kind: "codex", worktreeId: "w1", cols: 80, rows: 24 });
-
-    gateway.create.mockRejectedValueOnce(new Error("Worktree w9 does not belong to project p1"));
-    handle.receive('{"type":"create","projectId":"p1","kind":"codex","worktreeId":"w9"}');
+    gateway.create.mockRejectedValueOnce(new Error("Unknown project: p9"));
+    handle.receive('{"type":"create","projectId":"p9","kind":"codex"}');
     await flush();
     await flush();
-    expect(sent.at(-1)).toEqual({ type: "error", code: "failed", message: "Worktree w9 does not belong to project p1" });
+    expect(sent.at(-1)).toEqual({ type: "error", code: "failed", message: "Unknown project: p9" });
   });
 
   it("stops a running session", async () => {

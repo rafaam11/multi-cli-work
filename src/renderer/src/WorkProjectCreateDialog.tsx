@@ -134,7 +134,7 @@ export function WorkProjectCreateDialog({
     <div className="modal-backdrop" role="presentation">
       <div className="confirm-dialog work-project-create-dialog" role="dialog" aria-modal="true" aria-label="업무 프로젝트 만들기">
         <h2>업무 프로젝트 만들기</h2>
-        <div className="worktree-mode-tabs" role="tablist" aria-label="만드는 방식">
+        <div className="work-project-mode-tabs" role="tablist" aria-label="만드는 방식">
           <button type="button" className="text-button" role="tab" aria-selected={mode === "new"} onClick={() => setMode("new")}>
             새로 만들기
           </button>
@@ -170,7 +170,7 @@ export function WorkProjectCreateDialog({
                 onChange={(event) => changeName(event.target.value)}
               />
             </label>
-            {finalName ? <p className="worktree-path-preview">프로젝트 이름: {finalName}</p> : null}
+            {finalName ? <p className="work-project-name-preview">프로젝트 이름: {finalName}</p> : null}
             <label className="work-project-create-check">
               <input
                 type="checkbox"

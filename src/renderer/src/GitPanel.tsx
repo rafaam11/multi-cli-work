@@ -8,7 +8,6 @@ import {
   Check,
   ChevronDown,
   CloudUpload,
-  FolderGit2,
   GitBranch,
   GitGraph,
   Plus,
@@ -19,19 +18,11 @@ import { useEffect, useRef, useState } from "react";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { errorMessage } from "./ipc-error";
 
-export interface GitWorktreeOption {
-  /** null selects the project's main repository. */
-  worktreeId: string | null;
-  label: string;
-}
-
 export interface GitPanelProps {
   /** True while another right-sidebar tab is active or the sidebar is collapsed to its rail. */
   hidden: boolean;
   target: FileExplorerTarget | null;
   targetLabel: string | null;
-  worktreeOptions: GitWorktreeOption[];
-  onSelectWorktreeOption(worktreeId: string | null): void;
   onOpenDiff(change: GitChangeEntry): void;
   onOpenGraph(): void;
   projectId: string | null;
@@ -86,8 +77,6 @@ export function GitPanel({
   hidden,
   target,
   targetLabel,
-  worktreeOptions,
-  onSelectWorktreeOption,
   onOpenDiff,
   onOpenGraph,
   projectId,
@@ -106,9 +95,7 @@ export function GitPanel({
   const [branchMenuOpen, setBranchMenuOpen] = useState(false);
   const [branchFilter, setBranchFilter] = useState("");
   const [newBranchName, setNewBranchName] = useState("");
-  const [worktreeMenuOpen, setWorktreeMenuOpen] = useState(false);
   const branchAnchor = useDismissable(() => setBranchMenuOpen(false));
-  const worktreeAnchor = useDismissable(() => setWorktreeMenuOpen(false));
 
   const load = (loadTarget: FileExplorerTarget, options?: { silent?: boolean }) => {
     if (!options?.silent) setLoading(true);
@@ -127,7 +114,6 @@ export function GitPanel({
     setSummary("");
     setDescription("");
     setBranchMenuOpen(false);
-    setWorktreeMenuOpen(false);
     if (target && !hidden) load(target);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [targetKey(target)]);
@@ -173,10 +159,6 @@ export function GitPanel({
   const changes = data?.isRepo ? data.changes : [];
   const checkedPaths = changes.filter((change) => !uncheckedPaths.has(change.path)).map((change) => change.path);
   const allChecked = changes.length > 0 && checkedPaths.length === changes.length;
-  const currentWorktreeId = target?.kind === "worktree" ? target.id : null;
-  const currentWorktreeLabel =
-    worktreeOptions.find((option) => option.worktreeId === currentWorktreeId)?.label ??
-    (currentWorktreeId ? targetLabel ?? "현재 작업 공간" : "메인");
   const filteredBranches = data?.isRepo
     ? data.branches.filter((branch) => isWorkingBranch(branch) && branch.toLowerCase().includes(branchFilter.trim().toLowerCase()))
     : [];
@@ -256,7 +238,7 @@ export function GitPanel({
 
       {!target ? (
         <div className="sidebar-empty">
-          <span>프로젝트나 워크트리를 선택하면 Git 상태를 볼 수 있습니다</span>
+          <span>폴더를 선택하면 Git 상태를 볼 수 있습니다</span>
         </div>
       ) : data && !data.isRepo ? (
         <div className="sidebar-empty">
@@ -340,53 +322,16 @@ export function GitPanel({
               ) : null}
             </div>
 
-            <div className="git-toolbar-secondary">
-              <div className="session-menu-anchor git-dropdown-anchor" ref={worktreeAnchor}>
-                <button
-                type="button"
-                className="git-dropdown-button"
-                onClick={() => setWorktreeMenuOpen((open) => !open)}
-                disabled={busy || worktreeOptions.length === 0}
-                aria-expanded={worktreeMenuOpen}
-                aria-haspopup="menu"
-                title="워크트리 전환 — 파일 탐색기도 함께 전환됩니다"
-              >
-                <FolderGit2 size={13} />
-                <span className="git-dropdown-label">{currentWorktreeLabel}</span>
-                <ChevronDown size={12} />
-                </button>
-                {worktreeMenuOpen ? (
-                  <div className="provider-menu git-dropdown-menu" role="menu" aria-label="워크트리 선택">
-                    {worktreeOptions.map((option) => (
-                      <button
-                      key={option.worktreeId ?? "__main__"}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setWorktreeMenuOpen(false);
-                        onSelectWorktreeOption(option.worktreeId);
-                      }}
-                      disabled={option.worktreeId === currentWorktreeId}
-                    >
-                      {option.worktreeId === currentWorktreeId ? <Check size={13} /> : <FolderGit2 size={13} />}
-                      <span>{option.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-
-              <button
-                type="button"
-                className="icon-button git-graph-button"
-                onClick={onOpenGraph}
-                disabled={busy || !data?.isRepo}
-                aria-label="Git Graph 열기"
-                title="Git Graph 열기"
-              >
-                <GitGraph size={15} />
-              </button>
-            </div>
+            <button
+              type="button"
+              className="icon-button git-graph-button"
+              onClick={onOpenGraph}
+              disabled={busy || !data?.isRepo}
+              aria-label="Git Graph 열기"
+              title="Git Graph 열기"
+            >
+              <GitGraph size={15} />
+            </button>
           </div>
 
           <div className="git-sync-row">

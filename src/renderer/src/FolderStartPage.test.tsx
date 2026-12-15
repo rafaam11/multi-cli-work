@@ -75,15 +75,12 @@ function baseProps() {
   return {
     project: atlas,
     worktree: null as SharedWorktree | null,
-    worktrees: [] as SharedWorktree[],
     agents,
     vscodeAvailable: true,
     pendingAction: false,
     projectMissing: false,
     layoutLabel: "1열",
     onStartSession: vi.fn(),
-    onSelectWorktree: vi.fn(),
-    onCreateWorktree: vi.fn(),
     onOpenDetail: vi.fn(),
     onReveal: vi.fn(),
     onOpenInEditor: vi.fn(),
@@ -150,7 +147,7 @@ describe("FolderStartPage", () => {
   /** A worktree has its own HEAD; reading the project's would name the wrong branch. */
   it("reads the worktree's git state when the surface is a worktree", async () => {
     const { projectGitStatus, worktreeGitStatus } = installApi();
-    renderPage({ worktree: featureWorktree, worktrees: [featureWorktree] });
+    renderPage({ worktree: featureWorktree });
 
     await waitFor(() => expect(screen.getByText("feature/login")).toBeTruthy());
     expect(worktreeGitStatus).toHaveBeenCalledWith(featureWorktree.id);
@@ -168,27 +165,6 @@ describe("FolderStartPage", () => {
     installApi({ project: new Error("git missing") });
     renderPage();
     await waitFor(() => expect(screen.getByText("Git 상태를 읽을 수 없습니다")).toBeTruthy());
-  });
-
-  it("moves to a sibling worktree, and marks the one already on screen", async () => {
-    installApi();
-    const other: SharedWorktree = { ...featureWorktree, id: "worktree-spike", branch: "spike/cache" };
-    const { props } = renderPage({ worktree: featureWorktree, worktrees: [featureWorktree, other] });
-
-    expect(screen.getByRole("button", { name: "feature/login (보는 중)" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "spike/cache 워크트리 열기" }));
-    expect(props.onSelectWorktree).toHaveBeenCalledWith(other);
-    await waitFor(() => expect(screen.getByText("변경 없음")).toBeTruthy());
-  });
-
-  it("offers to create the first worktree when there are none", async () => {
-    installApi();
-    const { props } = renderPage();
-
-    expect(screen.getByText("아직 워크트리가 없습니다")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "워크트리 만들기" }));
-    expect(props.onCreateWorktree).toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByText("main")).toBeTruthy());
   });
 
   it("wires every shortcut, and greys out VS Code when it is not on PATH", async () => {

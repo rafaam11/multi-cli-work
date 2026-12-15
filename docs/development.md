@@ -54,6 +54,9 @@ Windows에서 이 재빌드가 `'GetCommitHash.bat' is not recognized`로 실패
 자리를 대신한다. 이어받기 E2E(`cross-pc-resume.spec.ts`)는 가짜 `claude.cmd`를 쓴다. 앱은 PATH에서 `.exe`를
 `.cmd`보다 먼저 고르므로, 이 스펙은 실제 `claude`가 든 PATH 항목을 빼고 앱을 띄운다.
 
+홈의 비서 보기와 지도 보기도 개발 실행에서는 Drive를 찾지 않는다. 시험하려면 우편함 폴더를
+`MULTI_CLI_WORK_ASSISTANT_MAILBOX`로, 시스템 지도 노트 폴더를 `MULTI_CLI_WORK_SYSTEM_MAP`으로 준다. 두 폴더 모두 앱은 읽기만 한다.
+
 ## 버튼과 입력칸 모양
 
 - 글자가 있는 버튼은 `.text-button`(작게 `compact`, 실행 `primary`, 위험 `danger`, 문장 속 `link`), 아이콘만 있으면

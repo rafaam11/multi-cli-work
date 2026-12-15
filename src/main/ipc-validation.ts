@@ -25,11 +25,13 @@ import {
   TERMINAL_LINE_HEIGHT_RANGE,
   TERMINAL_SCROLLBACK_RANGE,
   isFileOpenTarget,
+  normalizeReplyLink,
   type AppSettingsPatch,
   type FileOpenTarget,
   type NotifiableStatus,
   type ProjectCategorySetting,
 } from "../shared/settings-types";
+import { ASSISTANT_IDS, type AssistantReplyLinks } from "../shared/assistant-types";
 import { isSessionFollowUp } from "../shared/follow-up";
 import { ACCENT_COLOR_COUNT } from "../shared/accent-palette";
 import {
@@ -49,7 +51,6 @@ import type {
 import type { RemoteHostAddInput, RemoteMirror } from "../shared/remote-types";
 import type { ProjectRegistryV1, SharedProject } from "../shared/project-types";
 import type { WorkProjectRole } from "../shared/work-project-types";
-import type { WorktreeCreateRequest } from "../shared/worktree-types";
 import type { ToolCommand } from "../shared/terminal-types";
 import { AGENT_ID_PATTERN } from "../shared/agent-types";
 import { CROSS_PC_ID_PATTERN } from "../shared/cross-pc-types";
@@ -258,31 +259,6 @@ export function validateFileExplorerTarget(value: unknown): FileExplorerTarget {
   return { kind: target.kind, id: nonEmptyString(target.id, "File explorer target id") };
 }
 
-export function validateWorktreeCreateRequest(value: unknown): WorktreeCreateRequest {
-  if (!isRecord(value)) throw new Error("Worktree create request must be an object");
-  if (value.kind === "new") {
-    const input = exactObject(value, ["kind", "branch", "startPoint"], "New worktree request");
-    return {
-      kind: "new",
-      branch: nonEmptyString(input.branch, "Branch name"),
-      startPoint: nonEmptyString(input.startPoint, "Start point"),
-    };
-  }
-  if (value.kind === "local") {
-    const input = exactObject(value, ["kind", "branch"], "Local worktree request");
-    return { kind: "local", branch: nonEmptyString(input.branch, "Branch name") };
-  }
-  if (value.kind === "remote") {
-    const input = exactObject(value, ["kind", "remoteRef", "localBranch"], "Remote worktree request");
-    return {
-      kind: "remote",
-      remoteRef: nonEmptyString(input.remoteRef, "Remote ref"),
-      localBranch: nonEmptyString(input.localBranch, "Local branch"),
-    };
-  }
-  throw new Error("Worktree create request kind is invalid");
-}
-
 /** relativePath may legitimately be "" (the target's root), unlike every other string field here. */
 export function relativePathString(value: unknown): string {
   if (typeof value !== "string") throw new Error("Relative path must be a string");
@@ -295,16 +271,6 @@ export function terminalPathString(value: unknown): string {
     throw new Error("Terminal path must be a non-empty string of at most 1024 characters");
   }
   return value;
-}
-
-/** `skipTeardown` is only ever sent after the user chose to remove despite a failed teardown script. */
-export function validateWorktreeRemoveOptions(value: unknown): { skipTeardown?: boolean } {
-  if (value === undefined || value === null) return {};
-  const input = exactObject(value, ["skipTeardown"], "Worktree remove options");
-  if (input.skipTeardown !== undefined && typeof input.skipTeardown !== "boolean") {
-    throw new Error("skipTeardown must be a boolean");
-  }
-  return input.skipTeardown === undefined ? {} : { skipTeardown: input.skipTeardown };
 }
 
 /** Where VS Code should put the cursor; absent opens the file at the top. */
@@ -424,7 +390,7 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.general !== undefined) {
     const general = exactObject(
       raw.general,
-      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder", "duetWatch", "duetWatchMinutes"],
+      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder", "duetWatch", "duetWatchMinutes", "assistantMailbox", "assistantReplyLinks"],
       "Settings general",
     );
     patch.general = {};
@@ -459,6 +425,20 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
         DUET_WATCH_MINUTES_RANGE.max,
         "Settings duetWatchMinutes",
       );
+    }
+    // 폴더(assistantMailboxDir)는 여기서 받지 않는다 — assistants:choose-folder의 폴더 대화상자로만 바뀐다.
+    if (general.assistantMailbox !== undefined) {
+      patch.general.assistantMailbox = booleanValue(general.assistantMailbox, "Settings assistantMailbox");
+    }
+    if (general.assistantReplyLinks !== undefined) {
+      const links = exactObject(general.assistantReplyLinks, ASSISTANT_IDS, "Settings assistantReplyLinks");
+      patch.general.assistantReplyLinks = Object.fromEntries(
+        ASSISTANT_IDS.map((id) => {
+          const link = links[id] === null ? null : normalizeReplyLink(links[id]);
+          if (link === null && links[id] !== null) throw new Error("Settings assistantReplyLinks must be https URLs");
+          return [id, link];
+        }),
+      ) as AssistantReplyLinks;
     }
     if (general.summonShortcut !== undefined) {
       const shortcut = general.summonShortcut;
@@ -512,12 +492,15 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.notifications !== undefined) {
     const notifications = exactObject(
       raw.notifications,
-      ["desktop", "statuses", "quietHours", "snoozedUntil"],
+      ["desktop", "assistantMail", "statuses", "quietHours", "snoozedUntil"],
       "Settings notifications",
     );
     patch.notifications = {};
     if (notifications.desktop !== undefined) {
       patch.notifications.desktop = booleanValue(notifications.desktop, "Settings notifications.desktop");
+    }
+    if (notifications.assistantMail !== undefined) {
+      patch.notifications.assistantMail = booleanValue(notifications.assistantMail, "Settings notifications.assistantMail");
     }
     if (notifications.statuses !== undefined) {
       const statuses = exactObject(notifications.statuses, NOTIFIABLE_STATUSES, "Settings notification statuses");

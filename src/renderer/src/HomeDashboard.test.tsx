@@ -8,11 +8,18 @@ import { DEFAULT_PROJECT_CATEGORIES } from "@shared/settings-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { HOME_VIEW_KEY, HomeDashboard, type ActivityEntry } from "./HomeDashboard";
+import { EMPTY_ASSISTANT_SNAPSHOT, type AssistantSnapshot } from "@shared/assistant-types";
+import { HOME_VIEW_KEY, HomeDashboard, LEGACY_HOME_VIEW_KEY, type ActivityEntry } from "./HomeDashboard";
+import { mail, ready } from "./orchestra/mail-fixture";
+import { resetAssistantSnapshot } from "./orchestra/use-assistants";
+import { node, readyMap } from "./system-map/map-fixture";
+import { resetSystemMap } from "./system-map/use-system-map";
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  resetAssistantSnapshot();
+  resetSystemMap();
 });
 
 /** The three built-ins, with Codex missing from PATH — the same shape the old availability map had. */
@@ -163,6 +170,95 @@ describe("HomeDashboard", () => {
     first.unmount();
     render(<HomeDashboard {...baseProps()} sessions={[working]} />);
     expect(screen.getByRole("region", { name: "실시간 흐름" })).toBeInTheDocument();
+  });
+
+  describe("assistants view", () => {
+    function installAssistants(snapshot: AssistantSnapshot) {
+      installUpdatesApi();
+      Object.assign(window.multiCliWork, {
+        assistants: {
+          snapshot: vi.fn(async () => snapshot),
+          refresh: vi.fn(async () => snapshot),
+          open: vi.fn(async () => undefined),
+          chooseFolder: vi.fn(async () => undefined),
+          clearFolder: vi.fn(async () => undefined),
+          onChanged: vi.fn(() => () => undefined),
+        },
+      });
+    }
+    const pressed = () =>
+      within(screen.getByRole("group", { name: "홈 보기 방식" }))
+        .getAllByRole("button")
+        .map((button) => [button.textContent, button.getAttribute("aria-pressed")]);
+
+    it("opens first once the mailbox is connected, in place of the control overview", async () => {
+      installAssistants(ready([mail("a")]));
+      render(<HomeDashboard {...baseProps()} />);
+      expect(await screen.findByRole("region", { name: "비서 무대" })).toBeInTheDocument();
+      expect(pressed()).toEqual([["비서", "true"], ["흐름", "false"], ["카드", "false"]]);
+      expect(screen.queryByRole("region", { name: "관제 요약" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "카드" }));
+      expect(screen.getByRole("region", { name: "관제 요약" })).toBeInTheDocument();
+      expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("cards");
+    });
+
+    it("keeps the view chosen before this version while the mailbox is not connected", async () => {
+      localStorage.setItem(LEGACY_HOME_VIEW_KEY, "flow");
+      installAssistants({ ...EMPTY_ASSISTANT_SNAPSHOT, state: "missing", checkedAt: "2026-12-15T00:00:00.000Z" });
+      render(<HomeDashboard {...baseProps()} />);
+      await waitFor(() => expect(pressed()).toEqual([["비서", "false"], ["흐름", "true"], ["카드", "false"]]));
+      fireEvent.click(screen.getByRole("button", { name: "비서" }));
+      expect(screen.getByText("비서 우편함이 이 PC에 연결되지 않았습니다")).toBeInTheDocument();
+    });
+
+    it("hides the view when the setting is off, even if it was the last choice", async () => {
+      localStorage.setItem(HOME_VIEW_KEY, "assistants");
+      installAssistants({ ...EMPTY_ASSISTANT_SNAPSHOT, checkedAt: "2026-12-15T00:00:00.000Z" });
+      render(<HomeDashboard {...baseProps()} />);
+      await waitFor(() => expect(pressed()).toEqual([["흐름", "false"], ["카드", "true"]]));
+    });
+
+    it("opens the mail a notification asked for without changing the chosen view", async () => {
+      localStorage.setItem(HOME_VIEW_KEY, "cards");
+      const asked = mail("a", { status: "blocked" });
+      installAssistants(ready([asked]));
+      const onAssistantMailShown = vi.fn();
+      render(<HomeDashboard {...baseProps()} requestedAssistantMail={asked.file} onAssistantMailShown={onAssistantMailShown} />);
+      expect(await screen.findByRole("complementary", { name: "a" })).toBeInTheDocument();
+      expect(onAssistantMailShown).toHaveBeenCalled();
+      expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("cards");
+    });
+
+    it("offers the system map only on a PC that has one, and keeps it as the chosen view", async () => {
+      installAssistants(ready([]));
+      const read = vi.fn(async () => readyMap([node("desk")]));
+      Object.assign(window.multiCliWork, { systemMap: { read, open: vi.fn() } });
+      const first = render(<HomeDashboard {...baseProps()} />);
+      fireEvent.click(await screen.findByRole("button", { name: "지도" }));
+      expect(screen.getByRole("region", { name: "시스템 지도" })).toBeInTheDocument();
+      expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("map");
+      fireEvent.click(screen.getByRole("button", { name: "다시 읽기" }));
+      await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+      first.unmount();
+
+      read.mockResolvedValue({ state: "missing", nodes: [] });
+      render(<HomeDashboard {...baseProps()} />);
+      await waitFor(() => expect(pressed()).toEqual([["비서", "true"], ["흐름", "false"], ["카드", "false"]]));
+    });
+
+    it("leads from the sessions box to the flow view", async () => {
+      installAssistants(ready([]));
+      const sessions = [
+        makeSession({ id: "w", status: "working" }),
+        makeSession({ id: "i", status: "awaiting-input" }),
+        makeSession({ id: "p", status: "awaiting-approval" }),
+      ];
+      render(<HomeDashboard {...baseProps()} sessions={sessions} />);
+      const box = await screen.findByRole("button", { name: /이 PC의 세션 3개/ });
+      expect(box).toHaveTextContent("작업 1, 입력 대기 1, 승인 대기 1");
+      fireEvent.click(box);
+      expect(screen.getByRole("region", { name: "실시간 흐름" })).toBeInTheDocument();
+    });
   });
 
   it("keeps the flow view still when the app reduces motion", () => {

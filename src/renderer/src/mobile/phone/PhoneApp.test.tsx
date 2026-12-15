@@ -506,7 +506,7 @@ describe("PhoneApp", () => {
     expect(screen.queryByRole("dialog", { name: "세션 서랍" })).toBeNull();
     receive({
       type: "catalog",
-      projects: [{ id: "p", name: "A", worktrees: [] }],
+      projects: [{ id: "p", name: "A" }],
       agents: [
         { id: "claude", label: "Claude" },
         { id: "codex", label: "Codex" },
@@ -766,7 +766,7 @@ describe("PhoneApp", () => {
     const startFromSheet = async (button: HTMLElement) => {
       fireEvent.click(button);
       await waitFor(() => expect(screen.getByRole("dialog", { name: "새 세션" })).toBeInTheDocument());
-      receive({ type: "catalog", projects: [{ id: "p", name: "A", worktrees: [] }], agents: [{ id: "codex", label: "Codex" }] });
+      receive({ type: "catalog", projects: [{ id: "p", name: "A" }], agents: [{ id: "codex", label: "Codex" }] });
       const sheet = within(screen.getByRole("dialog", { name: "새 세션" }));
       fireEvent.click(sheet.getByRole("radio", { name: "Codex" }));
       fireEvent.click(sheet.getByRole("button", { name: "시작" }));

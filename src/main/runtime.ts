@@ -97,6 +97,10 @@ import { createDuetLock } from "./duet/duet-lock";
 import { listDuetTargets } from "./duet/duet-targets";
 import { duetNotificationText } from "./duet/duet-notify";
 import { duetFlowSummary } from "../shared/duet-types";
+import { mailAlertText, newMailAlerts } from "./assistants/mail-alert";
+import { resolveMailbox } from "./assistants/mailbox-path";
+import { MailboxReader } from "./assistants/mailbox-reader";
+import { resolveSystemMap, SystemMapReader } from "./system-map/map-reader";
 import {
   addWorkspaceRoot,
   readWorkspaceRegistry,
@@ -155,7 +159,7 @@ import { readShellArtifact } from "./remote/shell-artifact";
 import { TerminalSizeArbiter } from "./remote/size-arbiter";
 import { UNKNOWN_DEVICE_NAME, watchSizeOwners } from "./remote/size-owner-events";
 import { tailscaleAddresses } from "./remote/tailscale-address";
-import { buildRemoteCatalog, existingWorktrees } from "./remote/remote-catalog";
+import { buildRemoteCatalog } from "./remote/remote-catalog";
 import { desktopPresence, PRESENCE_IDLE_THRESHOLD_SECONDS } from "./remote/desktop-presence";
 import { assertNotReviewSession } from "./terminal/review-guard";
 import { RemoteHostRegistry } from "./remote-client/host-registry";
@@ -170,13 +174,11 @@ import { trayIconDataUrl } from "./tray-icon";
 import { SessionIndicatorTracker } from "./terminal/session-indicators";
 import { RemoteControlMonitor } from "./remote-control/remote-control-monitor";
 import { HumanInputTracker } from "./terminal/human-input-tracker";
-import { WorktreeScriptRunner } from "./projects/worktree-script-runner";
 import { claudeUsageAllowed, fetchClaudeUsage, parseClaudeUsage, readClaudeCredentials } from "./usage/claude-usage";
 import { readCodexUsage } from "./usage/codex-usage";
 import { HandoffService } from "./handoff/handoff-service";
 import { emptyDriveStatus } from "../shared/cross-pc-types";
 import { parseUsageSnapshot, UsageService, type ClaudeReading } from "./usage/usage-service";
-import { readWorktreeScripts, removeWorktreeScripts, setWorktreeScripts } from "./projects/worktree-scripts";
 import { aggregateTaskbarProgress, type TaskbarProgress } from "./window-progress";
 import { PcRootsProvider } from "./settings/pc-roots";
 import { createProfileGateway } from "./profile/profile-gateway";
@@ -407,7 +409,6 @@ export async function createDesktopRuntime(
     stopWorktreeSessions: (worktreeId) => coordinator.stopWorktreeSessions(worktreeId),
     removeWorktreeSessions: (worktreeId) => coordinator.removeWorktreeSessions(worktreeId),
     hasWorktreeSessions: (worktreeId) => coordinator.list().some((session) => session.worktreeId === worktreeId),
-    runTeardown: (worktree, project) => worktreeScriptRunner.runTeardown(worktree, project),
     idFactory: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
   });
@@ -760,16 +761,6 @@ export async function createDesktopRuntime(
     (app.isPackaged ? path.join(process.resourcesPath, "mobile") : path.join(app.getAppPath(), "build", "mobile"));
   const shellArtifact = await readShellArtifact(shellDir);
   const sizes = new TerminalSizeArbiter((sessionId, cols, rows) => coordinator.resize(sessionId, cols, rows));
-  const worktreeScriptsOptions = process.env.MULTI_CLI_WORK_WORKTREE_SCRIPTS_PATH
-    ? { registryPath: process.env.MULTI_CLI_WORK_WORKTREE_SCRIPTS_PATH }
-    : {};
-  const worktreeScriptRunner = new WorktreeScriptRunner({
-    platform: process.platform,
-    scriptsDir: path.join(userData, "worktree-scripts"),
-    readScripts: (projectId) => readWorktreeScripts(projectId, worktreeScriptsOptions),
-    coordinator,
-    shellExecutable: async () => (await getExecutables()).agents[process.platform === "win32" ? "powershell" : "bash"] ?? null,
-  });
   // 패인 머리줄의 진행률·상태 칩. 터미널 출력(OSC 9;4)과 jk에서 오고, 세션과 함께 사라진다.
 
   let appliedTaskbarProgress = "";
@@ -910,6 +901,41 @@ export async function createDesktopRuntime(
     log: (message, error) => console.error(`[duet] ${message}`, error ?? ""),
   });
   duetWatcher.start();
+  // 비서 우편함. 홈의 비서 보기만 본다 — 폰 원격과 Drive 발행에는 싣지 않는다.
+  const mailbox = new MailboxReader({
+    enabled: () => settingsService.current().general.assistantMailbox,
+    resolve: () =>
+      resolveMailbox({
+        env: process.env,
+        isPackaged: app.isPackaged,
+        configured: settingsService.current().general.assistantMailboxDir,
+        driveRoot: pcRoots.info().effective.drive,
+      }),
+    onChange: (snapshot, previous) => {
+      sendToMainWindow(host.getMainWindow(), "assistants:changed", snapshot);
+      const notifications = settingsService.current().notifications;
+      if (!Notification.isSupported() || !notifications.desktop || !notifications.assistantMail || notificationsMuted(notifications, new Date())) return;
+      for (const item of newMailAlerts(previous, snapshot, Date.now())) {
+        const notification = new Notification({ ...mailAlertText(item), silent: false });
+        notification.on("click", () => {
+          showMainWindow();
+          sendToMainWindow(host.getMainWindow(), "navigation:assistant-mail-requested", { file: item.mail.file });
+        });
+        notification.show();
+      }
+    },
+    log: (message, error) => console.error(`[assistants] ${message}`, error ?? ""),
+  });
+  mailbox.start();
+  // 홈의 시스템 지도. 우편함처럼 이 창만 본다.
+  const systemMap = new SystemMapReader(() =>
+    resolveSystemMap({ env: process.env, isPackaged: app.isPackaged, driveRoot: pcRoots.info().effective.drive }),
+  );
+  const openWithOs = async (target: string | null, missing: string) => {
+    if (!target) throw new Error(missing);
+    const failure = await shell.openPath(target);
+    if (failure) throw new Error(failure);
+  };
   remoteFlow = new RemoteFlowFeed({
     source: {
       sessions: () => coordinator.list(),
@@ -964,7 +990,6 @@ export async function createDesktopRuntime(
         buildRemoteCatalog(
           Object.values((await readProjectRegistry({ registryPath })).registry.projects),
           (await listAgents()).agents,
-          await existingWorktrees(await worktrees.list(), (target) => fs.access(target).then(() => true, () => false)),
         ),
       // 원격에서 띄우거나 되살린 세션은 이 PC 화면의 선택을 가져가지 않는다 — 제어 CLI의 spawn과 같다.
       create: (input) => coordinator.create(input, { updateSelection: false }),
@@ -1142,6 +1167,9 @@ export async function createDesktopRuntime(
     }
     if (patch.handoff?.pcName !== undefined) crossPc?.pcNameChanged();
     if (patch.general?.duetWatch !== undefined || patch.general?.duetWatchMinutes !== undefined) duetWatcher.reschedule();
+    if (patch.general?.assistantMailbox !== undefined || patch.general?.assistantMailboxDir !== undefined || patch.pcRoots) {
+      void mailbox.refresh();
+    }
     if (patch.handoff?.excludedWorkProjects !== undefined) remoteFlow?.notify();
     // 제외를 켜면 다음 발행이 그 프로젝트 세션을 pc.json에서 빼고 Drive의 handoff 파일을 지운다.
     if (patch.handoff?.excludedWorkProjects !== undefined) crossPc?.notify();
@@ -1265,6 +1293,15 @@ export async function createDesktopRuntime(
     },
     usage: { state: () => usageService.snapshot(), refresh: () => usageService.refresh() },
     duet: { snapshot: () => duetWatcher.snapshot(), refresh: () => duetWatcher.runNow() },
+    assistants: {
+      snapshot: () => mailbox.snapshot(),
+      refresh: () => mailbox.refresh(),
+      open: (file) => openWithOs(mailbox.pathOf(file), "우편함에 없는 파일입니다"),
+    },
+    systemMap: {
+      read: () => systemMap.read(),
+      open: (id) => openWithOs(systemMap.pathOf(id), "지도에 없는 노트입니다"),
+    },
     remoteControl: { snapshot: () => remoteControl.snapshot() },
     handoff: {
       local: () => handoff.local(),
@@ -1276,11 +1313,6 @@ export async function createDesktopRuntime(
       resumePlan: (hostId, sessionId) => resume.plan(hostId, sessionId),
       chooseFolder: (hostId, sessionId) => resume.chooseFolder(hostId, sessionId),
       resume: (token, agentKind) => resume.resume(token, agentKind),
-    },
-    worktreeScripts: {
-      get: (projectId) => readWorktreeScripts(projectId, worktreeScriptsOptions),
-      set: (projectId, scripts) => setWorktreeScripts(projectId, scripts, worktreeScriptsOptions),
-      forget: (projectId) => removeWorktreeScripts(projectId, worktreeScriptsOptions),
     },
     sizes: {
       desktopResize: (sessionId, cols, rows) => sizes.desktopResize(sessionId, cols, rows),
@@ -1354,24 +1386,7 @@ export async function createDesktopRuntime(
       list: () => worktrees.list(),
       sync: (projects) => worktrees.sync(projects),
       get: (worktreeId) => worktrees.get(worktreeId),
-      creationOptions: (projectId) => worktrees.creationOptions(projectId),
-      previewPath: (projectId, branch) => worktrees.previewPath(projectId, branch),
-      create: async (projectId, request) => {
-        const worktree = await worktrees.create(projectId, request);
-        const project = await getProject(projectId);
-        // The worktree exists whatever happens here: a setup script that cannot start is reported,
-        // not allowed to undo the creation.
-        try {
-          const setupSessionId = project ? await worktreeScriptRunner.runSetup(worktree, project) : null;
-          return { worktree, setupSessionId, setupError: null };
-        } catch (error) {
-          return { worktree, setupSessionId: null, setupError: error instanceof Error ? error.message : String(error) };
-        }
-      },
-      unlock: (worktreeId) => worktrees.unlock(worktreeId),
-      cleanupStale: (projectId) => worktrees.cleanupStale(projectId),
       ownerForPath: (rootPath, projects) => worktrees.ownerForPath(rootPath, projects),
-      remove: (worktreeId, force, options) => worktrees.remove(worktreeId, force, options),
     },
     updater: {
       status: updaterStatus,
@@ -1478,7 +1493,11 @@ export async function createDesktopRuntime(
       close: () => host.getMainWindow()?.close(),
       state: () => {
         const window = host.getMainWindow();
-        return { maximized: window?.isMaximized() ?? false, fullScreen: window?.isFullScreen() ?? false };
+        return {
+          maximized: window?.isMaximized() ?? false,
+          fullScreen: window?.isFullScreen() ?? false,
+          hidden: window ? !window.isVisible() || window.isMinimized() : false,
+        };
       },
       toggleFullScreen: () => {
         const window = host.getMainWindow();
@@ -1621,6 +1640,7 @@ export async function createDesktopRuntime(
     () => remoteAccess.dispose(),
     () => remoteFlow?.dispose(),
     () => duetWatcher.dispose(),
+    () => mailbox.dispose(),
     () => statusWatcher.close(),
     () => stopWatchingClaudeSettings(),
     () => void nativeTheme.off("updated", syncClaudeTheme),

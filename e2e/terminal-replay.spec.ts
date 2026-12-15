@@ -31,7 +31,6 @@ async function launch(): Promise<void> {
     MULTI_CLI_WORK_CODEX_SESSIONS_DIR: path.join(root, "codex-sessions"),
     MULTI_CLI_WORK_WORK_PROJECTS_PATH: path.join(root, "work-projects.json"),
     MULTI_CLI_WORK_WORKTREES_PATH: path.join(root, "worktrees.json"),
-    MULTI_CLI_WORK_WORKTREE_SCRIPTS_PATH: path.join(root, "worktree-scripts.json"),
     MULTI_CLI_WORK_CLAUDE_CONFIG_DIR: path.join(root, "claude-config"),
     MULTI_CLI_WORK_PR_REVIEWS_PATH: path.join(root, "reviews.json"),
     MULTI_CLI_WORK_WORKSPACE_PATH: path.join(root, "workspace.json"),

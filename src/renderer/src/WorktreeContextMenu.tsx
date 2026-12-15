@@ -1,10 +1,14 @@
 import type { AgentId, AgentView } from "@shared/agent-types";
-import { CheckCircle2, Copy, FileDiff, FolderOpen, RefreshCw, Trash2, Unlock } from "lucide-react";
+import { CheckCircle2, Copy, FileDiff, FolderOpen, RefreshCw } from "lucide-react";
 import { useEffect, useRef, type CSSProperties } from "react";
 import { VSCodeIcon } from "./brand-icons";
 import { NewSessionMenuItems } from "./NewSessionMenuItems";
 import { useClampedMenuPosition } from "./context-menu-position";
 
+/**
+ * A worktree an agent or git made, opened from its row in the tree. The app only shows worktrees, so
+ * nothing here makes or removes one — except finishing a PR review, whose checkout the app made.
+ */
 export interface WorktreeContextMenuProps {
   branch: string;
   x: number;
@@ -20,12 +24,8 @@ export interface WorktreeContextMenuProps {
   onCopyPath(): void;
   onShowDiff(): void;
   locked?: boolean;
-  stale?: boolean;
   onSync(): void;
   onFetch(): void;
-  onUnlock(): void;
-  onCleanupStale(): void;
-  onRemove(): void;
   pullRequestNumber?: number;
   onFinishReview?(): void;
   onClose(): void;
@@ -44,12 +44,8 @@ export function WorktreeContextMenu({
   onCopyPath,
   onShowDiff,
   locked = false,
-  stale = false,
   onSync,
   onFetch,
-  onUnlock,
-  onCleanupStale,
-  onRemove,
   pullRequestNumber,
   onFinishReview,
   onClose,
@@ -114,18 +110,14 @@ export function WorktreeContextMenu({
       </button>
       <button type="button" role="menuitem" onClick={run(onSync)}><RefreshCw size={15} /><span>Git에서 동기화</span></button>
       <button type="button" role="menuitem" onClick={run(onFetch)}><RefreshCw size={15} /><span>Fetch --prune</span></button>
-      {locked ? <button type="button" role="menuitem" onClick={run(onUnlock)}><Unlock size={15} /><span>Worktree 잠금 해제</span></button> : null}
-      {stale ? <button type="button" role="menuitem" onClick={run(onCleanupStale)}><Trash2 size={15} /><span>Stale 관리정보 정리</span></button> : null}
-      <div className="context-menu-separator" role="separator" />
       {pullRequestNumber !== undefined && onFinishReview ? (
-        <button type="button" role="menuitem" className="danger-item" disabled={locked} onClick={run(onFinishReview)}>
-          <CheckCircle2 size={15} /><span>PR #{pullRequestNumber} 리뷰 완료 및 정리</span>
-        </button>
-      ) : (
-        <button type="button" role="menuitem" className="danger-item" disabled={locked} onClick={run(onRemove)}>
-          <Trash2 size={15} /><span>Worktree 제거</span>
-        </button>
-      )}
+        <>
+          <div className="context-menu-separator" role="separator" />
+          <button type="button" role="menuitem" className="danger-item" disabled={locked} onClick={run(onFinishReview)}>
+            <CheckCircle2 size={15} /><span>PR #{pullRequestNumber} 리뷰 완료 및 정리</span>
+          </button>
+        </>
+      ) : null}
     </div>
   );
 }

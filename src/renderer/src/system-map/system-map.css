@@ -1,0 +1,275 @@
+/*
+ * 홈의 지도 보기. 어두운 바탕과 상세 칸은 비서 보기(orchestra.css)와 같은 것을 쓴다. 계속 도는 움직임은 없다.
+ */
+
+.system-map .orchestra-scene {
+  background: var(--orchestra-wash), var(--orchestra-night);
+}
+
+.system-canvas > .orchestra-empty {
+  padding: 24px 28px;
+}
+
+.system-lanes {
+  position: relative;
+}
+
+.system-lanes > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.system-canvas h3 {
+  margin: 0;
+  color: var(--orchestra-muted);
+  font: var(--type-secondary-semibold);
+}
+
+.system-lanes h3 {
+  position: absolute;
+  top: 18px;
+}
+
+/* ── 노드 ─────────────────────────────────────────────────────────────────── */
+
+.orchestra-scene .system-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--orchestra-panel-line);
+  border-radius: 9px;
+  background: var(--orchestra-panel);
+  transition: opacity var(--motion-duration-fast), border-color var(--motion-duration-fast);
+}
+
+.orchestra-scene .system-lanes .system-node {
+  position: absolute;
+}
+
+.orchestra-scene .system-node:hover {
+  border-color: var(--orchestra-line);
+}
+
+.orchestra-scene .system-node.sel {
+  border-color: var(--orchestra-focus);
+  background: var(--orchestra-hover);
+}
+
+/* 바탕은 그대로 두어, 뒤로 지나가는 선이 글자에 겹치지 않는다. */
+.orchestra-scene .system-node.dim {
+  border-color: color-mix(in srgb, var(--orchestra-panel-line) 45%, transparent);
+}
+
+.system-node.dim > * {
+  opacity: 0.34;
+}
+
+.orchestra-scene .system-node.planned,
+.orchestra-scene .system-node.no-note {
+  border-style: dashed;
+}
+
+.orchestra-scene .system-node.stopped {
+  color: var(--orchestra-muted);
+}
+
+.system-node > svg,
+.system-link > svg {
+  flex: none;
+  color: var(--orchestra-soft);
+}
+
+.system-node .orchestra-logo {
+  width: 22px;
+  height: 22px;
+}
+
+.system-node > span:last-child {
+  min-width: 0;
+}
+
+.system-node b,
+.system-node small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.system-node b {
+  font: var(--type-secondary-semibold);
+}
+
+/* 설명 줄이 없으면 긴 이름을 두 줄까지 보인다. */
+.system-node b:only-child {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font: 600 12px/15px var(--font-family-ui);
+  white-space: normal;
+}
+
+.system-node small {
+  color: var(--orchestra-muted);
+  font: 400 11.5px/14px var(--font-family-ui);
+}
+
+.system-node.live small {
+  color: var(--mail-in_progress);
+}
+
+/* ── 선 ───────────────────────────────────────────────────────────────────── */
+
+.system-edge {
+  --access: var(--mail-in_progress);
+  fill: none;
+  stroke: var(--access);
+  stroke-linecap: round;
+  stroke-width: 1.3;
+  opacity: 0.2;
+  transition: opacity var(--motion-duration-fast);
+}
+
+.system-edge.read {
+  --access: var(--orchestra-read);
+  stroke-dasharray: 5 5;
+}
+
+.system-edge.run {
+  --access: var(--orchestra-line);
+  stroke-dasharray: 1 5;
+}
+
+.system-edge.on {
+  stroke-width: 2;
+  opacity: 0.95;
+}
+
+.system-edge.off {
+  opacity: 0.05;
+}
+
+/* ── 멈춘 것, 범례, 좁은 화면의 묶음 ───────────────────────────────────────── */
+
+.system-canvas > footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  padding: 6px 28px 18px;
+}
+
+.system-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.system-canvas > .system-group {
+  padding: 14px 20px 2px;
+}
+
+.system-canvas > .system-group h3 {
+  flex: 1 0 100%;
+}
+
+.system-group .system-node {
+  min-height: 36px;
+  max-width: 100%;
+}
+
+.system-key {
+  display: flex;
+  gap: 16px;
+  margin: 0 0 0 auto;
+  color: var(--orchestra-muted);
+  font: 400 12px/18px var(--font-family-ui);
+}
+
+.system-key span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.system-key svg {
+  width: 28px;
+  height: 4px;
+}
+
+/* ── 상세 ─────────────────────────────────────────────────────────────────── */
+
+.orchestra-dock-below {
+  outline: none;
+  border-top: 1px solid var(--orchestra-panel-line);
+}
+
+/* 지도 아래에서는 폭이 넉넉해 글과 연결을 나란히 둔다. */
+.orchestra-dock-below .system-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 8px 32px;
+}
+
+.system-detail dl > div:first-child dt {
+  margin-top: 0;
+}
+
+.system-detail h4 {
+  margin: 0 0 6px;
+  color: var(--orchestra-muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-dock-side .system-detail section {
+  margin-top: 14px;
+}
+
+.orchestra-dock-below .system-detail section + section {
+  margin-top: 14px;
+}
+
+.system-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.orchestra-scene .system-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 10px;
+  border: 1px solid var(--orchestra-panel-line);
+  border-radius: 7px;
+  font: var(--type-secondary-semibold);
+}
+
+.orchestra-scene .system-link:hover {
+  background: var(--orchestra-hover);
+}
+
+.system-link .orchestra-logo {
+  width: 18px;
+  height: 18px;
+}
+
+.system-link small {
+  color: var(--orchestra-muted);
+  font: 400 12px/18px var(--font-family-ui);
+}
+
+.system-detail .orchestra-quiet {
+  margin-top: 16px;
+}

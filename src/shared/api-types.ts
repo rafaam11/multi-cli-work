@@ -26,15 +26,7 @@ import type {
   WorkProjectRole,
 } from "./work-project-types";
 import type { WorkspaceSnapshot } from "./workspace-types";
-import type {
-  SharedWorktree,
-  WorktreeCreateOptions,
-  WorktreeCreateRequest,
-  WorktreeCreateResult,
-  WorktreeScripts,
-  WorktreeRemovalResult,
-  WorktreeWorkspaceSnapshot,
-} from "./worktree-types";
+import type { SharedWorktree, WorktreeWorkspaceSnapshot } from "./worktree-types";
 import type { AppSettings, AppSettingsPatch, PcRootKey } from "./settings-types";
 import type { DriveKind } from "./drive-kind";
 import type { PcRootsInfo } from "./pc-roots-types";
@@ -161,6 +153,11 @@ export type SessionAttention = "input" | "approval";
 export interface WindowChromeState {
   maximized: boolean;
   fullScreen: boolean;
+  /**
+   * 트레이로 숨었거나 최소화됐다. 이 창은 backgroundThrottling이 꺼져 있어 `document.visibilityState`로는 알 수 없고,
+   * 안 보이는 동안에도 계속 그린다. 홈의 비서 무대가 이 값으로 반복 움직임을 멈춘다.
+   */
+  hidden?: boolean;
 }
 
 /** Renderer-driven zoom, applied to the whole window rather than a single element. */
@@ -307,6 +304,25 @@ export interface MultiCliWorkApi {
     refresh(): Promise<import("./duet-types").DuetSnapshot>;
     onChanged(listener: (snapshot: import("./duet-types").DuetSnapshot) => void): () => void;
   };
+  /** 비서 우편함(홈의 비서 보기). 읽기만 한다. */
+  assistants: {
+    snapshot(): Promise<import("./assistant-types").AssistantSnapshot>;
+    /** 지금 다시 읽는다. */
+    refresh(): Promise<import("./assistant-types").AssistantSnapshot>;
+    /** 스냅샷에 있는 우편 파일을 OS 기본 앱으로 연다. */
+    open(file: string): Promise<void>;
+    /** 우편함 폴더를 고르는 대화상자. 취소하면 그대로다. */
+    chooseFolder(): Promise<void>;
+    /** 고른 폴더를 지우고 이 PC의 Drive에서 다시 찾는다. */
+    clearFolder(): Promise<void>;
+    onChanged(listener: (snapshot: import("./assistant-types").AssistantSnapshot) => void): () => void;
+  };
+  /** 세컨드브레인의 시스템 지도(홈의 지도 보기). 읽기만 한다. */
+  systemMap: {
+    read(): Promise<import("./system-map-types").SystemMapSnapshot>;
+    /** 지도에 있는 노트를 OS 기본 앱으로 연다. */
+    open(id: string): Promise<void>;
+  };
   /** 폴더별 `claude remote-control` 서버 상태(패인 출력에서 읽음). */
   remoteControl: {
     snapshot(): Promise<import("./remote-control-types").RemoteControlSnapshot>;
@@ -341,11 +357,6 @@ export interface MultiCliWorkApi {
     post(input: BoardPostInput): Promise<BoardMessage>;
     /** A new message, or one whose deliveries moved on — replace it by id. */
     onChange(listener: (message: BoardMessage) => void): () => void;
-  };
-  /** 폴더별 워크트리 준비·정리 스크립트(앱 설정에만 있고 레포는 건드리지 않는다). */
-  worktreeScripts: {
-    get(projectId: string): Promise<WorktreeScripts | null>;
-    set(projectId: string, scripts: WorktreeScripts): Promise<void>;
   };
   platform: NodeJS.Platform;
   clipboard: {
@@ -462,18 +473,10 @@ export interface MultiCliWorkApi {
      */
     onChange(listener: () => void): () => void;
   };
+  /** 에이전트나 git이 만든 워크트리를 보여 주는 데 쓴다. 앱에서 만들거나 지우지 않는다. */
   worktrees: {
     list(): Promise<SharedWorktree[]>;
     sync(): Promise<WorktreeWorkspaceSnapshot>;
-    creationOptions(projectId: string): Promise<WorktreeCreateOptions>;
-    previewPath(projectId: string, branch: string): Promise<string>;
-    /** Makes the worktree, then starts the folder's setup script in a session of its own (if any). */
-    create(projectId: string, request: WorktreeCreateRequest): Promise<WorktreeCreateResult>;
-    unlock(worktreeId: string): Promise<void>;
-    cleanupStale(projectId: string): Promise<WorktreeWorkspaceSnapshot>;
-    /** `force` discards uncommitted changes; the renderer must have shown the second confirmation. */
-    /** `skipTeardown` removes without running the folder's teardown script — after it has failed. */
-    remove(worktreeId: string, force: boolean, options?: { skipTeardown?: boolean }): Promise<WorktreeRemovalResult>;
     reveal(worktreeId: string): Promise<void>;
     openInEditor(worktreeId: string): Promise<void>;
     gitStatus(worktreeId: string): Promise<GitStatusResult>;
@@ -592,6 +595,8 @@ export interface MultiCliWorkApi {
   navigation: {
     /** Selects and reveals the session that originated an operating-system notification. */
     onSessionRequested(listener: (sessionId: string) => void): () => void;
+    /** 비서 우편 알림을 눌렀다. 홈에서 그 우편을 연다. */
+    onAssistantMailRequested(listener: (file: string) => void): () => void;
     /** A remote screen asked to hide or show a session; the shelves live here, so this window moves it. */
     onShelfMoveRequested(listener: (sessionId: string, shelf: RemoteShelf) => void): () => void;
   };

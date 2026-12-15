@@ -1,5 +1,4 @@
 import type { AgentView } from "@shared/agent-types";
-import { isWorkingWorktree } from "@shared/working-branches";
 import type { SlotViewState } from "@shared/app-state-types";
 import type { ProjectWorkspaceSnapshot, SessionAttention, TerminalSessionView } from "@shared/api-types";
 import { type FileExplorerTarget } from "@shared/file-explorer-types";
@@ -18,13 +17,13 @@ import { FanOutDialog } from "./FanOutDialog";
 import { HandoffDialog } from "./HandoffDialog";
 import { ForkDialog } from "./ForkDialog";
 import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
-import type { GitWorktreeOption } from "./GitPanel";
 import { AuxiliaryToolsDialog, type AuxiliaryTool } from "./AuxiliaryToolsDialog";
 import { RightSidebar, type RightSidebarTab } from "./RightSidebar";
 import { type OpenFileTab } from "./file-tabs";
 import { FileViewerPane } from "./FileViewerPane";
 import { HtmlView } from "./HtmlView";
 import { HomeDashboard, type ActivityEntry } from "./HomeDashboard";
+import { useAttentionCount } from "./orchestra/use-attention";
 import { NewSessionLauncher } from "./NewSessionLauncher";
 import { ProjectContextMenu } from "./ProjectContextMenu";
 import { ProjectDetailPage } from "./ProjectDetailPage";
@@ -44,7 +43,6 @@ import { WorkspaceHeader } from "./WorkspaceHeader";
 import { WorkspaceGrid } from "./WorkspaceGrid";
 import { FolderStartPage } from "./FolderStartPage";
 import { WorktreeContextMenu } from "./WorktreeContextMenu";
-import { WorktreeCreateDialog } from "./WorktreeCreateDialog";
 import { fanOutTargets, noteTargets, promptAsTerminalInput, submitTerminalInput } from "@shared/fan-out";
 import { localDiffNotesPrompt } from "@shared/line-notes";
 import type { QuickOpenItem } from "./quick-open";
@@ -101,8 +99,6 @@ import {
   type SessionMenuState,
   type RenameSurface,
   type WorktreeMenuState,
-  type WorktreeRemovalState,
-  type WorktreeForceState,
   type DiffViewState,
 } from "./app/app-model";
 import { buildRemoteMirror } from "./app/remote-mirror";
@@ -113,8 +109,6 @@ import {
   FolderRemovalDialog,
   RunConfirmDialog,
   UnsavedFileDialog,
-  WorktreeForceDialog,
-  WorktreeRemovalDialog,
 } from "./app/AppConfirmDialogs";
 import { createDocumentActions } from "./app/document-actions";
 import { createFileTabActions, type PendingFileReveal, type RunConfirmRequest } from "./app/file-tab-actions";
@@ -129,7 +123,7 @@ import { nextWaitingSession, trackWaitingSince } from "./app/waiting-sessions";
 import { createGridActions } from "./app/grid-actions";
 import { buildQuickOpenItems } from "./app/quick-open-items";
 import { createSessionActions } from "./app/session-actions";
-import { createWorktreeActions } from "./app/worktree-actions";
+import { createDiffActions } from "./app/diff-actions";
 import { LAST_WORKSPACE_KEY, planRestore } from "./app/restore-plan";
 import { useTerminalEvents } from "./app/use-terminal-events";
 import { pickRemoteControlSession, RemoteControlButton, useRemoteControlSnapshot } from "./RemoteControlButton";
@@ -190,8 +184,6 @@ export function App() {
   const pendingFileWriteCountsRef = useRef<Map<string, number>>(new Map());
   const [pendingFileAnchor, setPendingFileAnchor] = useState<{ tabId: string; anchor: string } | null>(null);
   const [pendingFileReveal, setPendingFileReveal] = useState<PendingFileReveal | null>(null);
-  // 새 워크트리의 셋업 세션: main이 띄웠으니 `created` 이벤트로 목록에 들어온 뒤에 화면에 올린다.
-  const [pendingRevealSessionId, setPendingRevealSessionId] = useState<string | null>(null);
   // Shared by the exe row-click ("run") and the "연결 프로그램으로 열기" menu item ("open") — both end up
   // calling the same confirmed openEntry, just with different modal wording for what is about to happen.
   const [runConfirmRequest, setRunConfirmRequest] = useState<RunConfirmRequest | null>(null);
@@ -208,12 +200,8 @@ export function App() {
   const [worktrees, setWorktrees] = useState<SharedWorktree[]>([]);
   const [activeReviews, setActiveReviews] = useState<ActivePullRequestReview[]>([]);
   const [workspaceViews, setWorkspaceViews] = useState<GitWorkspaceView[]>([]);
-  const [worktreeWarnings, setWorktreeWarnings] = useState<Record<string, string>>({});
   const [selectedWorktreeId, setSelectedWorktreeId] = useState<string | null>(null);
-  const [worktreeCreateProject, setWorktreeCreateProject] = useState<SharedProject | null>(null);
   const [worktreeMenu, setWorktreeMenu] = useState<WorktreeMenuState | null>(null);
-  const [worktreeRemoval, setWorktreeRemoval] = useState<WorktreeRemovalState | null>(null);
-  const [worktreeForce, setWorktreeForce] = useState<WorktreeForceState | null>(null);
   const [fanOutVisible, setFanOutVisible] = useState(false);
   const [handoff, setHandoff] = useState<{ source: TerminalSessionView; selection: string } | null>(null);
   const [forkSource, setForkSource] = useState<TerminalSessionView | null>(null);
@@ -380,23 +368,6 @@ export function App() {
     [snapshot],
   );
 
-  /** The selected folder's worktrees — 상세 page's 워크트리 카드 and its `sortedWorktrees` derive from this. */
-  const selectedProjectWorktrees = useMemo(
-    () => worktrees.filter((candidate) => candidate.projectId === selectedProject?.id && isWorkingWorktree(candidate, workspaceViews)),
-    [worktrees, selectedProject?.id, workspaceViews],
-  );
-  /** worktreeId → session count, for the same card. */
-  const worktreeSessionCounts = useMemo(
-    () =>
-      Object.fromEntries(
-        worktrees.map((candidate) => [
-          candidate.id,
-          sessions.filter((session) => session.worktreeId === candidate.id).length,
-        ]),
-      ),
-    [worktrees, sessions],
-  );
-
   /**
    * Every open document as a pane: the file tabs and the diffs and pull requests opened from
    * the right sidebar. A slot holds one of these exactly as it holds a session.
@@ -542,7 +513,6 @@ export function App() {
         // Git discovery is project-scoped and must never hold the whole sidebar in a loading state.
         void window.multiCliWork.worktrees.sync().then(async (worktreeSnapshot) => {
           setWorkspaceViews(worktreeSnapshot.workspaces);
-          setWorktreeWarnings(worktreeSnapshot.warnings);
           setWorktrees(await window.multiCliWork.worktrees.list());
         }).catch(() => undefined);
         setAgents(agentsSnapshot.agents);
@@ -643,7 +613,6 @@ export function App() {
       void refreshAgents().catch(() => undefined);
       void window.multiCliWork.worktrees.sync().then((next) => {
         setWorkspaceViews(next.workspaces);
-        setWorktreeWarnings(next.warnings);
         return window.multiCliWork.worktrees.list();
       }).then(setWorktrees).catch(() => undefined);
     };
@@ -799,7 +768,6 @@ export function App() {
     setFocusedPaneId,
     setSelectedSessionId,
     setWorkspaceViews,
-    setWorktreeWarnings,
     setWorktrees,
     setActivityLog,
     sessionsRef,
@@ -1087,6 +1055,17 @@ export function App() {
   };
 
   const openHome = () => setActiveView("home");
+  const attentionCount = useAttentionCount();
+  const [requestedAssistantMail, setRequestedAssistantMail] = useState<string | null>(null);
+  const clearRequestedAssistantMail = useCallback(() => setRequestedAssistantMail(null), []);
+  useEffect(
+    () =>
+      window.multiCliWork.navigation.onAssistantMailRequested((file) => {
+        setRequestedAssistantMail(file);
+        setActiveView("home");
+      }),
+    [],
+  );
 
   const selectWorkProject = (workProjectId: string) => {
     setSelectedWorkProjectId(workProjectId);
@@ -1428,31 +1407,7 @@ export function App() {
     }
   };
 
-  const {
-    handleWorktreeCreated,
-    showDiff,
-    requestWorktreeRemoval,
-    confirmWorktreeRemoval,
-    forceWorktreeRemoval,
-  } = createWorktreeActions({
-    setWorktreeCreateProject,
-    setWorktrees,
-    selectWorktree,
-    setActionError,
-    projects,
-    setDiffView,
-    sessions,
-    setWorktreeRemoval,
-    setSessions,
-    selectedWorktreeId,
-    setSelectedWorktreeId,
-    setSelectedSessionId,
-    setActiveView,
-    persistSelection,
-    setPendingAction,
-    setWorktreeForce,
-    revealSetupSession: setPendingRevealSessionId,
-  });
+  const { showDiff } = createDiffActions({ projects, setDiffView, setActionError });
 
   const sendFanOut = async (inputs: Array<{ sessionId: string; data: string }>) => {
     setFanOutVisible(false);
@@ -1660,26 +1615,6 @@ export function App() {
       ? projectName(fileExplorerOwnerProject)
       : null;
 
-  // The git tab's worktree dropdown lists the owning project's main repo plus its worktrees;
-  // picking one drives the same selection handlers as the left sidebar, so the whole right
-  // sidebar (git tab and file explorer alike) follows.
-  const gitWorktreeOptions: GitWorktreeOption[] = fileExplorerOwnerProject
-    ? [
-        { worktreeId: null, label: `메인 · ${projectName(fileExplorerOwnerProject)}` },
-        ...worktrees
-          .filter((worktree) => worktree.projectId === fileExplorerOwnerProject.id && isWorkingWorktree(worktree, workspaceViews))
-          .map((worktree) => ({ worktreeId: worktree.id, label: worktree.branch })),
-      ]
-    : [];
-  const selectGitWorktreeOption = (worktreeId: string | null) => {
-    if (!fileExplorerOwnerProject) return;
-    if (worktreeId === null) {
-      selectProject(fileExplorerOwnerProject.id);
-      return;
-    }
-    const worktree = worktrees.find((candidate) => candidate.id === worktreeId);
-    if (worktree) selectWorktree(worktree);
-  };
   const {
     openDocument,
     closeDocument,
@@ -1701,7 +1636,6 @@ export function App() {
     setSessions,
     setWorktrees,
     setWorkspaceViews,
-    setWorktreeWarnings,
     setActiveReviews,
     selectSession,
     confirm,
@@ -2087,15 +2021,6 @@ export function App() {
     if (!reveal()) window.setTimeout(reveal, 300);
   };
 
-  useEffect(() => {
-    if (!pendingRevealSessionId) return;
-    const session = sessions.find((candidate) => candidate.id === pendingRevealSessionId);
-    if (!session) return;
-    setPendingRevealSessionId(null);
-    revealSession(session);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingRevealSessionId, sessions]);
-
   const titleBarAttention: SessionAttention | null = useMemo(() => {
     const waits = Object.values(unread);
     return waits.includes("approval") ? "approval" : waits.length > 0 ? "input" : null;
@@ -2227,6 +2152,9 @@ export function App() {
     <DriveRootContext.Provider value={driveRoot}>
     <div className="app-frame">
       <TitleBar
+        isHome={activeView === "home"}
+        onOpenHome={openHome}
+        homeCount={attentionCount}
         menus={titleBarMenus}
         onAction={handleMenuAction}
         workProjectName={titleBarWorkProjectName}
@@ -2305,8 +2233,6 @@ export function App() {
         onCancelRename={() => setRenameTarget(null)}
         unread={unread}
         selectedProjectId={activeView === "home" ? null : selectedProjectId}
-        isHome={activeView === "home"}
-        onOpenHome={openHome}
         editingProjectId={editingProjectId}
         loading={loading}
         loadError={loadError}
@@ -2545,15 +2471,12 @@ export function App() {
               key={selectedWorktree ? `${selectedProject.id}:${selectedWorktree.id}` : selectedProject.id}
               project={selectedProject}
               worktree={selectedWorktree}
-              worktrees={selectedProjectWorktrees}
               agents={agents}
               vscodeAvailable={availability.vscode}
               pendingAction={pendingAction}
               projectMissing={selectedProjectMissing}
               layoutLabel={resolveLayout(currentView.layoutId, 1).label}
               onStartSession={(kind) => void startSession(selectedProject, kind, selectedWorktree?.id)}
-              onSelectWorktree={selectWorktree}
-              onCreateWorktree={() => setWorktreeCreateProject(selectedProject)}
               onOpenDetail={() => setActiveView("detail")}
               onReveal={() =>
                 void runProjectAction(() =>
@@ -2637,12 +2560,6 @@ export function App() {
               agents={agents}
               vscodeAvailable={availability.vscode}
               pendingAction={pendingAction}
-              worktrees={selectedProjectWorktrees}
-              workspaceViews={workspaceViews}
-              activeReviews={activeReviews}
-              worktreeSessionCounts={worktreeSessionCounts}
-              worktreeWarning={worktreeWarnings[selectedProject.id] ?? null}
-              projectMissing={selectedProjectMissing}
               onSelectSession={selectSession}
               onStartSession={(kind) => void startSession(selectedProject, kind, selectedWorktree?.id)}
               onReveal={() =>
@@ -2665,12 +2582,6 @@ export function App() {
                 void showDiff(selectedWorktree ? { worktree: selectedWorktree } : { project: selectedProject })
               }
               onProjectSaved={handleProjectSaved}
-              onSelectWorktree={selectWorktree}
-              onCreateWorktree={() => setWorktreeCreateProject(selectedProject)}
-              onWorktreeContextMenu={(worktree, event) => {
-                event.preventDefault();
-                setWorktreeMenu({ worktree, x: event.clientX, y: event.clientY });
-              }}
             />
           ) : (
             <HomeDashboard
@@ -2690,6 +2601,10 @@ export function App() {
               disabledReasonFor={newSessionDisabledReason}
               excludedWorkProjects={appSettings.handoff.excludedWorkProjects}
               reduceMotion={appSettings.general.reduceMotion}
+              minimalEffects={appSettings.appearance.effects === "minimal"}
+              assistantReplyLinks={appSettings.general.assistantReplyLinks}
+              requestedAssistantMail={requestedAssistantMail}
+              onAssistantMailShown={clearRequestedAssistantMail}
               onSelectSession={selectSession}
               onSelectWorkProject={selectWorkProject}
               onStartSession={(project, kind) => void startSession(project, kind)}
@@ -2748,8 +2663,6 @@ export function App() {
         onEntryRenamed={(relativePath, nextRelativePath, kind) =>
           fileExplorerTarget && moveFileTabs(fileExplorerTarget, relativePath, nextRelativePath, kind)
         }
-        worktreeOptions={gitWorktreeOptions}
-        onSelectWorktreeOption={selectGitWorktreeOption}
         onOpenDiff={openGitDiff}
         onOpenGraph={openGitGraph}
         projectId={fileExplorerOwnerProject?.id ?? null}
@@ -2766,11 +2679,10 @@ export function App() {
           x={newSessionSlot.x}
           y={newSessionSlot.y}
           projects={recentProjects(projects, sessions)}
-          worktrees={worktrees.filter((worktree) => isWorkingWorktree(worktree, workspaceViews))}
           agents={agents}
           disabledReasonFor={newSessionDisabledReason}
-          onStart={(project, agentId, worktreeId, profileId) =>
-            void startSessionInSlot(project, agentId, worktreeId, newSessionSlot.index, profileId)
+          onStart={(project, agentId, profileId) =>
+            void startSessionInSlot(project, agentId, null, newSessionSlot.index, profileId)
           }
           onClose={() => setNewSessionSlot(null)}
         />
@@ -2836,12 +2748,8 @@ export function App() {
           }
           onShowDiff={() => void showDiff({ worktree: worktreeMenu.worktree })}
           locked={Boolean(workspaceViews.find((view) => view.worktreeId === worktreeMenu.worktree.id)?.lockedReason)}
-          stale={workspaceViews.find((view) => view.worktreeId === worktreeMenu.worktree.id)?.availability === "missing"}
           onSync={() => void loadWorkspace({ projectId: selectedProjectId, sessionId: selectedSessionId, view: activeView })}
           onFetch={() => void window.multiCliWork.git.fetch({ kind: "worktree", id: worktreeMenu.worktree.id }).then(() => loadWorkspace({ projectId: selectedProjectId, sessionId: selectedSessionId, view: activeView })).catch((error) => setActionError(errorMessage(error)))}
-          onUnlock={() => void window.multiCliWork.worktrees.unlock(worktreeMenu.worktree.id).then(() => loadWorkspace({ projectId: selectedProjectId, sessionId: selectedSessionId, view: activeView })).catch((error) => setActionError(errorMessage(error)))}
-          onCleanupStale={() => void window.multiCliWork.worktrees.cleanupStale(worktreeMenu.worktree.projectId).then((next) => { setWorkspaceViews(next.workspaces); setWorktreeWarnings(next.warnings); return window.multiCliWork.worktrees.list(); }).then(setWorktrees).catch((error) => setActionError(errorMessage(error)))}
-          onRemove={() => requestWorktreeRemoval(worktreeMenu.worktree)}
           pullRequestNumber={activeReviews.find((review) => review.worktreeId === worktreeMenu.worktree.id)?.pullRequestNumber}
           onFinishReview={() => {
             const review = activeReviews.find((item) => item.worktreeId === worktreeMenu.worktree.id);
@@ -2939,32 +2847,6 @@ export function App() {
             setSettingsOpen(false);
             setSettingsTab(undefined);
           }}
-        />
-      ) : null}
-
-      {worktreeCreateProject ? (
-        <WorktreeCreateDialog
-          project={worktreeCreateProject}
-          onCreated={handleWorktreeCreated}
-          onClose={() => setWorktreeCreateProject(null)}
-        />
-      ) : null}
-
-      {worktreeRemoval ? (
-        <WorktreeRemovalDialog
-          removal={worktreeRemoval}
-          busy={pendingAction}
-          onCancel={() => setWorktreeRemoval(null)}
-          onConfirm={() => void confirmWorktreeRemoval(worktreeRemoval.worktree)}
-        />
-      ) : null}
-
-      {worktreeForce ? (
-        <WorktreeForceDialog
-          force={worktreeForce}
-          busy={pendingAction}
-          onCancel={() => setWorktreeForce(null)}
-          onConfirm={() => void forceWorktreeRemoval(worktreeForce)}
         />
       ) : null}
 

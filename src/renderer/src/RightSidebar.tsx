@@ -5,7 +5,7 @@ import type { TerminalSessionView } from "@shared/api-types";
 import { Files, GitBranch, MessagesSquare, PanelRightClose, PanelRightOpen } from "lucide-react";
 import { useState, type ReactElement } from "react";
 import { FileExplorer } from "./FileExplorer";
-import { GitPanel, type GitWorktreeOption } from "./GitPanel";
+import { GitPanel } from "./GitPanel";
 import { RecordsPanel } from "./RecordsPanel";
 import type { SavedViewPreset } from "@shared/workbench-types";
 import type { ActivityEntry } from "./HomeDashboard";
@@ -32,8 +32,6 @@ export interface RightSidebarProps {
   onOpenFileExternal(entry: FileTreeEntry): void;
   onEntryDeleted(relativePath: string, kind: FileTreeEntry["kind"]): void;
   onEntryRenamed(relativePath: string, nextRelativePath: string, kind: FileTreeEntry["kind"]): void;
-  worktreeOptions: GitWorktreeOption[];
-  onSelectWorktreeOption(worktreeId: string | null): void;
   onOpenDiff(change: GitChangeEntry): void;
   onOpenGraph(): void;
   projectId: string | null;
@@ -65,8 +63,6 @@ export function RightSidebar({
   onOpenFileExternal,
   onEntryDeleted,
   onEntryRenamed,
-  worktreeOptions,
-  onSelectWorktreeOption,
   onOpenDiff,
   onOpenGraph,
   projectId,
@@ -167,8 +163,6 @@ export function RightSidebar({
           hidden={collapsed || activeTab !== "git"}
           target={target}
           targetLabel={targetLabel}
-          worktreeOptions={worktreeOptions}
-          onSelectWorktreeOption={onSelectWorktreeOption}
           onOpenDiff={onOpenDiff}
           onOpenGraph={onOpenGraph}
           projectId={projectId}

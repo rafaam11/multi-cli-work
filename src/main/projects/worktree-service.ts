@@ -1,28 +1,19 @@
 import type { SharedProject } from "../../shared/project-types";
 import { runReadOnlyGit } from "./read-only-git";
-import { isWorkingBranch } from "../../shared/working-branches";
 import type {
   GitWorkspaceView,
   SharedWorktree,
-  WorktreeCreateOptions,
-  WorktreeCreateRequest,
   WorktreeRemovalResult,
   WorktreeWorkspaceSnapshot,
 } from "../../shared/worktree-types";
 import {
-  addGitWorktree,
-  addGitWorktreeRequest,
   gitCommonDir,
   listGitWorktrees,
-  nextAvailableWorktreePath,
   normalizeWorkspacePath,
-  pruneGitWorktrees,
   removeGitWorktree,
-  unlockGitWorktree,
   worktreeChangedFileCount,
 } from "./git-worktree";
 import {
-  addWorktreeEntry,
   applyWorktreeEntryChanges,
   readWorktreeRegistry,
   removeWorktreeEntry,
@@ -37,18 +28,15 @@ export interface WorktreeServiceOptions {
   /** Removes stopped session records and logs after Git has deleted the worktree. */
   removeWorktreeSessions(worktreeId: string): Promise<void>;
   hasWorktreeSessions?(worktreeId: string): boolean | Promise<boolean>;
-  /**
-   * The folder's teardown script, run after the sessions stop and before git deletes the
-   * directory. A failure stops the removal with nothing deleted.
-   */
-  runTeardown?(
-    worktree: SharedWorktree,
-    project: SharedProject,
-  ): Promise<{ ok: true } | { ok: false; message: string; output: string }>;
   idFactory(): string;
   now(): string;
 }
 
+/**
+ * Keeps the registry in step with what `git worktree list` reports, so the tree can show the
+ * worktrees agents make. The app offers no way to make one; `remove` exists for PR reviews, which
+ * clean up the checkout they made.
+ */
 export class WorktreeService {
   private readonly registryOptions: WorktreeRegistryOptions;
   private syncPromise: Promise<WorktreeWorkspaceSnapshot> | null = null;
@@ -72,7 +60,7 @@ export class WorktreeService {
   sync(projects: SharedProject[]): Promise<WorktreeWorkspaceSnapshot> {
     this.lastProjects = projects;
     if (!this.syncPromise) return this.startSync(projects);
-    // A sync begun before this call cannot see registry writes made since (worktree create),
+    // A sync begun before this call cannot see registry writes made since (a PR review),
     // so late callers get one coalesced re-run after it, over the latest projects.
     this.pendingSync ??= this.syncPromise
       .catch(() => undefined)
@@ -249,119 +237,11 @@ export class WorktreeService {
     } catch { return null; }
   }
 
-  async previewPath(projectId: string, branch: string): Promise<string> {
-    const project = await this.options.getProject(projectId);
-    if (!project) throw new Error(`Unknown project: ${projectId}`);
-    return nextAvailableWorktreePath(project.rootPath, branch);
-  }
-
-  async creationOptions(projectId: string): Promise<WorktreeCreateOptions> {
-    const project = await this.options.getProject(projectId);
-    if (!project) throw new Error(`Unknown project: ${projectId}`);
-    const result = await runReadOnlyGit(
-      ["-C", project.rootPath, "for-each-ref", "--format=%(refname)", "refs/heads", "refs/remotes"],
-      { windowsHide: true, timeout: 5_000 },
-    );
-    const refs = result.stdout.split(/\r?\n/).filter(Boolean);
-    const localBranches = refs.filter((ref) => ref.startsWith("refs/heads/")).map((ref) => ref.slice(11));
-    const remoteBranches = refs
-      .filter((ref) => ref.startsWith("refs/remotes/") && !ref.endsWith("/HEAD"))
-      .map((ref) => ref.slice(13));
-    const listed = await listGitWorktrees(project.rootPath);
-    const checkedOutBranches = listed.flatMap((item) => (item.branch ? [item.branch] : []));
-    const main = listed.find(
-      (item) => normalizeWorkspacePath(item.path) === normalizeWorkspacePath(project.rootPath),
-    );
-    return {
-      localBranches: localBranches.filter(isWorkingBranch).sort(),
-      remoteBranches: remoteBranches.filter((ref) => isWorkingBranch(ref.slice(ref.indexOf("/") + 1))).sort(),
-      checkedOutBranches,
-      defaultStartPoint: main?.branch ?? main?.head ?? "HEAD",
-    };
-  }
-
-  async create(projectId: string, request: string | WorktreeCreateRequest): Promise<SharedWorktree> {
-    const project = await this.options.getProject(projectId);
-    if (!project) throw new Error(`Unknown project: ${projectId}`);
-    const listed = await listGitWorktrees(project.rootPath);
-    const actualBranches = new Map(
-      listed.map((item) => [normalizeWorkspacePath(item.path), item.branch ?? "detached"]),
-    );
-    const registryEntries = await this.list();
-    const refreshed = registryEntries.flatMap((entry) => {
-      if (entry.projectId !== projectId) return [];
-      const branch = actualBranches.get(normalizeWorkspacePath(entry.path));
-      if (!branch || branch === entry.branch) return [];
-      return [{ ...entry, branch, updatedAt: this.options.now() }];
-    });
-    if (refreshed.length > 0) {
-      await applyWorktreeEntryChanges({ added: [], updated: refreshed, removedIds: [] }, this.options.now(), this.registryOptions);
-    }
-    const normalizedRequest: WorktreeCreateRequest =
-      typeof request === "string" ? { kind: "new", branch: request, startPoint: "HEAD" } : request;
-    const branch = normalizedRequest.kind === "remote" ? normalizedRequest.localBranch : normalizedRequest.branch;
-    const existing = refreshed.length > 0 ? await this.list() : registryEntries;
-    if (existing.some((worktree) => worktree.projectId === projectId && worktree.branch === branch)) {
-      throw new Error(`A worktree already uses branch ${branch}`);
-    }
-    const worktreePath = await nextAvailableWorktreePath(project.rootPath, branch);
-    if (existing.some((worktree) => worktree.path === worktreePath)) {
-      throw new Error(`A worktree already uses ${worktreePath}`);
-    }
-    // git first: if it refuses (branch exists, not a repo…), nothing has been recorded yet.
-    if (typeof request === "string") await addGitWorktree(project.rootPath, worktreePath, branch);
-    else await addGitWorktreeRequest(project.rootPath, worktreePath, normalizedRequest);
-    const now = this.options.now();
-    const worktree: SharedWorktree = {
-      id: this.options.idFactory(),
-      projectId,
-      path: worktreePath,
-      branch,
-      createdAt: now,
-      updatedAt: now,
-    };
-    await addWorktreeEntry(worktree, this.registryOptions);
-    if (this.lastProjects.length > 0) await this.sync(this.lastProjects);
-    return worktree;
-  }
-
-  async unlock(worktreeId: string): Promise<void> {
-    const worktree = await this.get(worktreeId);
-    if (!worktree) throw new Error(`Unknown worktree: ${worktreeId}`);
-    const project = await this.options.getProject(worktree.projectId);
-    if (!project) throw new Error(`Unknown project: ${worktree.projectId}`);
-    await unlockGitWorktree(project.rootPath, worktree.path);
-    if (this.lastProjects.length > 0) await this.sync(this.lastProjects);
-  }
-
-  async cleanupStale(projectId: string): Promise<WorktreeWorkspaceSnapshot> {
-    const project = await this.options.getProject(projectId);
-    if (!project) throw new Error(`Unknown project: ${projectId}`);
-    const listed = await listGitWorktrees(project.rootPath);
-    const activePaths = new Set(listed.map((item) => normalizeWorkspacePath(item.path)));
-    const registry = await readWorktreeRegistry(this.registryOptions);
-    const removedIds: string[] = [];
-    for (const entry of Object.values(registry.worktrees)) {
-      if (entry.projectId !== projectId || activePaths.has(normalizeWorkspacePath(entry.path))) continue;
-      if (await this.options.hasWorktreeSessions?.(entry.id)) continue;
-      removedIds.push(entry.id);
-    }
-    if (removedIds.length > 0) {
-      await applyWorktreeEntryChanges({ added: [], removedIds }, this.options.now(), this.registryOptions);
-    }
-    await pruneGitWorktrees(project.rootPath);
-    return this.sync(this.lastProjects.length > 0 ? this.lastProjects : [project]);
-  }
-
   /**
    * Removal is staged so nothing is lost silently: uncommitted changes stop the flow before any
    * session is touched, and only after the caller re-confirms with `force` does git discard them.
    */
-  async remove(
-    worktreeId: string,
-    force: boolean,
-    options: { skipTeardown?: boolean } = {},
-  ): Promise<WorktreeRemovalResult> {
+  async remove(worktreeId: string, force: boolean): Promise<WorktreeRemovalResult> {
     const worktree = await this.get(worktreeId);
     if (!worktree) throw new Error(`Unknown worktree: ${worktreeId}`);
     const project = await this.options.getProject(worktree.projectId);
@@ -383,10 +263,6 @@ export class WorktreeService {
       // Sessions must stop before git tries to delete the directory: on Windows a live process
       // whose cwd is inside the worktree keeps the directory undeletable.
       await this.options.stopWorktreeSessions(worktreeId);
-      if (this.options.runTeardown && !options.skipTeardown) {
-        const teardown = await this.options.runTeardown(worktree, project);
-        if (!teardown.ok) return { removed: false, reason: "teardown-failed", message: teardown.message, output: teardown.output };
-      }
       await removeGitWorktree(project.rootPath, worktree.path, force);
     }
     // If Git no longer lists the path, a prior attempt already crossed the irreversible boundary

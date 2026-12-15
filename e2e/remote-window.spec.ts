@@ -103,7 +103,6 @@ test.describe.serial("Remote PC window", () => {
         MULTI_CLI_WORK_AGENTS_PATH: path.join(tempRoot, "registry", "agents.json"),
         MULTI_CLI_WORK_WORK_PROJECTS_PATH: path.join(tempRoot, "registry", "work-projects.json"),
         MULTI_CLI_WORK_WORKTREES_PATH: path.join(tempRoot, "registry", "worktrees.json"),
-        MULTI_CLI_WORK_WORKTREE_SCRIPTS_PATH: path.join(tempRoot, "registry", "worktree-scripts.json"),
         MULTI_CLI_WORK_CLAUDE_CONFIG_DIR: path.join(tempRoot, "claude-config"),
         MULTI_CLI_WORK_PR_REVIEWS_PATH: path.join(tempRoot, "registry", "pr-reviews.json"),
         MULTI_CLI_WORK_WORKSPACE_PATH: path.join(tempRoot, "registry", "workspace.json"),
@@ -326,24 +325,18 @@ test.describe.serial("Remote PC window", () => {
     await remote.waitForTimeout(500);
     await expect(remote.getByRole("alert")).toHaveCount(0);
 
-    // 워크트리를 골라 띄운 세션은 그 워크트리에서 돈다. 목록에 브랜치가 붙는다.
+    // 호스트에서 워크트리로 옮겨 간 세션은 원격 목록에 그 브랜치가 붙는다.
     await expect
       .poll(() => page.evaluate(() => window.multiCliWork.worktrees.list().then((list) => list.map((worktree) => worktree.branch))))
       .toContain("feat/remote");
-    const remoteWorktreeId = (await page.evaluate(() => window.multiCliWork.worktrees.list())).find(
-      (worktree) => worktree.branch === "feat/remote",
-    )!.id;
-    // 새 세션 대화상자의 "작업 위치"에서 그 워크트리를 고른다.
-    await remote.getByRole("button", { name: "새 세션", exact: true }).click();
-    await newSessionDialog.getByLabel("폴더").selectOption({ label: "Sample Project" });
-    await newSessionDialog.getByLabel("작업 위치").selectOption({ label: "feat/remote" });
-    await expect(newSessionDialog.getByLabel("작업 위치")).toHaveValue(remoteWorktreeId);
-    await newSessionDialog.getByLabel("에이전트").selectOption({ label: SHELL_LABEL });
-    await newSessionDialog.getByRole("button", { name: "시작" }).click();
+    await page.evaluate(async (kind) => {
+      const worktree = (await window.multiCliWork.worktrees.list()).find((candidate) => candidate.branch === "feat/remote")!;
+      await window.multiCliWork.terminals.create({
+        projectId: worktree.projectId, kind, worktreeId: worktree.id, cols: 80, rows: 24, background: true,
+      });
+    }, SHELL_ID);
     await expect(sessionRows).toHaveCount(2);
     await expect(sessionRows.filter({ hasText: "feat/remote" })).toBeVisible();
-    const worktreeSession = (await hostSessions()).find((session) => session.worktreeId);
-    expect(worktreeSession?.worktreeId).toBe(remoteWorktreeId);
 
     // 호스트가 이 기기를 철회하면 원격 창이 닫히고 다시 페어링해야 한다.
     const closed = remote.waitForEvent("close");

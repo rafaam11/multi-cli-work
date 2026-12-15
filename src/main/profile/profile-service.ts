@@ -72,6 +72,8 @@ function exportedSettings(settings: AppSettings): Record<string, unknown> {
   for (const key of PROFILE_EXCLUDED_SETTINGS) delete copy[key];
   // 일시 중지는 그 순간의 상태지 취향이 아니다 — 다른 PC로 옮기면 엉뚱하게 알림이 꺼진다.
   copy.notifications = { ...settings.notifications, snoozedUntil: null };
+  // 비서 우편함 폴더는 pcRoots처럼 PC마다 다른 경로다.
+  copy.general = { ...settings.general, assistantMailboxDir: null };
   return copy;
 }
 
@@ -178,7 +180,8 @@ export function parseProfile(raw: unknown): MultiCliWorkProfileV1 {
 function importedSettings(profile: MultiCliWorkProfileV1, current: AppSettings): AppSettings {
   const merged: Record<string, unknown> = { ...current, ...profile.settings };
   for (const key of PROFILE_EXCLUDED_SETTINGS) merged[key] = current[key];
-  return parseSettings(merged);
+  const next = parseSettings(merged);
+  return { ...next, general: { ...next.general, assistantMailboxDir: current.general.assistantMailboxDir } };
 }
 
 function settingsPatch(next: AppSettings): AppSettingsPatch {

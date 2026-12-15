@@ -12,7 +12,6 @@ export interface TerminalEventTargets {
   setFocusedPaneId: Dispatch<SetStateAction<string | null>>;
   setSelectedSessionId: Dispatch<SetStateAction<string | null>>;
   setWorkspaceViews: Dispatch<SetStateAction<GitWorkspaceView[]>>;
-  setWorktreeWarnings: Dispatch<SetStateAction<Record<string, string>>>;
   setWorktrees: Dispatch<SetStateAction<SharedWorktree[]>>;
   setActivityLog: Dispatch<SetStateAction<ActivityEntry[]>>;
   /** 최신 세션 목록. 상태 변화의 이전 값을 읽는다. */
@@ -33,7 +32,6 @@ export function useTerminalEvents(targets: TerminalEventTargets): void {
     setFocusedPaneId,
     setSelectedSessionId,
     setWorkspaceViews,
-    setWorktreeWarnings,
     setWorktrees,
     setActivityLog,
     sessionsRef,
@@ -67,7 +65,6 @@ export function useTerminalEvents(targets: TerminalEventTargets): void {
           // binding; moving/unmounting the active grid would interrupt an in-progress interaction.
           void window.multiCliWork.worktrees.sync().then((next) => {
             setWorkspaceViews(next.workspaces);
-            setWorktreeWarnings(next.warnings);
             return window.multiCliWork.worktrees.list();
           }).then(setWorktrees).catch(() => undefined);
           return;

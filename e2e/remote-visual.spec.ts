@@ -49,7 +49,6 @@ test.describe.serial("Remote window visuals", () => {
     await fs.writeFile(path.join(projectRoot, "readme.md"), "sample\n", "utf8");
     await execFileAsync("git", ["add", "."], { cwd: projectRoot });
     await execFileAsync("git", ["-c", "user.email=e2e@example.com", "-c", "user.name=E2E", "commit", "-m", "init"], { cwd: projectRoot });
-    await execFileAsync("git", ["-C", projectRoot, "worktree", "add", "-b", "feat/remote", path.join(tempRoot, "remote-worktree")]);
     await fs.writeFile(
       path.join(tempRoot, "registry", "projects.json"),
       JSON.stringify({
@@ -78,7 +77,6 @@ test.describe.serial("Remote window visuals", () => {
         MULTI_CLI_WORK_AGENTS_PATH: registry("agents.json"),
         MULTI_CLI_WORK_WORK_PROJECTS_PATH: registry("work-projects.json"),
         MULTI_CLI_WORK_WORKTREES_PATH: registry("worktrees.json"),
-        MULTI_CLI_WORK_WORKTREE_SCRIPTS_PATH: registry("worktree-scripts.json"),
         MULTI_CLI_WORK_CLAUDE_CONFIG_DIR: path.join(tempRoot, "claude-config"),
         MULTI_CLI_WORK_PR_REVIEWS_PATH: registry("pr-reviews.json"),
         MULTI_CLI_WORK_WORKSPACE_PATH: registry("workspace.json"),

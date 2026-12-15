@@ -1,6 +1,5 @@
 import type { AgentView } from "@shared/agent-types";
 import type { SharedProject } from "@shared/project-types";
-import type { SharedWorktree } from "@shared/worktree-types";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { MultiCliWorkApi } from "@shared/api-types";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -50,21 +49,11 @@ const atlas: SharedProject = {
 
 const dashboard: SharedProject = { ...atlas, id: "project-dashboard", displayName: "Dashboard", order: 1 };
 
-const worktree: SharedWorktree = {
-  id: "worktree-login",
-  projectId: atlas.id,
-  path: "C:\\work\\atlas-login",
-  branch: "feature/login",
-  createdAt: "2026-07-10T00:00:00.000Z",
-  updatedAt: "2026-07-10T00:00:00.000Z",
-};
-
 function renderLauncher(overrides: Partial<Parameters<typeof NewSessionLauncher>[0]> = {}) {
   const props: Parameters<typeof NewSessionLauncher>[0] = {
     x: 100,
     y: 200,
     projects: [atlas, dashboard],
-    worktrees: [worktree],
     agents,
     disabledReasonFor: () => null,
     onStart: vi.fn(),
@@ -81,39 +70,28 @@ describe("NewSessionLauncher", () => {
     await waitFor(() => expect(screen.getByRole("option", { name: "Review" })).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText("Claude Code 시작 프로필"), { target: { value: "profile:claude-review" } });
     fireEvent.click(screen.getByRole("menuitem", { name: "Atlas에서 Claude Code 시작" }));
-    expect(props.onStart).toHaveBeenLastCalledWith(atlas, "claude", null, "claude-review");
+    expect(props.onStart).toHaveBeenLastCalledWith(atlas, "claude", "claude-review");
     fireEvent.change(screen.getByLabelText("Claude Code 시작 프로필"), { target: { value: "native" } });
     fireEvent.click(screen.getByRole("menuitem", { name: "Atlas에서 Claude Code 시작" }));
-    expect(props.onStart).toHaveBeenLastCalledWith(atlas, "claude", null, null);
+    expect(props.onStart).toHaveBeenLastCalledWith(atlas, "claude", null);
     fireEvent.click(screen.getByRole("menuitem", { name: "Atlas에서 PowerShell 시작" }));
-    expect(props.onStart).toHaveBeenLastCalledWith(atlas, "powershell", null);
+    expect(props.onStart).toHaveBeenLastCalledWith(atlas, "powershell");
   });
-  it("lists each folder with its worktrees under it, in the order it was given them", () => {
+  it("lists the folders in the order it was given them", () => {
     const { container } = renderLauncher();
 
     expect([...container.querySelectorAll(".new-session-row-name")].map((row) => row.textContent)).toEqual([
       "Atlas",
-      "feature/login",
       "Dashboard",
     ]);
-    // A worktree belongs to its folder's group, not to whichever row happens to follow it.
-    expect(container.querySelectorAll(".new-session-group")[0]!.querySelectorAll(".worktree-row")).toHaveLength(1);
-    expect(container.querySelectorAll(".new-session-group")[1]!.querySelectorAll(".worktree-row")).toHaveLength(0);
   });
 
   it("starts the agent in the folder its row names, and closes on the way", () => {
     const { props } = renderLauncher();
 
     fireEvent.click(screen.getByRole("menuitem", { name: "Dashboard에서 Claude Code 시작" }));
-    expect(props.onStart).toHaveBeenCalledWith(dashboard, "claude", null);
+    expect(props.onStart).toHaveBeenCalledWith(dashboard, "claude");
     expect(props.onClose).toHaveBeenCalled();
-  });
-
-  it("carries the worktree id when the branch row is the one pressed", () => {
-    const { props } = renderLauncher();
-
-    fireEvent.click(screen.getByRole("menuitem", { name: "Atlas · feature/login에서 PowerShell 시작" }));
-    expect(props.onStart).toHaveBeenCalledWith(atlas, "powershell", "worktree-login");
   });
 
   it("keeps an agent that is not installed visible, and says why it cannot run", () => {
@@ -124,14 +102,12 @@ describe("NewSessionLauncher", () => {
     expect(button.title).toBe("Codex 실행 파일을 찾을 수 없습니다");
   });
 
-  it("disables a whole folder's row — worktrees included — when it cannot start anything", () => {
+  it("disables a whole folder's row when it cannot start anything", () => {
     renderLauncher({ disabledReasonFor: (projectId) => (projectId === atlas.id ? "폴더를 찾을 수 없습니다" : null) });
 
-    for (const name of ["Atlas에서 PowerShell 시작", "Atlas · feature/login에서 PowerShell 시작"]) {
-      const button = screen.getByRole("menuitem", { name }) as HTMLButtonElement;
-      expect(button.disabled).toBe(true);
-      expect(button.title).toBe("폴더를 찾을 수 없습니다");
-    }
+    const button = screen.getByRole("menuitem", { name: "Atlas에서 PowerShell 시작" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    expect(button.title).toBe("폴더를 찾을 수 없습니다");
     expect((screen.getByRole("menuitem", { name: "Dashboard에서 PowerShell 시작" }) as HTMLButtonElement).disabled).toBe(
       false,
     );

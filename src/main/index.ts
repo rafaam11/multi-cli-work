@@ -63,12 +63,18 @@ function createWindow(): BrowserWindow {
     window.webContents.send("window:state", {
       maximized: window.isMaximized(),
       fullScreen: window.isFullScreen(),
+      hidden: !window.isVisible() || window.isMinimized(),
     } satisfies WindowChromeState);
   };
   window.on("maximize", publishChromeState);
   window.on("unmaximize", publishChromeState);
   window.on("enter-full-screen", publishChromeState);
   window.on("leave-full-screen", publishChromeState);
+  // 창이 안 보이는 동안 홈의 비서 무대가 반복 움직임을 멈춘다.
+  window.on("show", publishChromeState);
+  window.on("hide", publishChromeState);
+  window.on("minimize", publishChromeState);
+  window.on("restore", publishChromeState);
   window.on("close", (event) => {
     if (quitCoordinator.isCommitted()) return;
     event.preventDefault();

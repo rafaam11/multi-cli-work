@@ -39,7 +39,7 @@ export interface RemoteHubGateway {
   /** 새 세션을 띄울 수 있는 폴더와 에이전트. */
   catalog(): Promise<RemoteCatalog>;
   /** 호스트 데스크톱의 선택·그리드를 건드리지 않고 시작한다. */
-  create(input: { projectId: string; kind: string; worktreeId?: string; cols: number; rows: number }): Promise<TerminalSessionView>;
+  create(input: { projectId: string; kind: string; cols: number; rows: number }): Promise<TerminalSessionView>;
   resume(input: { sessionId: string; cols: number; rows: number }): Promise<TerminalSessionView>;
   stop(sessionId: string): Promise<void>;
   /** 지울 수 없는 세션(진행 중인 PR 리뷰)이면 이유를 담아 거절한다. */
@@ -310,11 +310,10 @@ export class RemoteSessionHub {
         // 둔다 — 붙은 뒤의 맞춤은 다른 세션과 같은 규칙을 따른다.
         const cols = clamp(message.cols ?? DEFAULT_TERMINAL_SIZE.cols, CREATE_COLS);
         const rows = clamp(message.rows ?? DEFAULT_TERMINAL_SIZE.rows, CREATE_ROWS);
-        // 워크트리가 그 폴더 것인지는 코디네이터가 확인한다. 아니면 던지고, 거절 이유가 요청한 화면에 간다.
+        // 코디네이터가 거절하면(없는 폴더 등) 그 이유가 요청한 화면에 간다.
         const session = await this.options.gateway.create({
           projectId: message.projectId,
           kind: message.kind,
-          ...(message.worktreeId !== undefined ? { worktreeId: message.worktreeId } : {}),
           cols,
           rows,
         });

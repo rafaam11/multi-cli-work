@@ -57,15 +57,7 @@ import type { ProjectRegistrySnapshot, ProjectRegistryV1, SharedProject } from "
 import type { ProjectTagsV1 } from "../shared/project-tags-types";
 import type { WorkProjectRegistryV1, WorkProjectRole } from "../shared/work-project-types";
 import type { WorkspaceSnapshot } from "../shared/workspace-types";
-import type {
-  SharedWorktree,
-  WorktreeCreateOptions,
-  WorktreeCreateRequest,
-  WorktreeCreateResult,
-  WorktreeScripts,
-  WorktreeRemovalResult,
-  WorktreeWorkspaceSnapshot,
-} from "../shared/worktree-types";
+import type { SharedWorktree, WorktreeWorkspaceSnapshot } from "../shared/worktree-types";
 import type { ProjectMetadataUpdate } from "./projects/project-service";
 import type { WorkProjectMetadataUpdate } from "./projects/work-project-service";
 
@@ -203,26 +195,27 @@ export interface WorktreeGateway {
   list(): Promise<SharedWorktree[]>;
   sync(projects: SharedProject[]): Promise<WorktreeWorkspaceSnapshot>;
   get(worktreeId: string): Promise<SharedWorktree | null>;
-  creationOptions(projectId: string): Promise<WorktreeCreateOptions>;
-  previewPath(projectId: string, branch: string): Promise<string>;
-  create(projectId: string, request: WorktreeCreateRequest): Promise<WorktreeCreateResult>;
-  unlock(worktreeId: string): Promise<void>;
-  cleanupStale(projectId: string): Promise<WorktreeWorkspaceSnapshot>;
   ownerForPath(rootPath: string, projects: SharedProject[]): Promise<{ projectId: string; worktreeId: string | null } | null>;
-  remove(worktreeId: string, force: boolean, options?: { skipTeardown?: boolean }): Promise<WorktreeRemovalResult>;
+}
+
+export interface AssistantsGateway {
+  snapshot(): import("../shared/assistant-types").AssistantSnapshot;
+  refresh(): Promise<import("../shared/assistant-types").AssistantSnapshot>;
+  /** 마지막 스냅샷에 있는 우편 파일 하나를 OS 기본 앱으로 연다. */
+  open(file: string): Promise<void>;
+}
+
+export interface SystemMapGateway {
+  /** 노트를 지금 읽는다. */
+  read(): Promise<import("../shared/system-map-types").SystemMapSnapshot>;
+  /** 마지막으로 읽은 지도에 있는 노트 하나를 OS 기본 앱으로 연다. */
+  open(id: string): Promise<void>;
 }
 
 export interface UsageGateway {
   state(): UsageSnapshot;
   /** Reads again now — held to once a minute. */
   refresh(): Promise<UsageSnapshot>;
-}
-
-export interface WorktreeScriptsGateway {
-  get(projectId: string): Promise<WorktreeScripts | null>;
-  set(projectId: string, scripts: WorktreeScripts): Promise<void>;
-  /** Drops a removed folder's entry. */
-  forget(projectId: string): Promise<void>;
 }
 
 export interface WorkspaceFilesGateway {
@@ -356,7 +349,6 @@ export interface MainIpcDependencies {
   workbench?: Awaited<ReturnType<typeof import("./workbench/workbench-store").createWorkbenchStore>>;
   deliveries?: Pick<import("./control/delivery-queue").DeliveryQueue, "list" | "enqueue" | "edit" | "drop" | "sendNow" | "move">;
   indicators: SessionIndicatorsGateway;
-  worktreeScripts: WorktreeScriptsGateway;
   usage: UsageGateway;
   handoff?: {
     local(): LocalHandoffSnapshot;
@@ -375,6 +367,10 @@ export interface MainIpcDependencies {
     snapshot(): import("../shared/duet-types").DuetSnapshot;
     refresh(): Promise<import("../shared/duet-types").DuetSnapshot>;
   };
+  /** 비서 우편함. 없으면 꺼진 빈 스냅샷. */
+  assistants?: AssistantsGateway;
+  /** 시스템 지도. 없으면 찾지 못한 것으로 답한다. */
+  systemMap?: SystemMapGateway;
   /** `claude remote-control` 서버 상태. 없으면 빈 스냅샷. */
   remoteControl?: { snapshot(): import("../shared/remote-control-types").RemoteControlSnapshot };
   windowControls: WindowControlsGateway;

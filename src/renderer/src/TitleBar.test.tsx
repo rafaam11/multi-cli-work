@@ -72,6 +72,8 @@ function renderTitleBar(overrides?: Partial<Parameters<typeof TitleBar>[0]>) {
       folderName="atlas"
       attention={null}
       onQuickOpen={onQuickOpen}
+      isHome={false}
+      onOpenHome={vi.fn()}
       {...overrides}
     />,
   );
@@ -226,5 +228,27 @@ describe("title bar", () => {
     harness.emit({ maximized: true, fullScreen: false });
 
     expect(screen.getByRole("button", { name: "이전 크기로 복원" })).toBeInTheDocument();
+  });
+});
+
+describe("홈 버튼", () => {
+  it("메뉴보다 앞에 있고 홈으로 간다", () => {
+    createWindowApi();
+    const onOpenHome = vi.fn();
+    renderTitleBar({ onOpenHome });
+    const home = screen.getByRole("button", { name: "홈 대시보드 열기" });
+    expect(home).toHaveTextContent("홈");
+    expect(home.compareDocumentPosition(screen.getByRole("menubar")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(home).not.toHaveAttribute("aria-current");
+    fireEvent.click(home);
+    expect(onOpenHome).toHaveBeenCalledTimes(1);
+  });
+
+  it("홈에 있을 때를 표시하고, 내가 볼 일감 수를 단다", () => {
+    createWindowApi();
+    renderTitleBar({ isHome: true, homeCount: 3 });
+    const home = screen.getByRole("button", { name: "홈 대시보드 열기 (내가 볼 일감 3개)" });
+    expect(home).toHaveAttribute("aria-current", "page");
+    expect(home).toHaveTextContent("3");
   });
 });

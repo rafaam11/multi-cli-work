@@ -34,7 +34,6 @@ async function launchApp(): Promise<{ app: ElectronApplication; page: Page }> {
       MULTI_CLI_WORK_AGENTS_PATH: path.join(tempRoot, "registry", "agents.json"),
       MULTI_CLI_WORK_WORK_PROJECTS_PATH: path.join(tempRoot, "registry", "work-projects.json"),
       MULTI_CLI_WORK_WORKTREES_PATH: path.join(tempRoot, "registry", "worktrees.json"),
-      MULTI_CLI_WORK_WORKTREE_SCRIPTS_PATH: path.join(tempRoot, "registry", "worktree-scripts.json"),
       MULTI_CLI_WORK_CLAUDE_CONFIG_DIR: path.join(tempRoot, "claude-config"),
       MULTI_CLI_WORK_PR_REVIEWS_PATH: path.join(tempRoot, "registry", "pr-reviews.json"),
       // The workspace-root test registers a root: it must never reach the real ~/.multi-cli-work.
@@ -696,9 +695,7 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
 
     await page.evaluate(() => {
       const heading = document.querySelector<HTMLElement>(".git-panel .section-heading > span");
-      const worktree = document.querySelector<HTMLElement>(".git-toolbar-secondary .git-dropdown-label");
       if (heading) heading.textContent = "an-extremely-long-repository-name-that-must-be-truncated";
-      if (worktree) worktree.textContent = "an-extremely-long-worktree-name-that-must-be-truncated";
     });
 
     for (const width of [220, 280, 480]) {
@@ -1078,39 +1075,46 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
   });
 
   /**
-   * The parallel worktree loop end to end: an isolated worktree, a session running inside it,
-   * one prompt fanned out to every live session, the diff of what happened, and a removal that
-   * refuses to discard uncommitted work until forced explicitly.
+   * A worktree an agent made outside the app: it shows up in the tree, a session runs inside it, one
+   * prompt fans out to every live session, and the diff reads back what happened. The app neither
+   * makes nor removes it — once git has dropped it, the next sync takes its row away.
    */
-  test("@smoke runs a worktree session, fans out a prompt, and guards worktree removal", async () => {
-    // The folder's context menu has no worktree item; the 워크트리 card on its detail page does.
+  test("@smoke follows a worktree made outside the app, from the tree row to its diff", async () => {
+    const projectRoot = path.join(tempRoot, "sample-project");
+    const outside = path.join(tempRoot, "외부 worktree");
+    const refreshSidebar = () => page.getByRole("button", { name: "작업 영역 새로고침", exact: true }).click();
+    const treeRow = (branch: string) => page.getByRole("button", { name: `${branch} worktree 선택`, exact: true });
     await openFolder();
-    await page.getByRole("button", { name: "폴더 상세" }).click();
-    await page.getByRole("region", { name: "워크트리" }).getByRole("button", { name: "워크트리 만들기" }).click();
-    const createDialog = page.getByRole("dialog", { name: "Worktree 만들기" });
-    await createDialog.getByRole("textbox", { name: "브랜치 이름" }).fill("feature/e2e");
-    await createDialog.getByRole("button", { name: "만들기" }).click();
+    await execFileAsync("git", ["-C", projectRoot, "worktree", "add", "-b", "feature/e2e", outside]);
+    await refreshSidebar();
+    await expect(treeRow("feature/e2e")).toBeVisible();
 
-    // The new worktree opens scoped, on its own start page — the 워크트리 card there names the
-    // checkout you are on, which is where the tree's worktree row used to say it.
-    await expect(
-      page.getByRole("region", { name: "워크트리" }).getByRole("button", { name: "feature/e2e (보는 중)" }),
-    ).toBeVisible();
-    // A session started here runs in the worktree directory.
+    // The branch checked out there is read again on every sync.
+    await execFileAsync("git", ["-C", outside, "checkout", "-b", "feature/외부-변경"]);
+    await refreshSidebar();
+    await expect(treeRow("feature/외부-변경")).toBeVisible();
+    await expect(treeRow("feature/e2e")).toBeHidden();
+
+    // A session started on the worktree's own page runs in its directory.
+    await treeRow("feature/외부-변경").click();
+    await expect(page.getByRole("region", { name: "Sample Project · feature/외부-변경 시작" })).toBeVisible();
     await startAgentSession(page, SHELL_LABEL);
     const terminal = page.getByRole("region", { name: `${SHELL_ID} 터미널` });
     await expect(terminal).toBeVisible();
     await terminal.click();
-    await page.keyboard.type(shellCommand('Write-Output ("MCW_PWD_" + $PWD.Path)', 'echo "MCW_PWD_$PWD"'));
+    await page.keyboard.type(shellCommand(
+      'Set-Content -Path wip.txt -Value MCW_DIRTY; Write-Output ("MCW_WROTE_" + "DONE")',
+      'echo MCW_DIRTY > wip.txt; echo "MCW_WROTE_""DONE"',
+    ));
     await page.keyboard.press("Enter");
-    await expect(page.locator(".xterm-rows")).toContainText("sample-project-wt");
+    await expect(page.locator(".xterm-rows")).toContainText("MCW_WROTE_DONE");
+    expect(await fs.readFile(path.join(outside, "wip.txt"), "utf8")).toContain("MCW_DIRTY");
     await attachScreenshot("worktree-session");
 
     // Fan one prompt out to every live session of the project (worktree + Echo Agent).
     await openFolder();
-    // The folder's grid holds every session it has, the worktree's included — nothing was pushed off
-    // to make room for the new one. Two unnamed shells of one project are numbered, so the first
-    // session takes the "1" suffix from here until the worktree is removed again.
+    // The folder's grid holds every session it has, the worktree's included. Two unnamed shells of
+    // one project are numbered, so the first session takes the "1" suffix until the second is gone.
     await expect(pane(`${SHELL_LABEL} 1`)).toBeVisible();
     await expect(pane(`${SHELL_LABEL} 2`)).toBeVisible();
     await expect(pane("Echo Agent")).toBeVisible();
@@ -1126,148 +1130,32 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await attachScreenshot("fan-out");
     await fanOut.getByRole("button", { name: "2개 세션에 전송" }).click();
     await expect(fanOut).toBeHidden();
-    // Both recipients are panes of the same grid, so one look shows what each of them received.
     await openFolder();
     await expect(pane(`${SHELL_LABEL} 2`).locator(".xterm-rows")).toContainText("MCW_FANOUT_OK");
     await expect(pane("Echo Agent").locator(".xterm-rows")).toContainText("MCW_FANOUT_OK");
 
-    // Leave an uncommitted file in the worktree, then read it back from the diff view.
-    await pane(`${SHELL_LABEL} 2`).locator(".terminal-surface").click();
-    // The marker is concatenated so it appears in the command's OUTPUT only — the echoed input
-    // line must not satisfy the wait, or the diff races the file write.
-    await page.keyboard.type(shellCommand(
-      'Set-Content -Path wip.txt -Value MCW_DIRTY; Write-Output ("MCW_WROTE_" + "DONE")',
-      "echo MCW_DIRTY > wip.txt; echo MCW_WROTE_DONE",
-    ));
-    await page.keyboard.press("Enter");
-    await expect(pane(`${SHELL_LABEL} 2`).locator(".xterm-rows")).toContainText("MCW_WROTE_DONE");
-    // The 워크트리 card of the folder's 상세 page is the path taken here; the tree's own worktree row
-    // opens the same menu and is covered by App.test. Pressing the worktree's pane scoped the app to
-    // that worktree, so the folder row is clicked again first — on the folder itself the card lists
-    // feature/e2e as one to open, and only an openable row carries the context menu.
-    await openFolder();
-    await page.getByRole("button", { name: "폴더 상세" }).click();
-    const worktreeCardRow = page
-      .getByRole("region", { name: "워크트리" })
-      .getByRole("button", { name: /^feature\/e2e/ });
-    await worktreeCardRow.click({ button: "right" });
-    await page.getByRole("menu", { name: "feature/e2e worktree 작업" }).getByRole("menuitem", { name: "변경 보기" }).click();
+    // The tree row's menu reads the diff back and offers no way to remove the worktree.
+    await treeRow("feature/외부-변경").click({ button: "right" });
+    const menu = page.getByRole("menu", { name: "feature/외부-변경 worktree 작업" });
+    await expect(menu.getByRole("menuitem", { name: /제거|정리|잠금/ })).toHaveCount(0);
+    await menu.getByRole("menuitem", { name: "변경 보기" }).click();
     const diff = page.getByRole("dialog", { name: "변경 보기" });
     await expect(diff).toContainText("wip.txt");
     await attachScreenshot("worktree-diff");
     await diff.getByRole("button", { name: "변경 보기 닫기" }).click();
 
-    // Removal refuses over the uncommitted file until the explicit force confirmation. Closing the
-    // diff left the 상세 page up, so the same card row is still the way in.
-    await worktreeCardRow.click({ button: "right" });
-    await page.getByRole("menu", { name: "feature/e2e worktree 작업" }).getByRole("menuitem", { name: "Worktree 제거" }).click();
-    const confirm = page.getByRole("dialog", { name: "Worktree 제거" });
-    await expect(confirm).toContainText("세션 1개");
-    await confirm.getByRole("button", { name: "제거" }).click();
-    const force = page.getByRole("dialog", { name: "Worktree 강제 제거" });
-    await expect(force).toContainText("커밋되지 않은 변경");
-    await attachScreenshot("worktree-force-remove");
-    await force.getByRole("button", { name: "변경을 버리고 강제 제거" }).click();
-    await expect(worktreeCardRow).toBeHidden();
-    expect(
-      await fs.stat(path.join(tempRoot, "sample-project-wt", "feature-e2e")).then(
-        () => true,
-        () => false,
-      ),
-    ).toBe(false);
-  });
-
-  test("discovers an externally-created worktree and safely removes it after a real PTY change", async () => {
-    const projectRoot = path.join(tempRoot, "sample-project");
-    const externalPath = path.join(tempRoot, "external worktree");
-    await execFileAsync("git", ["-C", projectRoot, "worktree", "add", "-b", "feature/external", externalPath]);
-
-    // The sidebar's own refresh, not the right sidebar's "파일 목록 새로고침".
-    await page.getByRole("button", { name: "작업 영역 새로고침", exact: true }).click();
-    // A discovered worktree shows up on the folder's 워크트리 card, which is the path driven here.
-    await page.getByRole("button", { name: "Sample Project 폴더 선택" }).click();
-    await page.getByRole("button", { name: "폴더 상세" }).click();
-    const originalRow = page
-      .getByRole("region", { name: "워크트리" })
-      .getByRole("button", { name: "feature/external 워크트리 열기" });
-    await expect(originalRow).toBeVisible();
-    await execFileAsync("git", ["-C", externalPath, "checkout", "-b", "feature/외부-변경"]);
-    await page.getByRole("button", { name: "작업 영역 새로고침", exact: true }).click();
-    await expect(page.getByRole("button", { name: "feature/외부-변경 worktree 선택", exact: true })).toBeVisible();
-    // Refresh restores the folder's session view, so reopen its detail card before checking it.
-    await page.getByRole("button", { name: "폴더 상세" }).click();
-    const row = page
-      .getByRole("region", { name: "워크트리" })
-      .getByRole("button", { name: "feature/외부-변경 워크트리 열기" });
-    await expect(row).toBeVisible();
-    await expect(originalRow).toBeHidden();
-    await row.click();
-    await startAgentSession(page, SHELL_LABEL);
-    const terminal = page.getByRole("region", { name: `${SHELL_ID} 터미널` });
-    await terminal.click();
-    await page.keyboard.type(shellCommand(
-      'Set-Content -Path external.txt -Value MCW_EXTERNAL; Write-Output MCW_EXTERNAL_DONE',
-      "echo MCW_EXTERNAL > external.txt; echo MCW_EXTERNAL_DONE",
-    ));
-    await page.keyboard.press("Enter");
-    await expect(page.locator(".xterm-rows")).toContainText("MCW_EXTERNAL_DONE");
-
-    // Back to the folder's own 상세 page: on the worktree you are viewing the card row is disabled,
-    // and a disabled button hands the wrapper no right-click to open the menu with.
-    await page.getByRole("button", { name: "Sample Project 폴더 선택" }).click();
-    await page.getByRole("button", { name: "폴더 상세" }).click();
-    await row.click({ button: "right" });
-    await page.getByRole("menu", { name: "feature/외부-변경 worktree 작업" }).getByRole("menuitem", { name: "Worktree 제거" }).click();
-    await page.getByRole("dialog", { name: "Worktree 제거" }).getByRole("button", { name: "제거" }).click();
-    await page.getByRole("dialog", { name: "Worktree 강제 제거" }).getByRole("button", { name: "변경을 버리고 강제 제거" }).click();
-    await expect(row).toBeHidden();
-    await expect.poll(() => fs.stat(externalPath).then(() => true, () => false)).toBe(false);
-    await expect.poll(() => page.evaluate(async () => {
-      const { state } = await window.multiCliWork.terminals.state();
-      return Object.values(state.sessions).filter(session => session.worktreeId !== undefined).length;
-    })).toBe(0);
-  });
-
-  test("runs the folder's setup script in a new worktree and stops on a failing teardown script", async () => {
+    // Cleaned up the way it was made: the session goes, git removes the checkout, the row follows.
+    await removeSessionFromPane(`${SHELL_LABEL} 2`);
+    await expect.poll(
+      () => execFileAsync("git", ["-C", projectRoot, "worktree", "remove", "--force", outside]).then(() => true, () => false),
+      { timeout: 15_000 },
+    ).toBe(true);
+    await refreshSidebar();
+    await expect(treeRow("feature/외부-변경")).toBeHidden();
+    // The refresh lands on the folder's 상세 page, the session on screen being gone; its grid is back
+    // to the one shell.
     await openFolder();
-    await page.getByRole("button", { name: "폴더 상세" }).click();
-    const scripts = page.getByRole("region", { name: "워크트리 스크립트" });
-    await scripts
-      .getByRole("textbox", { name: "준비 스크립트" })
-      .fill(shellCommand('Write-Output ("MCW_SETUP_" + $env:MCW_BRANCH)', 'echo "MCW_SETUP_$MCW_BRANCH"'));
-    await scripts.getByRole("textbox", { name: "정리 스크립트" }).fill(shellCommand("Write-Output MCW_BYE; exit 3", "echo MCW_BYE; exit 3"));
-    await scripts.getByRole("button", { name: "스크립트 저장" }).click();
-    await expect(scripts.getByText("저장했습니다")).toBeVisible();
-
-    await page.getByRole("region", { name: "워크트리" }).getByRole("button", { name: "워크트리 만들기" }).click();
-    const createDialog = page.getByRole("dialog", { name: "Worktree 만들기" });
-    await createDialog.getByRole("textbox", { name: "브랜치 이름" }).fill("feature/scripts");
-    await createDialog.getByRole("button", { name: "만들기" }).click();
-
-    // The setup script runs where it can be watched: its own shell session in the new worktree.
-    const setup = pane("셋업 · feature/scripts");
-    await expect(setup.locator(".xterm-rows")).toContainText("MCW_SETUP_feature/scripts");
-    await attachScreenshot("worktree-setup-script");
-
-    // A failing teardown stops the removal and shows why; removing without it is a separate choice.
-    await openFolder();
-    await page.getByRole("button", { name: "폴더 상세" }).click();
-    const row = page.getByRole("region", { name: "워크트리" }).getByRole("button", { name: /^feature\/scripts/ });
-    await row.click({ button: "right" });
-    await page.getByRole("menu", { name: "feature/scripts worktree 작업" }).getByRole("menuitem", { name: "Worktree 제거" }).click();
-    await page.getByRole("dialog", { name: "Worktree 제거" }).getByRole("button", { name: "제거" }).click();
-    const failed = page.getByRole("dialog", { name: "Worktree 정리 스크립트 실패" });
-    await expect(failed).toContainText("코드 3");
-    await expect(failed.getByLabel("정리 스크립트 출력")).toContainText("MCW_BYE");
-    await failed.getByRole("button", { name: "스크립트 없이 제거" }).click();
-    await expect(row).toBeHidden();
-    expect(await fs.stat(path.join(tempRoot, "sample-project-wt", "feature-scripts")).then(() => true, () => false)).toBe(false);
-
-    // Leave the folder without scripts for the tests after this one.
-    await scripts.getByRole("textbox", { name: "준비 스크립트" }).fill("");
-    await scripts.getByRole("textbox", { name: "정리 스크립트" }).fill("");
-    await scripts.getByRole("button", { name: "스크립트 저장" }).click();
-    await expect(scripts.getByText("저장했습니다")).toBeVisible();
+    await expect(pane(SHELL_LABEL)).toBeVisible();
   });
 
   test("@smoke hides to the tray and restores saved tabs after a relaunch", async () => {

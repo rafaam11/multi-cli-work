@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { OpenFileTab } from "../file-tabs";
-import type { RemovalState, WorktreeForceState, WorktreeRemovalState } from "./app-model";
+import type { RemovalState } from "./app-model";
 import type { RunConfirmRequest } from "./file-tab-actions";
 
 /** App이 띄우는 확인 대화상자들. 상태와 동작은 App에 있고, 여기는 그리기만 한다. */
@@ -13,83 +13,6 @@ function ConfirmFrame({ label, title, children }: { label: string; title: ReactN
         {children}
       </div>
     </div>
-  );
-}
-
-export function WorktreeRemovalDialog({
-  removal,
-  busy,
-  onCancel,
-  onConfirm,
-}: {
-  removal: WorktreeRemovalState;
-  busy: boolean;
-  onCancel(): void;
-  onConfirm(): void;
-}) {
-  return (
-    <ConfirmFrame label="Worktree 제거" title={`${removal.worktree.branch} worktree를 제거할까요?`}>
-      <p>
-        이 worktree의 세션 {removal.sessionCount}개가 중지되고 스크롤백이 삭제됩니다. 커밋한 내용은
-        브랜치로 저장소에 남습니다.
-      </p>
-      <footer className="confirm-dialog-actions">
-        <button type="button" className="text-button" onClick={onCancel}>
-          취소
-        </button>
-        <button type="button" className="text-button danger" disabled={busy} onClick={onConfirm}>
-          제거
-        </button>
-      </footer>
-    </ConfirmFrame>
-  );
-}
-
-export function WorktreeForceDialog({
-  force,
-  busy,
-  onCancel,
-  onConfirm,
-}: {
-  force: WorktreeForceState;
-  busy: boolean;
-  onCancel(): void;
-  onConfirm(): void;
-}) {
-  if (force.reason === "teardown-failed") {
-    return (
-      <ConfirmFrame label="Worktree 정리 스크립트 실패" title="정리 스크립트가 실패했습니다">
-        <p>
-          {force.message} worktree는 그대로 있습니다(세션은 이미 중지됨). 스크립트 없이 제거할 수 있습니다.
-        </p>
-        {force.output ? (
-          <pre className="confirm-dialog-output" aria-label="정리 스크립트 출력">
-            {force.output}
-          </pre>
-        ) : null}
-        <footer className="confirm-dialog-actions">
-          <button type="button" className="text-button" onClick={onCancel}>
-            취소
-          </button>
-          <button type="button" className="text-button danger" disabled={busy} onClick={onConfirm}>
-            스크립트 없이 제거
-          </button>
-        </footer>
-      </ConfirmFrame>
-    );
-  }
-  return (
-    <ConfirmFrame label="Worktree 강제 제거" title="커밋되지 않은 변경이 있습니다">
-      <p>{force.message} 강제 제거하면 이 변경은 되돌릴 수 없이 사라집니다.</p>
-      <footer className="confirm-dialog-actions">
-        <button type="button" className="text-button" onClick={onCancel}>
-          취소
-        </button>
-        <button type="button" className="text-button danger" disabled={busy} onClick={onConfirm}>
-          변경을 버리고 강제 제거
-        </button>
-      </footer>
-    </ConfirmFrame>
   );
 }
 

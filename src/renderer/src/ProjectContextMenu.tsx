@@ -101,8 +101,6 @@ export function ProjectContextMenu({
         <Copy size={15} />
         <span>경로 복사</span>
       </button>
-      {/* No Worktree 만들기 here: worktrees are rare enough that the folder's start and detail pages,
-          where the 워크트리 card lives, are where one is made. */}
       <div className="context-menu-separator" role="separator" />
       <button type="button" role="menuitem" onClick={run(onRename)}>
         <Pencil size={15} />

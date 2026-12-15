@@ -23,7 +23,6 @@ export interface DocumentContext {
   setSessions: Dispatch<SetStateAction<TerminalSessionView[]>>;
   setWorktrees: Dispatch<SetStateAction<SharedWorktree[]>>;
   setWorkspaceViews: Dispatch<SetStateAction<GitWorkspaceView[]>>;
-  setWorktreeWarnings: Dispatch<SetStateAction<Record<string, string>>>;
   setActiveReviews: Dispatch<SetStateAction<ActivePullRequestReview[]>>;
   selectSession: (session: TerminalSessionView) => void;
   confirm: (request: ConfirmRequest) => Promise<boolean>;
@@ -47,7 +46,6 @@ export function createDocumentActions(context: DocumentContext) {
     setSessions,
     setWorktrees,
     setWorkspaceViews,
-    setWorktreeWarnings,
     setActiveReviews,
     selectSession,
     confirm,
@@ -111,7 +109,7 @@ export function createDocumentActions(context: DocumentContext) {
     const [nextSessions, nextWorktrees, nextViews, nextReviews] = await Promise.all([
       window.multiCliWork.terminals.list(), window.multiCliWork.worktrees.list(), window.multiCliWork.worktrees.sync(), window.multiCliWork.github.activeReviews(),
     ]);
-    setSessions(nextSessions); setWorktrees(nextWorktrees); setWorkspaceViews(nextViews.workspaces); setWorktreeWarnings(nextViews.warnings); setActiveReviews(nextReviews);
+    setSessions(nextSessions); setWorktrees(nextWorktrees); setWorkspaceViews(nextViews.workspaces); setActiveReviews(nextReviews);
     if (sessionId) { const session = nextSessions.find((item) => item.id === sessionId); if (session) selectSession(session); }
   };
   const finishActiveReview = async (review: ActivePullRequestReview, allowUnverifiedReview = false, discardChanges = false): Promise<void> => {

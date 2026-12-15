@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ASSISTANT_IDS, ASSISTANTS, type AssistantId, type AssistantReplyLinks } from "@shared/assistant-types";
 import { isCategoryCode, sortCategoriesByCode } from "@shared/category-code";
 import { DRIVE_KINDS, driveKindLabel, inferDriveKind } from "@shared/drive-kind";
 import type { PcRootsInfo } from "@shared/pc-roots-types";
@@ -21,6 +22,7 @@ import {
   TERMINAL_LINE_HEIGHT_RANGE,
   TERMINAL_SCROLLBACK_RANGE,
   defaultFolderTemplates,
+  normalizeReplyLink,
 } from "@shared/settings-types";
 import {
   MAX_FOLDER_TEMPLATE_NAME_LENGTH,
@@ -1100,6 +1102,46 @@ function driveStatusLine(status: DriveStatus | null): string {
   }
 }
 
+/** 비서 하나에게 답할 때 여는 주소. 비우면 답을 복사하기만 한다. */
+function ReplyLinkRow({ assistant, links, onChange }: { assistant: AssistantId; links: AssistantReplyLinks; onChange(links: AssistantReplyLinks): void }) {
+  const saved = links[assistant] ?? "";
+  const [draft, setDraft] = useState(saved);
+  const [invalid, setInvalid] = useState(false);
+  useEffect(() => setDraft(saved), [saved]);
+  const commit = () => {
+    const text = draft.trim();
+    const link = normalizeReplyLink(text);
+    setInvalid(text !== "" && link === null);
+    if (text === saved || (text !== "" && link === null)) return;
+    onChange({ ...links, [assistant]: link });
+  };
+  const id = `settings-reply-link-${assistant}`;
+  return (
+    <>
+      <div className="settings-row">
+        <label htmlFor={id}>{ASSISTANTS[assistant].name} 대화창 주소</label>
+        <input
+          id={id}
+          type="text"
+          value={draft}
+          placeholder="비우면 답을 복사만 합니다"
+          aria-invalid={invalid}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.nativeEvent.isComposing) commit();
+          }}
+        />
+      </div>
+      {invalid ? (
+        <p className="settings-error" role="alert">
+          https로 시작하는 주소를 적어 주세요.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
 /** "다른 PC와 이어 가기" — 턴 기록·Drive 발행 토글, PC 이름, 발행 상태, 이 PC 기록 지우기. */
 function HandoffSettingsSection({
   settings,
@@ -1254,6 +1296,12 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
     window.multiCliWork.settings
       .update(patch)
       .catch((cause: unknown) => setError(`설정 저장에 실패했습니다 — ${errorMessage(cause)}`));
+  };
+
+  /** 바뀐 폴더는 settings:changed로 돌아온다. */
+  const changeMailboxFolder = (change: () => Promise<void>) => {
+    setError(null);
+    change().catch((cause: unknown) => setError(`비서 우편함 폴더를 바꾸지 못했습니다 — ${errorMessage(cause)}`));
   };
 
   /** 기본값과 같은 값은 오버라이드가 아니다 — 지워서 미래의 기본 키맵 변경을 따라가게 한다. */
@@ -1463,6 +1511,51 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                     (next) => ({ general: { duetWatchMinutes: Math.floor(next) } }),
                   )
                 : null}
+              {checkboxRow(
+                "비서 우편함 보기 — 비서들이 주고받는 일감을 홈에 보임(읽기만 함)",
+                "settings-assistant-mailbox",
+                settings.general.assistantMailbox,
+                (next) => ({ general: { assistantMailbox: next } }),
+              )}
+              {settings.general.assistantMailbox ? (
+                <div className="settings-row">
+                  <span className="settings-list-copy">
+                    <strong>비서 우편함 폴더</strong>
+                    <span title={settings.general.assistantMailboxDir ?? undefined}>
+                      {settings.general.assistantMailboxDir ?? "이 PC의 Drive에서 자동으로 찾기"}
+                    </span>
+                  </span>
+                  <span className="settings-key-controls">
+                    <button
+                      type="button"
+                      className="text-button compact"
+                      aria-label="비서 우편함 폴더 지정"
+                      onClick={() => changeMailboxFolder(window.multiCliWork.assistants.chooseFolder)}
+                    >
+                      지정
+                    </button>
+                    <button
+                      type="button"
+                      className="text-button compact"
+                      aria-label="비서 우편함 폴더 자동으로"
+                      disabled={settings.general.assistantMailboxDir === null}
+                      onClick={() => changeMailboxFolder(window.multiCliWork.assistants.clearFolder)}
+                    >
+                      자동
+                    </button>
+                  </span>
+                </div>
+              ) : null}
+              {settings.general.assistantMailbox
+                ? ASSISTANT_IDS.map((assistant) => (
+                    <ReplyLinkRow
+                      key={assistant}
+                      assistant={assistant}
+                      links={settings.general.assistantReplyLinks}
+                      onChange={(assistantReplyLinks) => update({ general: { assistantReplyLinks } })}
+                    />
+                  ))
+                : null}
               <div className="settings-row">
                 <span>창 불러오기 단축키</span>
                 <span className="settings-key-controls">
@@ -1560,6 +1653,9 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                   }))}
                 </div>
               ))}
+              {checkboxRow("비서가 막히거나 나를 기다릴 때", "settings-notify-assistant-mail", settings.notifications.assistantMail, (next) => ({
+                notifications: { assistantMail: next },
+              }))}
               <h3>방해 금지</h3>
               <p className="settings-hint">이 동안에는 데스크톱 알림만 멈춥니다. 트레이의 알림 메뉴로도 끄고 켤 수 있습니다.</p>
               {checkboxRow("방해 금지 시간", "settings-quiet-hours", settings.notifications.quietHours.enabled, (next) => ({

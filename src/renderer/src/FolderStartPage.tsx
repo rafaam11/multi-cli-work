@@ -3,7 +3,7 @@ import type { GitStatusResult } from "@shared/api-types";
 import type { SharedProject } from "@shared/project-types";
 import type { TerminalKind } from "@shared/terminal-types";
 import type { SharedWorktree } from "@shared/worktree-types";
-import { FolderOpen, GitBranch, PanelsTopLeft, Plus, RefreshCw } from "lucide-react";
+import { FolderOpen, PanelsTopLeft, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { AgentIcon, GitHubIcon, VSCodeIcon, agentAccentClass } from "./brand-icons";
 import { newSessionLabel, projectName } from "./session-labels";
@@ -13,8 +13,6 @@ interface FolderStartPageProps {
   project: SharedProject;
   /** When set, the surface is a worktree of `project`: its branch, its directory, its git state. */
   worktree: SharedWorktree | null;
-  /** Every worktree of this project, so the list can offer the siblings of whatever is on screen. */
-  worktrees: SharedWorktree[];
   agents: AgentView[];
   vscodeAvailable: boolean;
   pendingAction: boolean;
@@ -26,8 +24,6 @@ interface FolderStartPageProps {
    */
   layoutLabel: string;
   onStartSession(kind: TerminalKind): void;
-  onSelectWorktree(worktree: SharedWorktree): void;
-  onCreateWorktree(): void;
   onOpenDetail(): void;
   onReveal(): void;
   onOpenInEditor(): void;
@@ -40,21 +36,18 @@ interface FolderStartPageProps {
  * opened — so this page answers both questions at once: start what, and what is this folder doing.
  *
  * It is deliberately not the 상세 page in disguise. Memo and checklists stay there; what lands here
- * is only what bears on starting work right now — the launchers, the branch, the sibling worktrees,
- * and the ways out of the app.
+ * is only what bears on starting work right now — the launchers, the branch, and the ways
+ * out of the app.
  */
 export function FolderStartPage({
   project,
   worktree,
-  worktrees,
   agents,
   vscodeAvailable,
   pendingAction,
   projectMissing,
   layoutLabel,
   onStartSession,
-  onSelectWorktree,
-  onCreateWorktree,
   onOpenDetail,
   onReveal,
   onOpenInEditor,
@@ -153,47 +146,6 @@ export function FolderStartPage({
             </div>
           ) : (
             <p className="folder-start-empty">Git 저장소가 아닙니다</p>
-          )}
-        </section>
-
-        <section className="folder-start-card" aria-label="워크트리">
-          <div className="folder-start-card-header">
-            <h3>워크트리</h3>
-            <button
-              className="icon-button"
-              type="button"
-              onClick={onCreateWorktree}
-              disabled={projectMissing}
-              aria-label="워크트리 만들기"
-              title="워크트리 만들기"
-            >
-              <Plus size={14} />
-            </button>
-          </div>
-          {worktrees.length === 0 ? (
-            <p className="folder-start-empty">아직 워크트리가 없습니다</p>
-          ) : (
-            <ul className="folder-start-worktrees">
-              {worktrees.map((candidate) => {
-                const current = candidate.id === worktree?.id;
-                return (
-                  <li key={candidate.id}>
-                    <button
-                      type="button"
-                      className={`folder-start-worktree ${current ? "current" : ""}`.trim()}
-                      disabled={current}
-                      onClick={() => onSelectWorktree(candidate)}
-                      aria-label={current ? `${candidate.branch} (보는 중)` : `${candidate.branch} 워크트리 열기`}
-                      title={candidate.path}
-                    >
-                      <GitBranch size={13} aria-hidden="true" />
-                      <span className="folder-start-worktree-branch">{candidate.branch}</span>
-                      {current ? <span className="folder-start-worktree-note">보는 중</span> : null}
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
           )}
         </section>
 

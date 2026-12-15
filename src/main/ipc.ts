@@ -22,10 +22,8 @@ import {
   validateWorkProjectPatch,
   memberRole,
   validateFileExplorerTarget,
-  validateWorktreeCreateRequest,
   relativePathString,
   terminalPathString,
-  validateWorktreeRemoveOptions,
   validateEditorPosition,
   validateOpenEntryOptions,
   validateViewBounds,
@@ -53,6 +51,8 @@ import { PC_ROOT_KEYS, type PcRootKey } from "../shared/settings-types";
 import type { WorkProjectRole } from "../shared/work-project-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
 import { emptyDriveStatus } from "../shared/cross-pc-types";
+import { EMPTY_ASSISTANT_SNAPSHOT } from "../shared/assistant-types";
+import { MISSING_SYSTEM_MAP } from "../shared/system-map-types";
 import { EMPTY_DUET_SNAPSHOT } from "../shared/duet-types";
 import { EMPTY_REMOTE_CONTROL_SNAPSHOT } from "../shared/remote-control-types";
 import {
@@ -62,7 +62,6 @@ import {
   driveProjectStatus,
   scanDriveFolders,
 } from "./projects/drive-service";
-import { normalizeWorktreeScripts } from "./projects/worktree-scripts";
 
 export type { IpcRegistrar } from "./ipc-gateways";
 
@@ -176,9 +175,6 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     // Work projects last: a dangling member is harmless (ignored on read) while a half-removed
     // project is not, so the ordering favors the registry that owns the folder.
     await dependencies.workProjectService.removeProjectReferences(id);
-    // Its worktree scripts go with it; a leftover entry would only be dead weight, so a failure here
-    // is not worth failing the removal over.
-    await dependencies.worktreeScripts.forget(id).catch((error) => console.error("Failed to drop worktree scripts", error));
     return workspaceSnapshot();
   });
   ipc.handle("projects:restore-backup", async () => {
@@ -468,41 +464,6 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     const { registry } = await dependencies.readRegistry();
     return dependencies.worktrees.sync(Object.values(registry.projects));
   });
-  ipc.handle("worktrees:creation-options", (_event, projectId: unknown) =>
-    dependencies.worktrees.creationOptions(nonEmptyString(projectId, "Project id")),
-  );
-  ipc.handle("worktrees:preview-path", (_event, projectId: unknown, branch: unknown) =>
-    dependencies.worktrees.previewPath(
-      nonEmptyString(projectId, "Project id"),
-      nonEmptyString(branch, "Branch name"),
-    ),
-  );
-  ipc.handle("worktrees:create", (_event, projectId: unknown, request: unknown) =>
-    dependencies.worktrees.create(
-      nonEmptyString(projectId, "Project id"),
-      validateWorktreeCreateRequest(request),
-    ),
-  );
-  ipc.handle("worktrees:unlock", (_event, worktreeId: unknown) =>
-    dependencies.worktrees.unlock(nonEmptyString(worktreeId, "Worktree id")),
-  );
-  ipc.handle("worktrees:cleanup-stale", (_event, projectId: unknown) =>
-    dependencies.worktrees.cleanupStale(nonEmptyString(projectId, "Project id")),
-  );
-  ipc.handle("worktrees:remove", async (_event, worktreeId: unknown, force: unknown, options: unknown) => {
-    if (typeof force !== "boolean") throw new Error("Worktree remove force flag must be a boolean");
-    const id = nonEmptyString(worktreeId, "Worktree id");
-    if ((await dependencies.github.activeReviews()).some((review) => review.worktreeId === id)) {
-      throw new Error("진행 중인 PR 리뷰 worktree는 '리뷰 완료' 흐름에서 정리하세요.");
-    }
-    return dependencies.worktrees.remove(id, force, validateWorktreeRemoveOptions(options));
-  });
-  ipc.handle("worktree-scripts:get", async (_event, projectId: unknown) =>
-    dependencies.worktreeScripts.get(nonEmptyString(projectId, "Project id")),
-  );
-  ipc.handle("worktree-scripts:set", async (_event, projectId: unknown, scripts: unknown) =>
-    dependencies.worktreeScripts.set(nonEmptyString(projectId, "Project id"), normalizeWorktreeScripts(scripts)),
-  );
   ipc.handle("worktrees:reveal", async (_event, worktreeId: unknown) =>
     dependencies.projectActions.reveal(await worktreePath(worktreeId)),
   );
@@ -792,6 +753,25 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("usage:refresh", () => dependencies.usage.refresh());
   ipc.handle("duet:snapshot", () => dependencies.duet?.snapshot() ?? EMPTY_DUET_SNAPSHOT);
   ipc.handle("duet:refresh", () => dependencies.duet?.refresh() ?? EMPTY_DUET_SNAPSHOT);
+  ipc.handle("assistants:snapshot", () => dependencies.assistants?.snapshot() ?? EMPTY_ASSISTANT_SNAPSHOT);
+  ipc.handle("assistants:refresh", () => dependencies.assistants?.refresh() ?? EMPTY_ASSISTANT_SNAPSHOT);
+  // 렌더러는 파일 이름만 넘긴다. 게이트웨이가 마지막 스냅샷에 있는 우편만 연다.
+  ipc.handle("assistants:open", (_event, file: unknown) => {
+    const name = nonEmptyString(file, "Mail file");
+    return dependencies.assistants?.open(name);
+  });
+  ipc.handle("assistants:choose-folder", async () => {
+    const chosen = await dependencies.chooseDirectory(dependencies.pcRoots.info().effective.drive ?? undefined);
+    if (chosen) await dependencies.settings.update({ general: { assistantMailboxDir: chosen } });
+  });
+  ipc.handle("assistants:clear-folder", async () => {
+    await dependencies.settings.update({ general: { assistantMailboxDir: null } });
+  });
+  ipc.handle("system-map:read", () => dependencies.systemMap?.read() ?? MISSING_SYSTEM_MAP);
+  ipc.handle("system-map:open", (_event, id: unknown) => {
+    const name = nonEmptyString(id, "System note");
+    return dependencies.systemMap?.open(name);
+  });
   ipc.handle("remote-control:snapshot", () => dependencies.remoteControl?.snapshot() ?? EMPTY_REMOTE_CONTROL_SNAPSHOT);
   ipc.handle("handoff:local", () => dependencies.handoff?.local() ?? emptyLocalHandoffSnapshot());
   ipc.handle("handoff:drive-status", () => dependencies.handoff?.driveStatus() ?? emptyDriveStatus());

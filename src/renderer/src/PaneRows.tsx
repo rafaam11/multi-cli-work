@@ -155,7 +155,7 @@ export interface DocumentRowProps extends PaneRowCommonProps {
 
 /**
  * A file, diff, commit graph or pull request. A sibling pair of buttons inside the row, not a
- * button nesting a button (invalid HTML — the trap `.brand-block`'s toggle hit before), so 닫기
+ * button nesting a button (invalid HTML), so 닫기
  * can sit on the same line as 열기.
  */
 export function DocumentRow({

@@ -264,6 +264,17 @@ button:focus-visible {
   outline-offset: 1px;
 }
 
+/* 화면 낭독기에는 남기고 눈에는 보이지 않게. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /*
  * Hover, selection and state tints ease in rather than snap. Colour and shadow only — nothing here
  * touches layout. Kept above the components' own rules so each still owns its full rule body.
@@ -322,18 +333,53 @@ button:focus-visible {
   user-select: none;
 }
 
+.title-bar-start,
 .title-bar-menus {
   display: flex;
   height: 100%;
   align-items: center;
-  padding-left: 10px;
 }
 
-.title-bar-icon {
+.title-bar-start {
+  gap: 6px;
+  padding-left: 6px;
+}
+
+.title-bar-home {
   display: inline-flex;
+  height: 24px;
   align-items: center;
-  padding-right: 10px;
-  color: var(--blue);
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  color: var(--text);
+  background: transparent;
+  font: var(--type-ui-semibold);
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.title-bar-home:hover {
+  background: var(--surface-hover);
+}
+
+.title-bar-home[aria-current="page"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  background: var(--surface-accent);
+}
+
+.title-bar-home-count {
+  min-width: 16px;
+  padding: 0 5px;
+  border-radius: 8px;
+  color: var(--on-warning);
+  background: var(--amber);
+  font: var(--type-caption-semibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
 }
 
 .title-bar-menu-anchor {
@@ -756,7 +802,6 @@ body.sidebar-resizing {
   pointer-events: none;
 }
 
-.project-sidebar.collapsed .brand-copy,
 .project-sidebar.collapsed .registry-warning,
 .project-sidebar.collapsed .update-badge,
 .project-sidebar.collapsed .sidebar-footer {
@@ -793,7 +838,7 @@ body.sidebar-resizing {
 
 /*
  * The row is a wrapper, not a button: the caret opens the pane list and the rest opens the
- * workspace, and a button inside a button is invalid HTML (the trap `.brand-block` hit first).
+ * workspace, and a button inside a button is invalid HTML.
  * Both live here so the drop target and the hover tint stay one rectangle.
  */
 .workspace-shelf-row {
@@ -1003,21 +1048,14 @@ body.sidebar-resizing {
   box-shadow: 0 0 0 2px var(--sidebar);
 }
 
-.project-sidebar.collapsed .sidebar-top-row {
-  flex-direction: column;
-  min-height: 0;
-  gap: 8px;
-  padding: 10px 0;
+.sidebar-rail-top {
+  display: grid;
+  grid-row: 1;
+  place-items: center;
+  padding-top: 8px;
 }
 
-.project-sidebar.collapsed .brand-block {
-  flex: 0 0 auto;
-  height: auto;
-  padding: 0;
-  justify-content: center;
-}
-
-.project-sidebar.collapsed .sidebar-collapse-toggle {
+.project-sidebar .sidebar-collapse-toggle {
   margin-right: 0;
 }
 
@@ -1026,22 +1064,6 @@ body.sidebar-resizing {
   align-items: center;
   min-height: 62px;
   border-bottom: 1px solid var(--line);
-}
-
-.brand-block {
-  display: flex;
-  flex: 1 1 auto;
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
-  height: 100%;
-  padding: 11px 14px;
-  border: 0;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
 .sidebar-collapse-toggle {
@@ -1193,13 +1215,6 @@ body.sidebar-resizing {
   padding: 8px 8px 0;
   min-width: 0;
   flex-wrap: wrap;
-}
-
-.git-toolbar-secondary {
-  display: flex;
-  flex: 1 1 0;
-  min-width: 0;
-  gap: 4px;
 }
 
 .git-dropdown-anchor {
@@ -1627,8 +1642,6 @@ body.sidebar-resizing {
 }
 
 @container (max-width: 310px) {
-  .git-toolbar > .git-dropdown-anchor { flex-basis: 100%; }
-  .git-toolbar-secondary { flex-basis: 100%; }
   .git-sync-row .command-button { flex: 1 1 calc(33% - 4px); }
   .git-ahead-behind { flex-basis: 100%; }
 }
@@ -1942,53 +1955,9 @@ body.sidebar-resizing {
   color: var(--red);
 }
 
-.brand-block:hover {
-  background: var(--surface-hover);
-}
-
-.brand-block.selected {
-  background: var(--surface-hover);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-.brand-mark {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
-  place-items: center;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  color: var(--teal);
-  background: var(--surface-accent);
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--teal) 72%, transparent);
-}
-
-.brand-copy,
 .workspace-copy,
 .project-copy {
   min-width: 0;
-}
-
-.brand-block h1 {
-  margin: 0;
-  overflow: hidden;
-  font: var(--type-panel-title);
-  letter-spacing: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.brand-context {
-  display: block;
-  margin-top: 2px;
-  color: var(--quiet);
-  font-family: "Cascadia Code", Consolas, monospace;
-  font-size: var(--type-caption-size);
-  letter-spacing: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /*
@@ -3267,8 +3236,6 @@ select.text-field:not([size]) { height: 28px; }
   flex-direction: column;
 }
 
-.worktree-create-dialog form,
-.worktree-create-dialog label,
 .work-project-create-dialog form,
 .work-project-create-dialog label {
   display: flex;
@@ -3276,7 +3243,6 @@ select.text-field:not([size]) { height: 28px; }
   flex-direction: column;
 }
 
-.worktree-create-dialog form,
 .work-project-create-dialog form { gap: 12px; }
 
 .work-project-create-dialog { width: min(460px, calc(100vw - 48px)); }
@@ -3300,9 +3266,8 @@ select.text-field:not([size]) { height: 28px; }
   list-style: none;
 }
 .work-project-import-parent { color: var(--muted); }
-.worktree-create-dialog select { min-width: 0; }
-.worktree-mode-tabs { display: flex; gap: 4px; margin-bottom: 12px; }
-.worktree-path-preview { overflow-wrap: anywhere; }
+.work-project-mode-tabs { display: flex; gap: 4px; margin-bottom: 12px; }
+.work-project-name-preview { overflow-wrap: anywhere; }
 
 .worktree-row:hover {
   background: var(--surface-hover);
@@ -5068,11 +5033,6 @@ select.text-field:not([size]) { height: 28px; }
 
 .new-session-row:hover {
   background: var(--surface-hover);
-}
-
-.new-session-row.worktree-row {
-  padding-left: 16px;
-  color: var(--muted);
 }
 
 .new-session-row-name {
@@ -6993,55 +6953,6 @@ select.text-field:not([size]) { height: 28px; }
   margin-bottom: 0;
 }
 
-.folder-start-worktrees {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.folder-start-worktree {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  color: var(--text);
-  background: none;
-  font-size: var(--type-ui-size);
-  text-align: left;
-  cursor: pointer;
-}
-
-.folder-start-worktree:hover:not(:disabled) {
-  background: var(--surface-hover);
-}
-
-.folder-start-worktree.current {
-  border-color: var(--line-strong);
-  background: var(--surface-raised);
-  cursor: default;
-}
-
-.folder-start-worktree-branch {
-  flex: 1 1 auto;
-  overflow: hidden;
-  font-family: "Cascadia Code", Consolas, monospace;
-  font-size: var(--type-secondary-size);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.folder-start-worktree-note {
-  flex: 0 0 auto;
-  color: var(--quiet);
-  font-size: var(--type-caption-size);
-}
-
 .folder-start-shortcuts {
   display: grid;
   gap: 6px;
@@ -7104,78 +7015,6 @@ select.text-field:not([size]) { height: 28px; }
   margin: 0;
   color: var(--quiet);
   font-size: var(--type-secondary-size);
-}
-
-.detail-worktrees {
-  display: grid;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* The row carries the context menu, so it has to stretch as wide as the button it wraps. */
-.detail-worktree-row {
-  display: flex;
-}
-
-.detail-worktree {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  width: 100%;
-  min-height: 28px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  color: var(--text);
-  background: none;
-  font-size: var(--type-ui-size);
-  text-align: left;
-  cursor: pointer;
-}
-
-.detail-worktree:hover:not(:disabled) {
-  background: var(--surface-hover);
-}
-
-.detail-worktree.current {
-  border-color: var(--line-strong);
-  background: var(--surface-raised);
-  cursor: default;
-}
-
-.detail-worktree-branch {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-family: "Cascadia Code", Consolas, monospace;
-  font-size: var(--type-secondary-size);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* Pushed to the far edge so the counts line up down the list however long a branch name runs. */
-.detail-worktree-meta {
-  flex: 0 0 auto;
-  margin-left: auto;
-  color: var(--quiet);
-  font-size: var(--type-caption-size);
-}
-
-.detail-worktree-note {
-  flex: 0 0 auto;
-  color: var(--quiet);
-  font-size: var(--type-caption-size);
-}
-
-.detail-worktree-warning {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0 0 8px;
-  color: var(--amber);
-  font-size: var(--type-caption-size);
 }
 
 .detail-empty-sessions {
@@ -7268,82 +7107,6 @@ select.text-field:not([size]) { height: 28px; }
   margin: 0 0 8px;
   color: var(--danger-text);
   font-size: var(--type-caption-size);
-}
-
-.detail-scripts-hint {
-  margin: 0 0 10px;
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
-.detail-scripts-hint code {
-  font-family: var(--font-family-mono);
-  font-size: var(--type-caption-size);
-}
-
-.detail-scripts-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 10px;
-  color: var(--muted);
-  font: var(--type-secondary-semibold);
-}
-
-.detail-scripts-field textarea {
-  width: 100%;
-  padding: 7px 9px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--text);
-  background: var(--surface-raised);
-  font-family: var(--font-family-mono);
-  font-size: var(--type-secondary-size);
-  resize: vertical;
-}
-
-.detail-scripts-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.detail-scripts-timeout {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-right: auto;
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
-.detail-scripts-timeout input {
-  width: 72px;
-  padding: 3px 6px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--text);
-  background: var(--surface-raised);
-}
-
-.detail-scripts-saved {
-  color: var(--green);
-  font: var(--type-caption);
-}
-
-.confirm-dialog-output {
-  max-height: 160px;
-  margin: 0 0 16px;
-  padding: 8px;
-  overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--text);
-  background: var(--bg);
-  font: 400 var(--type-caption-size) / 1.4 var(--font-family-mono);
-  white-space: pre-wrap;
-  word-break: break-all;
 }
 
 .detail-memo-label {
@@ -8231,7 +7994,6 @@ select.text-field:not([size]) { height: 28px; }
 }
 
 @media (max-width: 680px) {
-  .brand-context,
   .project-path,
   .workspace-path,
   .command-button span {

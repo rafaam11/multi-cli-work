@@ -203,13 +203,13 @@ function Phone({ connection }: { connection: RemoteConnection }) {
       connection.requestCatalog();
       newSheet.open();
     });
-  const startNewSession = (projectId: string, kind: string, worktreeId: string | null) => {
+  const startNewSession = (projectId: string, kind: string) => {
     // 보이는 터미널이 잰 격자가 있으면 그것을, 없으면 새 터미널이 설 자리를 DOM에서 재어 어림한다.
     const measured = measuredRef.current;
     const area = measured || !appRef.current ? null : measureTerminalSlot(appRef.current);
     const grid = startSize({ measured, area, fontSize, lineHeight: PHONE_LINE_HEIGHT });
     // 시트를 먼저 닫는다 — 닫는 뒤로가기가 새 세션 화면 항목을 지우지 않게.
-    newSheet.close(() => client.send({ type: "create", projectId, kind, ...(worktreeId ? { worktreeId } : {}), ...(grid ?? {}) }));
+    newSheet.close(() => client.send({ type: "create", projectId, kind, ...(grid ?? {}) }));
   };
   const jumpToWaiting = () => {
     const next = nextAwaiting(visible, openId);

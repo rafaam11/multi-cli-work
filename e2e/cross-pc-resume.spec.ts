@@ -109,7 +109,7 @@ process.stdin.resume();
       ...Object.fromEntries([
         ["REGISTRY_PATH", "projects.json"], ["WORKSPACE_PATH", "workspace.json"],
         ["AGENTS_PATH", "agents.json"], ["WORK_PROJECTS_PATH", "work-projects.json"],
-        ["WORKTREES_PATH", "worktrees.json"], ["WORKTREE_SCRIPTS_PATH", "scripts.json"],
+        ["WORKTREES_PATH", "worktrees.json"],
         ["PROJECT_TAGS_PATH", "tags.json"], ["PR_REVIEWS_PATH", "reviews.json"],
         ["CLAUDE_CONFIG_DIR", "claude-config"], ["CLAUDE_PROJECTS_DIR", "claude-projects"],
         ["CODEX_SESSIONS_DIR", "codex-sessions"],
