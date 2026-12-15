@@ -14,4 +14,6 @@ contextBridge.exposeInMainWorld("McwShell", {
   },
   unpaired: () => ipcRenderer.send("remote-shell:unpaired"),
   backToHosts: () => ipcRenderer.send("remote-shell:back"),
+  // 쓰기만 연다. 이 페이지는 다른 PC가 준 것이라 이 PC의 클립보드를 읽게 하지 않는다.
+  copyText: (text: string) => ipcRenderer.send("remote-shell:copy", text),
 });

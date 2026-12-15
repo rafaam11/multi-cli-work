@@ -74,7 +74,7 @@ function setup(pairing: HostPairing | null = PAIRING, saved: SavedWindowBounds |
   };
   const workAreas = vi.fn(() => [{ x: 0, y: 0, width: 1920, height: 1040 }]);
   const fakes: Array<ReturnType<typeof fakeWindow>> = [];
-  const channels = new Map<string, (event: RemoteShellEvent) => void>();
+  const channels = new Map<string, (event: RemoteShellEvent, ...args: unknown[]) => void>();
   const createWindow = vi.fn((_options: Electron.BrowserWindowConstructorOptions) => {
     const fake = fakeWindow(100 + fakes.length);
     fakes.push(fake);
@@ -82,6 +82,7 @@ function setup(pairing: HostPairing | null = PAIRING, saved: SavedWindowBounds |
   });
   const onUnpaired = vi.fn(async (_hostId: string) => undefined);
   const showMainWindow = vi.fn();
+  const writeClipboard = vi.fn((_text: string) => undefined);
   const windows = new RemoteWindows({
     createWindow,
     ipc: { on: (channel, listener) => channels.set(channel, listener) },
@@ -89,15 +90,16 @@ function setup(pairing: HostPairing | null = PAIRING, saved: SavedWindowBounds |
     pairing: vi.fn(async () => pairing),
     onUnpaired,
     showMainWindow,
+    writeClipboard,
     bounds,
     workAreas,
   });
-  const ask = (channel: string, event: Omit<RemoteShellEvent, "returnValue">) => {
+  const ask = (channel: string, event: Omit<RemoteShellEvent, "returnValue">, ...args: unknown[]) => {
     const full: RemoteShellEvent = { ...event };
-    channels.get(channel)!(full);
+    channels.get(channel)!(full, ...args);
     return full.returnValue;
   };
-  return { windows, fakes, createWindow, onUnpaired, showMainWindow, ask, bounds, workAreas };
+  return { windows, fakes, createWindow, onUnpaired, showMainWindow, writeClipboard, ask, bounds, workAreas };
 }
 
 const HOST_FRAME = { url: "http://100.64.0.9:47821/mobile/", parent: null };
@@ -307,6 +309,52 @@ describe("RemoteWindows", () => {
     expect(fakes[0]!.window.close).toHaveBeenCalled();
     // 닫힌 창은 더 이상 토큰을 받지 못한다.
     expect(ask(REMOTE_SHELL_CHANNELS.pairing, { sender: { id: 100 }, senderFrame: HOST_FRAME })).toBe("");
+  });
+
+  describe("a page that asks to copy text", () => {
+    const HOST = { sender: { id: 100 }, senderFrame: HOST_FRAME };
+    const MEBIBYTE = 1024 * 1024;
+
+    async function focusedWindow() {
+      const all = setup();
+      await all.windows.open("host-1");
+      all.fakes[0]!.window.isFocused.mockReturnValue(true);
+      const copy = (event: Omit<RemoteShellEvent, "returnValue">, ...args: unknown[]) =>
+        all.ask(REMOTE_SHELL_CHANNELS.copy, event, ...args);
+      return { ...all, copy };
+    }
+
+    it("puts the text on this PC's clipboard", async () => {
+      const { copy, writeClipboard } = await focusedWindow();
+      copy(HOST, "한글\nabc");
+      expect(writeClipboard).toHaveBeenCalledExactlyOnceWith("한글\nabc");
+    });
+
+    it("is refused unless it is the host's own main frame", async () => {
+      const { copy, writeClipboard } = await focusedWindow();
+      copy({ ...HOST, senderFrame: { url: "http://evil.example/", parent: null } }, "x");
+      copy({ ...HOST, senderFrame: { ...HOST_FRAME, parent: {} } }, "x");
+      copy({ ...HOST, senderFrame: null }, "x");
+      copy({ ...HOST, sender: { id: 999 } }, "x");
+      expect(writeClipboard).not.toHaveBeenCalled();
+    });
+
+    it("is refused while the user is not in that window", async () => {
+      const { copy, writeClipboard, fakes } = await focusedWindow();
+      fakes[0]!.window.isFocused.mockReturnValue(false);
+      copy(HOST, "x");
+      expect(writeClipboard).not.toHaveBeenCalled();
+    });
+
+    it("is refused when it does not send a text of at most 1 MiB", async () => {
+      const { copy, writeClipboard } = await focusedWindow();
+      copy(HOST);
+      copy(HOST, { text: "x" });
+      copy(HOST, "a".repeat(MEBIBYTE + 1));
+      expect(writeClipboard).not.toHaveBeenCalled();
+      copy(HOST, "a".repeat(MEBIBYTE));
+      expect(writeClipboard).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("goes back to the main window on request", async () => {

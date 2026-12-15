@@ -232,6 +232,89 @@ describe("TerminalView", () => {
     expect(sentOf("write").map((message) => (message as { data: string }).data)).toEqual(["\x1b[?1;2c", "a"]);
   });
 
+  describe("text a program copies (OSC 52)", () => {
+    /** "copied" */
+    const COPY = "c;Y29waWVk";
+    /** 마우스를 받는 프로그램 위에서 버튼을 놓았다는 SGR 보고. */
+    const MOUSE_RELEASE = "\x1b[<0;10;5m";
+
+    it("reports the text after this view sent input, even while another device owns the size", async () => {
+      const { client, deliver } = fakeClient();
+      const onProgramCopy = vi.fn();
+      const onMode = vi.fn();
+      render(view({ client, variant: "desk", onProgramCopy, onMode }));
+      attached(deliver, "desktop");
+      sized(deliver, "desktop");
+      await replayDrawn();
+      const terminal = terminals.at(-1)!;
+      act(() => terminal.emitData(MOUSE_RELEASE));
+      act(() => terminal.emitOsc(52, COPY));
+      expect(onMode).toHaveBeenLastCalledWith("yielded", "desktop");
+      expect(onProgramCopy).toHaveBeenCalledExactlyOnceWith("copied");
+    });
+
+    it("ignores copies in the replayed history", () => {
+      const { client, deliver } = fakeClient();
+      const onProgramCopy = vi.fn();
+      render(view({ client, variant: "desk", onProgramCopy }));
+      const terminal = terminals.at(-1)!;
+      // 붙기 전에 보낸 입력이 있어도 지난 출력의 복사는 지금 한 것이 아니다.
+      act(() => terminal.emitData("a"));
+      xtermHarness.hold = true;
+      attached(deliver, "desktop");
+      act(() => terminal.emitOsc(52, COPY));
+      expect(onProgramCopy).not.toHaveBeenCalled();
+    });
+
+    it("ignores a copy that this view did not cause within the last 5 seconds", async () => {
+      const { client, deliver } = fakeClient();
+      const onProgramCopy = vi.fn();
+      render(view({ client, variant: "desk", onProgramCopy }));
+      attached(deliver, "desktop");
+      await replayDrawn();
+      const terminal = terminals.at(-1)!;
+      act(() => terminal.emitOsc(52, COPY));
+      expect(onProgramCopy).not.toHaveBeenCalled();
+
+      const now = vi.spyOn(Date, "now").mockReturnValue(1_000_000);
+      try {
+        act(() => terminal.emitData(MOUSE_RELEASE));
+        now.mockReturnValue(1_005_001);
+        act(() => terminal.emitOsc(52, COPY));
+        expect(onProgramCopy).not.toHaveBeenCalled();
+        now.mockReturnValue(1_005_000);
+        act(() => terminal.emitOsc(52, COPY));
+        expect(onProgramCopy).toHaveBeenCalledTimes(1);
+      } finally {
+        now.mockRestore();
+      }
+    });
+
+    it("does not report a request it cannot use", async () => {
+      const { client, deliver } = fakeClient();
+      const onProgramCopy = vi.fn();
+      render(view({ client, variant: "desk", onProgramCopy }));
+      attached(deliver, "desktop");
+      await replayDrawn();
+      const terminal = terminals.at(-1)!;
+      act(() => terminal.emitData(MOUSE_RELEASE));
+      act(() => terminal.emitOsc(52, "c;?"));
+      expect(onProgramCopy).not.toHaveBeenCalled();
+    });
+
+    it("leaves the phone alone", async () => {
+      const { client, deliver } = fakeClient();
+      const onProgramCopy = vi.fn();
+      render(view({ client, variant: "phone", onProgramCopy }));
+      attached(deliver, "desktop");
+      await replayDrawn();
+      const terminal = terminals.at(-1)!;
+      act(() => terminal.emitData(MOUSE_RELEASE));
+      act(() => terminal.emitOsc(52, COPY));
+      expect(onProgramCopy).not.toHaveBeenCalled();
+    });
+  });
+
   it("does not claim on a click that ends a selection", () => {
     const { client, deliver, sentOf } = fakeClient();
     render(view({ client }));

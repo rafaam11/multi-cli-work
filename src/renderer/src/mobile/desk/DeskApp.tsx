@@ -4,6 +4,7 @@ import { RemoteRoot, type RemoteConnection } from "../core/RemoteRoot";
 import type { SizeMode, TerminalGrid } from "../core/size-policy";
 import { startSize } from "../core/start-size";
 import { TerminalView, type TerminalViewHandle } from "../core/TerminalView";
+import { copyText } from "../copy-text";
 import { MobileFlowView } from "../flow/MobileFlowView";
 import { listOrder, SessionList, useFolderCollapse } from "../list/SessionList";
 import { awaitingCount, nextAwaiting } from "../session-list-model";
@@ -107,6 +108,15 @@ function Desk({ connection }: { connection: RemoteConnection }) {
   };
 
   const focusTerminal = () => terminalRef.current?.focus();
+  const copyFromProgram = (text: string) => {
+    if (bridge?.copyText) {
+      bridge.copyText(text);
+      return;
+    }
+    // 옛 버전 셸에는 이 기능이 없다 — 페이지 안에서 복사하고, 그때 빼앗긴 포커스를 터미널로 되돌린다.
+    copyText(text);
+    focusTerminal();
+  };
 
   const run = (command: DeskCommand) => {
     switch (command.type) {
@@ -300,6 +310,7 @@ function Desk({ connection }: { connection: RemoteConnection }) {
                 const sessionId = openSession.id;
                 setReadyId((current) => (ready ? sessionId : current === sessionId ? null : current));
               }}
+              onProgramCopy={copyFromProgram}
             />
           </div>
         ) : (

@@ -8,7 +8,11 @@ export const REMOTE_SHELL_CHANNELS = {
   pairing: "remote-shell:pairing",
   unpaired: "remote-shell:unpaired",
   back: "remote-shell:back",
+  copy: "remote-shell:copy",
 } as const;
+
+/** 원격 페이지가 한 번에 클립보드에 넣을 수 있는 글자 수. */
+const MAX_COPY_LENGTH = 1024 * 1024;
 
 /** ipcMain 이벤트에서 여기서 보는 부분. */
 export interface RemoteShellEvent {
@@ -19,13 +23,15 @@ export interface RemoteShellEvent {
 
 export interface RemoteWindowsOptions {
   createWindow(options: BrowserWindowConstructorOptions): BrowserWindow;
-  ipc: { on(channel: string, listener: (event: RemoteShellEvent) => void): unknown };
+  ipc: { on(channel: string, listener: (event: RemoteShellEvent, ...args: unknown[]) => void): unknown };
   /** out/preload/remote-shell.js */
   preloadPath: string;
   pairing(hostId: string): Promise<HostPairing | null>;
   /** 호스트가 이 기기의 토큰을 거절했다. */
   onUnpaired(hostId: string): Promise<void>;
   showMainWindow(): void;
+  /** 이 PC의 클립보드에 쓴다. */
+  writeClipboard(text: string): void;
   /** 호스트별 창 위치·크기. 없으면 기억하지 않는다. */
   bounds?: WindowBoundsStore;
   /** 지금 연결된 화면들의 작업 영역. 저장된 위치가 아직 화면 안인지 가리는 데 쓴다. */
@@ -100,6 +106,12 @@ export class RemoteWindows {
       if (!entry) return;
       this.closeWindow(entry);
       this.options.showMainWindow();
+    });
+    options.ipc.on(REMOTE_SHELL_CHANNELS.copy, (event, text) => {
+      // 사용자가 그 창을 쓰고 있을 때만 받는다 — 뒤에 있는 창이 다른 앱에서 복사한 것을 덮어쓰지 못하게.
+      if (!this.trusted(event)?.window.isFocused()) return;
+      if (typeof text !== "string" || text.length > MAX_COPY_LENGTH) return;
+      this.options.writeClipboard(text);
     });
   }
 

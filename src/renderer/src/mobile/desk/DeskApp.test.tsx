@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemoteSessionSummary } from "@shared/remote-types";
-import { answerReconnect, fitHarness, resetFakes, searchHarness, terminals } from "../core/test-fakes";
+import { answerReconnect, fitHarness, resetFakes, searchHarness, terminals, xtermHarness } from "../core/test-fakes";
 import DeskApp from "./DeskApp";
 
 vi.mock("@xterm/xterm", () => import("../core/test-fakes").then((m) => m.xtermModule));
@@ -146,6 +146,49 @@ describe("DeskApp", () => {
     expect(items.map((item) => item.textContent)).toEqual(["호스트 목록"]);
     fireEvent.click(items[0]!);
     expect(backToHosts).toHaveBeenCalledTimes(1);
+  });
+
+  describe("when the program in the terminal copies text", () => {
+    /** 이 화면에서 끌기를 놓았고, 프로그램이 고른 글("copied")을 OSC 52로 냈다. */
+    async function programCopies() {
+      start("#session=s1");
+      attached("s1");
+      await act(async () => {});
+      const terminal = terminals.at(-1)!;
+      xtermHarness.focus.mockClear();
+      act(() => terminal.emitData("\x1b[<0;10;5m"));
+      act(() => terminal.emitOsc(52, "c;Y29waWVk"));
+    }
+    /** jsdom에는 execCommand가 없다. 복사하는 순간 골라져 있는 글을 적는다. */
+    function recordExecCommand() {
+      const copied: string[] = [];
+      const execCommand = vi.fn(() => {
+        const area = document.querySelector<HTMLTextAreaElement>("textarea[readonly]")!;
+        copied.push(area.value.slice(area.selectionStart, area.selectionEnd));
+        return true;
+      });
+      Object.defineProperty(document, "execCommand", { configurable: true, value: execCommand });
+      return copied;
+    }
+    afterEach(() => {
+      delete (document as unknown as { execCommand?: unknown }).execCommand;
+    });
+
+    it("hands the text to the shell", async () => {
+      const copyText = vi.fn();
+      Object.assign((window as unknown as { McwShell: object }).McwShell, { copyText });
+      const copied = recordExecCommand();
+      await programCopies();
+      expect(copyText).toHaveBeenCalledExactlyOnceWith("copied");
+      expect(copied).toEqual([]);
+    });
+
+    it("copies through the page and refocuses the terminal when the shell is too old to copy", async () => {
+      const copied = recordExecCommand();
+      await programCopies();
+      expect(copied).toEqual(["copied"]);
+      expect(xtermHarness.focus).toHaveBeenCalled();
+    });
   });
 
   it("opens the session from #session= and replaces the hash when switching, without history entries", () => {

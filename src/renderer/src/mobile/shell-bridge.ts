@@ -10,6 +10,8 @@ export interface ShellBridge {
   viewingSession?(sessionId: string, generation: number): void;
   /** 데스크톱 셸이 "desktop"을 알린다. 없는 셸(Android·옛 preload)도 받는다. */
   platform?: string;
+  /** 글을 이 PC의 클립보드에 넣는다. 데스크톱 셸에만 있고, 옛 preload에는 없다. */
+  copyText?(text: string): void;
 }
 
 interface RawShell {
@@ -20,6 +22,7 @@ interface RawShell {
   isForeground?(): boolean;
   viewingSession?(sessionId: string, generation: number): void;
   platform?(): string;
+  copyText?(text: string): void;
 }
 
 function isRawShell(value: unknown): value is RawShell {
@@ -54,5 +57,6 @@ export function readShellBridge(target: { McwShell?: unknown }): ShellBridge | n
     ...(typeof shell.isForeground === "function" ? { isForeground: () => shell.isForeground!() } : {}),
     ...(typeof shell.platform === "function" ? { platform: shell.platform() } : {}),
     ...(typeof shell.viewingSession === "function" ? { viewingSession: (id: string, generation: number) => shell.viewingSession!(id, generation) } : {}),
+    ...(typeof shell.copyText === "function" ? { copyText: (text: string) => shell.copyText!(text) } : {}),
   };
 }
