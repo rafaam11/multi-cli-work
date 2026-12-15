@@ -1,5 +1,7 @@
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
 import editorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
+// editor.api.js는 아이콘 글꼴을 싣지 않는다. 없으면 diff 여백의 +/− 표시가 빈 네모로 그려진다.
+import "monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css";
 
 // The app only renders read-only plaintext diffs, so one editor worker is the complete worker set.
 self.MonacoEnvironment = {
