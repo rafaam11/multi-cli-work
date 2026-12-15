@@ -12,6 +12,7 @@ import type {
 } from "../shared/api-types";
 import {
   CATEGORY_CODE_PATTERN,
+  MAX_CATEGORY_NAME_LENGTH,
   MAX_FAN_OUT_TEMPLATES,
   PC_ROOT_KEYS,
   MAX_FAN_OUT_TEMPLATE_NAME_LENGTH,
@@ -42,6 +43,7 @@ import {
   folderTemplatePathError,
   type ProjectFolderTemplate,
 } from "../shared/folder-template";
+import type { DriveAlignChoices, DriveAlignRequest } from "../shared/drive-types";
 import type { FileExplorerTarget } from "../shared/file-explorer-types";
 import type {
   PullRequestListQuery,
@@ -244,6 +246,51 @@ export function validateWorkProjectPatch(value: unknown): WorkProjectMetadataUpd
     "Work project patch",
   );
   return patch as WorkProjectMetadataUpdate;
+}
+
+/** 업무 프로젝트 id → 직접 고른 드라이브 폴더 이름(null은 고른 것을 지움). */
+export function validateDriveAlignChoices(value: unknown): DriveAlignChoices {
+  if (!isRecord(value)) throw new Error("Drive align choices must be an object");
+  return Object.fromEntries(
+    Object.entries(value).map(([id, folder]) => [id, folder === null ? null : nonEmptyString(folder, "Drive align folder")]),
+  );
+}
+
+export function validateDriveAlignRequest(value: unknown): DriveAlignRequest {
+  const request = exactObject(value, ["projects", "categories", "removeUnusedCategories"], "Drive align request");
+  if (!Array.isArray(request.projects)) throw new Error("Drive align projects must be an array");
+  if (!Array.isArray(request.categories)) throw new Error("Drive align categories must be an array");
+  const ids = new Set<string>();
+  const projects = request.projects.map((entry) => {
+    const project = exactObject(entry, ["workProjectId", "folder"], "Drive align project");
+    const workProjectId = nonEmptyString(project.workProjectId, "Work project id");
+    if (ids.has(workProjectId)) throw new Error(`Drive align project ${workProjectId} is listed twice`);
+    ids.add(workProjectId);
+    return { workProjectId, folder: nonEmptyString(project.folder, "Drive align folder") };
+  });
+  const codes = new Set<string>();
+  const names = new Set<string>();
+  const categories = request.categories.map((entry) => {
+    const category = exactObject(entry, ["code", "name"], "Drive align category");
+    const { code } = category;
+    if (typeof code !== "string" || !CATEGORY_CODE_PATTERN.test(code) || codes.has(code)) {
+      throw new Error("Drive align category code must be a unique letter A-Z");
+    }
+    codes.add(code);
+    if (typeof category.name !== "string") throw new Error("Drive align category name must be a string");
+    const name = category.name.trim();
+    if (name.length > MAX_CATEGORY_NAME_LENGTH) {
+      throw new Error(`구분 이름은 ${MAX_CATEGORY_NAME_LENGTH}자까지 쓸 수 있습니다: ${name}`);
+    }
+    if (name.length > 0 && names.has(name)) throw new Error(`구분 이름이 겹칩니다: ${name}`);
+    names.add(name);
+    return { code, name };
+  });
+  return {
+    projects,
+    categories,
+    removeUnusedCategories: booleanValue(request.removeUnusedCategories, "removeUnusedCategories"),
+  };
 }
 
 export function memberRole(value: unknown): WorkProjectRole {

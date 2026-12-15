@@ -35,6 +35,8 @@ import {
   validateRemoteHostAdd,
   validateRemoteMirror,
   validateSettingsPatch,
+  validateDriveAlignChoices,
+  validateDriveAlignRequest,
   validatePullRequestQuery,
   validateReviewFinishRequest,
   validateReviewAnnotationInput,
@@ -47,6 +49,7 @@ import { assertNotReviewSession } from "./terminal/review-guard";
 import { isHumanTerminalInput } from "./terminal/human-input";
 import { driveKindLabel, isDriveKind } from "../shared/drive-kind";
 import { findFolderTemplate } from "../shared/folder-template";
+import type { DriveAlignChoices } from "../shared/drive-types";
 import { PC_ROOT_KEYS, type PcRootKey } from "../shared/settings-types";
 import type { WorkProjectRole } from "../shared/work-project-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
@@ -62,6 +65,7 @@ import {
   driveProjectStatus,
   scanDriveFolders,
 } from "./projects/drive-service";
+import { planDriveAlign, resolveDriveAlign } from "./projects/drive-align";
 
 export type { IpcRegistrar } from "./ipc-gateways";
 
@@ -409,6 +413,39 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     const legacy = status.legacyDocs.find((entry) => entry.projectId === id);
     if (!legacy?.suggestedPath) throw new Error("드라이브에 옮겨 갈 폴더가 없습니다");
     return selectedProject(await dependencies.projectService.relinkProject(id, legacy.suggestedPath), id);
+  });
+  // 드라이브 체계를 고친 뒤 업무 프로젝트 이름·구분·폴더 경로를 드라이브에 맞춘다. 화면이 본 계획을 믿지 않고
+  // 적용할 때 다시 계산하며, 하나라도 어긋나면 쓰기 전에 멈춘다.
+  const driveAlignPlan = async (choicesFor: (workProjectIds: string[]) => DriveAlignChoices) => {
+    const { workProjects } = await dependencies.readWorkProjectRegistry();
+    const { registry } = await dependencies.readRegistry();
+    return planDriveAlign({
+      root: driveRoot(),
+      categories: dependencies.settings.get().projects.categories,
+      workProjects: Object.values(workProjects),
+      projects: registry.projects,
+      choices: choicesFor(Object.keys(workProjects)),
+    });
+  };
+  ipc.handle("drive:align-plan", (_event, value: unknown) => {
+    const choices = validateDriveAlignChoices(value);
+    return driveAlignPlan(() => choices);
+  });
+  ipc.handle("drive:align", async (_event, value: unknown) => {
+    const request = validateDriveAlignRequest(value);
+    requireDriveRoot();
+    const chosen = new Map(request.projects.map(({ workProjectId, folder }) => [workProjectId, folder]));
+    // 고르지 않은 업무 프로젝트는 폴더를 비워 둔다 — 옮겨 갈 경로를 먼저 차지하지 않게.
+    const plan = await driveAlignPlan((ids) => Object.fromEntries(ids.map((id) => [id, chosen.get(id) ?? null])));
+    const changes = resolveDriveAlign(plan, request, dependencies.settings.get().projects);
+    await dependencies.settings.update({ projects: changes.settings });
+    for (const { id, update } of changes.workProjects) {
+      await dependencies.workProjectService.updateWorkProjectMetadata(id, update);
+    }
+    for (const { projectId, to } of changes.relinks) await dependencies.projectService.relinkProject(projectId, to);
+    for (const { projectId, to } of changes.displayNames) {
+      await dependencies.projectService.updateProjectMetadata(projectId, { displayName: to });
+    }
   });
   ipc.handle("drive:reveal", async (_event, workProjectId: unknown, subfolder: unknown) => {
     const status = await driveStatusOf(workProjectId);

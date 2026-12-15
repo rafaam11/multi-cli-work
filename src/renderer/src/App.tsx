@@ -2,6 +2,7 @@ import type { AgentView } from "@shared/agent-types";
 import type { SlotViewState } from "@shared/app-state-types";
 import type { ProjectWorkspaceSnapshot, SessionAttention, TerminalSessionView } from "@shared/api-types";
 import { type FileExplorerTarget } from "@shared/file-explorer-types";
+import type { DriveAlignRequest } from "@shared/drive-types";
 import type { ActivePullRequestReview } from "@shared/github-types";
 import type { SharedProject } from "@shared/project-types";
 import type { WorkProjectRegistryV1, WorkProjectRole } from "@shared/work-project-types";
@@ -37,6 +38,7 @@ import { buildTitleBarMenus } from "./title-bar-menu";
 import { buildCommandItems, commandEnabled, NEW_SESSION_PREFIX, notificationsSnoozed, type CommandContext } from "./commands";
 import { TerminalContextMenu } from "./TerminalContextMenu";
 import { WorkProjectCreateDialog } from "./WorkProjectCreateDialog";
+import { DriveAlignDialog } from "./DriveAlignDialog";
 import { sortWorkProjects } from "./work-project-order";
 import { WorkProjectDetailPage } from "./WorkProjectDetailPage";
 import { WorkspaceHeader } from "./WorkspaceHeader";
@@ -209,6 +211,7 @@ export function App() {
   /** 설정을 특정 탭으로 열 때만 값이 있다. */
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
   const [workProjectCreateOpen, setWorkProjectCreateOpen] = useState(false);
+  const [driveAlignOpen, setDriveAlignOpen] = useState(false);
   const [driveRoot, setDriveRoot] = useState<DriveRootInfo>({ root: null, kind: "gdrive" });
   const [diffView, setDiffView] = useState<DiffViewState | null>(null);
   /** Each folder's saved grid, keyed by `folderViewKeyOf`. */
@@ -1101,6 +1104,23 @@ export function App() {
       setActionError(errorMessage(error));
     }
     if (createdId) selectWorkProject(createdId);
+  };
+
+  const alignDriveNames = async (request: DriveAlignRequest) => {
+    try {
+      await window.multiCliWork.drive.align(request);
+    } finally {
+      // 설정·업무 프로젝트·폴더를 차례로 저장하므로 중간에 실패해도 앞의 것은 바뀌어 있다.
+      const [settings, registry, projects] = await Promise.all([
+        window.multiCliWork.settings.get(),
+        window.multiCliWork.workProjects.list(),
+        window.multiCliWork.projects.list(),
+      ]);
+      setAppSettings(settings);
+      setWorkProjectRegistry(registry);
+      setSnapshot(projects);
+    }
+    setDriveAlignOpen(false);
   };
 
   const moveProjectToWorkProject = async (projectId: string, workProjectId: string | null) => {
@@ -2192,6 +2212,10 @@ export function App() {
         onToggleWorkProject={toggleWorkProject}
         onSelectWorkProject={selectWorkProject}
         onCreateWorkProject={createWorkProject}
+        onAlignDriveNames={() => {
+          setActionError(null);
+          setDriveAlignOpen(true);
+        }}
         onMoveProjectToWorkProject={(projectId, workProjectId) => void moveProjectToWorkProject(projectId, workProjectId)}
         sessions={sessions}
         agents={agents}
@@ -2836,6 +2860,14 @@ export function App() {
           folderTemplates={appSettings.projects.folderTemplates}
           onDone={(registry, createdId) => void handleWorkProjectsCreated(registry, createdId)}
           onClose={() => setWorkProjectCreateOpen(false)}
+        />
+      ) : null}
+      {driveAlignOpen ? (
+        <DriveAlignDialog
+          categories={appSettings.projects.categories}
+          defaultCategory={appSettings.projects.defaultCategory}
+          onApply={alignDriveNames}
+          onClose={() => setDriveAlignOpen(false)}
         />
       ) : null}
 

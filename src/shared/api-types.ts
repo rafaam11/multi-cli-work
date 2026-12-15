@@ -31,7 +31,14 @@ import type { AppSettings, AppSettingsPatch, PcRootKey } from "./settings-types"
 import type { DriveKind } from "./drive-kind";
 import type { PcRootsInfo } from "./pc-roots-types";
 import type { ProfileExportResult, ProfileImportPreview, ProfileImportResult } from "./profile-types";
-import type { DriveCreateOptions, DriveOverview, DriveProjectStatus } from "./drive-types";
+import type {
+  DriveAlignChoices,
+  DriveAlignPlan,
+  DriveAlignRequest,
+  DriveCreateOptions,
+  DriveOverview,
+  DriveProjectStatus,
+} from "./drive-types";
 import type { LinearFlowSummary, LinearKeyStatus } from "./linear-types";
 import type {
   RemoteAccessStatus,
@@ -443,6 +450,11 @@ export interface MultiCliWorkApi {
     importFolders(names: string[]): Promise<WorkProjectRegistryV1>;
     /** 드라이브 밖 문서 폴더를 제안된 드라이브 폴더로 옮겨 단다. */
     migrateDocs(workProjectId: string, projectId: string): Promise<SharedProject>;
+    /** 업무 프로젝트를 드라이브 폴더 이름에 맞추면 무엇이 바뀌는지 본다. 아무것도 쓰지 않는다. */
+    alignPlan(choices: DriveAlignChoices): Promise<DriveAlignPlan>;
+    /** 고른 업무 프로젝트의 이름·구분·폴더 경로를 드라이브에 맞춘다. 드라이브의 파일은 건드리지 않는다.
+     *  설정·업무 프로젝트·폴더 목록이 함께 바뀌므로 끝나면(중간에 실패해도) 셋 다 다시 읽는다. */
+    align(request: DriveAlignRequest): Promise<void>;
     /** 드라이브 폴더(또는 그 하위 폴더 하나)를 탐색기로 연다. */
     reveal(workProjectId: string, subfolder?: string): Promise<void>;
   };

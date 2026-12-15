@@ -5409,6 +5409,46 @@ select.text-field:not([size]) { height: 28px; }
   gap: 8px;
 }
 
+/* 드라이브 이름에 맞추기: 표 두 개가 함께 스크롤되고 버튼은 늘 보인다.
+   폭이 이기려면 .confirm-dialog보다 뒤에 있어야 한다. */
+.drive-align-dialog { width: min(920px, calc(100vw - 48px)); }
+
+.drive-align-dialog form { display: flex; flex-direction: column; gap: 12px; }
+
+.drive-align-body {
+  display: flex;
+  overflow: auto;
+  max-height: min(60vh, 640px);
+  flex-direction: column;
+  gap: 12px;
+}
+
+.drive-align-body p { margin: 0; }
+
+.drive-align-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--type-secondary);
+}
+
+.drive-align-table th,
+.drive-align-table td {
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.drive-align-table th {
+  color: var(--muted);
+  font: var(--type-caption-semibold);
+  white-space: nowrap;
+}
+
+.drive-align-table .text-field { width: 100%; }
+.drive-align-missing { color: var(--warning-text); }
+.drive-align-check { display: flex; align-items: center; gap: 6px; }
+
 .settings-dialog {
   display: flex;
   width: min(720px, calc(100vw - 48px));
