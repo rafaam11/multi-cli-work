@@ -48,6 +48,57 @@ export interface DriveProjectStatus {
   legacyDocs: DriveLegacyDocs[];
 }
 
+/** "Drive 이름에 맞추기"에서 고를 수 있는 드라이브 프로젝트 폴더. */
+export type DriveAlignFolder = Pick<DriveFolderEntry, "name" | "parent" | "code">;
+
+/** 드라이브 접두 코드 하나가 쓸 구분 이름. 빈 문자열은 아직 정하지 않은 것이다. */
+export interface DriveCategoryName {
+  code: string;
+  name: string;
+}
+
+/** 멤버 폴더 하나의 값이 어떻게 바뀌는지. */
+export interface DriveAlignMemberChange {
+  projectId: string;
+  from: string;
+  to: string;
+}
+
+/** 업무 프로젝트 하나를 드라이브 폴더에 맞추면 바뀌는 것. */
+export interface DriveAlignProject {
+  workProjectId: string;
+  name: string;
+  category: string;
+  /** 맞출 폴더. 못 찾았거나 여러 업무 프로젝트가 같은 폴더를 가리키면 null — 직접 골라야 한다. */
+  folder: DriveAlignFolder | null;
+  /** 이름·구분·경로·표시 이름이 이미 다 맞아 바꿀 것이 없다. */
+  aligned: boolean;
+  /** 드라이브 안에서 사라진 멤버 경로와 새 자리. */
+  relinks: DriveAlignMemberChange[];
+  /** 옛 폴더 이름이 남은 멤버의 표시 이름. */
+  displayNames: DriveAlignMemberChange[];
+  /** 드라이브 안에서 사라졌지만 새 자리를 찾지 못한 멤버 경로. */
+  missing: string[];
+}
+
+export interface DriveAlignPlan {
+  root: string | null;
+  available: boolean;
+  projects: DriveAlignProject[];
+  folders: DriveAlignFolder[];
+  /** 드라이브에 있는 접두 코드마다 하나. 순서가 곧 새 구분 순서다. */
+  categories: DriveCategoryName[];
+}
+
+/** 업무 프로젝트 id → 직접 고른 폴더 이름. null은 고른 것을 지운 것이고, 없는 id는 제안을 쓴다. */
+export type DriveAlignChoices = Record<string, string | null>;
+
+export interface DriveAlignRequest {
+  projects: { workProjectId: string; folder: string }[];
+  categories: DriveCategoryName[];
+  removeUnusedCategories: boolean;
+}
+
 export interface DriveCreateOptions {
   /** 설정의 폴더 템플릿 id. 고르면 그 폴더들과 CLAUDE.md를 같이 만들고, null이면 빈 폴더만 만든다. */
   templateId: string | null;

@@ -15,7 +15,7 @@ export function driveNameKey(name: string): string {
   return name.normalize("NFC").trim();
 }
 
-async function isDirectory(candidate: string): Promise<boolean> {
+export async function isDirectory(candidate: string): Promise<boolean> {
   try {
     return (await stat(candidate)).isDirectory();
   } catch {
@@ -36,7 +36,7 @@ async function listDirectories(parent: string): Promise<string[]> {
 }
 
 /** 드라이브에서 찾은 `<코드>_<이름>` 프로젝트 폴더 하나. 최상위이거나, 같은 코드 채널 폴더 바로 안이다. */
-interface DriveProjectFolder {
+export interface DriveProjectFolder {
   name: string;
   code: string;
   rest: string;
@@ -68,12 +68,23 @@ async function listDriveProjectFolders(root: string): Promise<DriveProjectFolder
   return [...top, ...nested];
 }
 
+/** 이름이 겹치는 폴더는 먼저 나온 것(최상위)만 남긴다 — 이름으로 잇고 고르는 화면이 헷갈리지 않게. */
+export async function listUniqueDriveProjectFolders(root: string): Promise<DriveProjectFolder[]> {
+  const seen = new Set<string>();
+  return (await listDriveProjectFolders(root)).filter((folder) => {
+    const key = driveNameKey(folder.name);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 /**
  * 업무 프로젝트 이름에 맞는 드라이브 폴더 — 같은 이름이 먼저(최상위, 그다음 채널 안)이고, 없으면
  * 접두어만 다른 폴더가 딱 하나일 때 그 폴더다(`R_DOTORI` → `D_수행프로젝트\D_DOTORI`). 드라이브 루트
  * 접두어를 바꿔도 업무 프로젝트 이름을 고치기 전까지 연결이 끊기지 않게 하려는 것이다.
  */
-function matchDriveFolder(folders: readonly DriveProjectFolder[], name: string): DriveProjectFolder | undefined {
+export function matchDriveFolder(folders: readonly DriveProjectFolder[], name: string): DriveProjectFolder | undefined {
   const key = driveNameKey(name);
   const exact = folders.find((folder) => driveNameKey(folder.name) === key);
   if (exact !== undefined) return exact;
@@ -94,14 +105,7 @@ export async function scanDriveFolders(
   workProjects: readonly WorkProject[],
 ): Promise<DriveOverview> {
   if (root === null || !(await isDirectory(root))) return { root, available: false, folders: [] };
-  const found = await listDriveProjectFolders(root);
-  const seen = new Set<string>();
-  const unique = found.filter((folder) => {
-    const key = driveNameKey(folder.name);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const unique = await listUniqueDriveProjectFolders(root);
   const linkedTo = new Map<DriveProjectFolder, string>();
   for (const workProject of workProjects) {
     const match = matchDriveFolder(unique, workProject.name);

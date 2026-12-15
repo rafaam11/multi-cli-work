@@ -1,9 +1,11 @@
 // @vitest-environment node
 
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SlotViewsInput } from "../shared/api-types";
-import { DEFAULT_SETTINGS } from "../shared/settings-types";
+import { DEFAULT_SETTINGS, type AppSettingsPatch } from "../shared/settings-types";
 import type { PcRootsInfo } from "../shared/pc-roots-types";
 import { registerMainIpc, type IpcRegistrar } from "./ipc";
 import type { DeliveryRecord } from "../shared/delivery-types";
@@ -1740,6 +1742,90 @@ describe("PC 루트 · Google Drive IPC", () => {
 
     await expect(handlers.get("drive:migrate-docs")!({}, "wp-1", project.id)).rejects.toThrow(/옮겨 갈 폴더/);
     expect(projectService.relinkProject).not.toHaveBeenCalled();
+  });
+
+  describe("Drive 이름에 맞추기", () => {
+    let drive: string;
+
+    beforeEach(async () => {
+      drive = await mkdtemp(path.join(os.tmpdir(), "mcw-ipc-align-"));
+      await mkdir(path.join(drive, "P_커리어"));
+      await mkdir(path.join(drive, "D_도구"));
+    });
+
+    afterEach(async () => {
+      await rm(drive, { recursive: true, force: true });
+    });
+
+    function alignSetup() {
+      const context = setup();
+      context.pcRootsInfo.effective.drive = drive;
+      context.project.rootPath = path.join(drive, "S_커리어");
+      context.project.displayName = "S_커리어";
+      Object.assign(context.workProjectRegistry.workProjects, {
+        "wp-1": {
+          id: "wp-1",
+          name: "S_커리어",
+          category: "개인",
+          members: [{ projectId: context.project.id, role: "docs" }],
+        },
+        "wp-2": { id: "wp-2", name: "R_도구", category: "연구", members: [] },
+      });
+      return context;
+    }
+    const categories = [
+      { code: "P", name: "개인" },
+      { code: "D", name: "회사" },
+    ];
+    const career = { workProjectId: "wp-1", folder: "P_커리어" };
+
+    it("계획을 읽기만 하고, 직접 고른 폴더를 받아 다시 계산한다", async () => {
+      const { handlers, settingsGateway, workProjectService, projectService } = alignSetup();
+
+      await expect(handlers.get("drive:align-plan")!({}, { "wp-2": null })).resolves.toMatchObject({
+        available: true,
+        projects: [
+          { workProjectId: "wp-1", folder: { name: "P_커리어" }, relinks: [{ to: path.join(drive, "P_커리어") }] },
+          { workProjectId: "wp-2", folder: null },
+        ],
+      });
+      await expect(Promise.resolve().then(() => handlers.get("drive:align-plan")!({}, { "wp-2": 3 }))).rejects.toThrow(
+        /folder/,
+      );
+      expect(settingsGateway.update).not.toHaveBeenCalled();
+      expect(workProjectService.updateWorkProjectMetadata).not.toHaveBeenCalled();
+      expect(projectService.relinkProject).not.toHaveBeenCalled();
+    });
+
+    it("구분 설정, 업무 프로젝트, 폴더 경로, 표시 이름을 고른 것만 바꾼다", async () => {
+      const { handlers, settingsGateway, workProjectService, projectService, project } = alignSetup();
+
+      await handlers.get("drive:align")!({}, { projects: [career], categories, removeUnusedCategories: false });
+
+      const saved = settingsGateway.update.mock.calls[0]![0] as AppSettingsPatch;
+      expect(saved.projects?.categories?.slice(0, 2)).toMatchObject(categories);
+      expect(workProjectService.updateWorkProjectMetadata.mock.calls).toEqual([["wp-1", { name: "P_커리어" }]]);
+      expect(projectService.relinkProject.mock.calls).toEqual([[project.id, path.join(drive, "P_커리어")]]);
+      expect(projectService.updateProjectMetadata.mock.calls).toEqual([[project.id, { displayName: "P_커리어" }]]);
+    });
+
+    it("모양이 틀린 요청은 아무것도 쓰기 전에 거부한다", async () => {
+      const { handlers, settingsGateway, workProjectService } = alignSetup();
+      const send = (request: unknown) => Promise.resolve().then(() => handlers.get("drive:align")!({}, request));
+      const base = { projects: [career], categories, removeUnusedCategories: true };
+
+      await expect(send({ ...base, root: "C:\\" })).rejects.toThrow(/unknown fields/);
+      await expect(send({ ...base, projects: [career, career] })).rejects.toThrow(/twice/);
+      await expect(send({ ...base, projects: [{ ...career, folder: "P_없음" }] })).rejects.toThrow(/P_없음/);
+      await expect(send({ ...base, categories: [{ code: "pp", name: "개인" }] })).rejects.toThrow(/code/);
+      await expect(send({ ...base, categories: [{ code: "P", name: "가".repeat(33) }] })).rejects.toThrow(/32/);
+      await expect(
+        send({ ...base, categories: [{ code: "P", name: "회사" }, { code: "D", name: " 회사 " }] }),
+      ).rejects.toThrow(/구분 이름이 겹칩니다: 회사/);
+      await expect(send({ ...base, removeUnusedCategories: "yes" })).rejects.toThrow(/boolean/);
+      expect(settingsGateway.update).not.toHaveBeenCalled();
+      expect(workProjectService.updateWorkProjectMetadata).not.toHaveBeenCalled();
+    });
   });
 });
 

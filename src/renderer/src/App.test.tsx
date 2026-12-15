@@ -413,6 +413,8 @@ function createApi(options?: {
     },
     drive: {
       overview: vi.fn().mockResolvedValue({ root: null, available: false, folders: [] }),
+      alignPlan: vi.fn().mockResolvedValue({ root: null, available: false, projects: [], folders: [], categories: [] }),
+      align: vi.fn().mockResolvedValue(undefined),
       status: vi.fn().mockResolvedValue({ root: null, folderPath: null, exists: false, subfolders: [], linkedProjectId: null, legacyDocs: [] }),
       link: vi.fn(),
       createFolder: vi.fn(),
@@ -2406,6 +2408,85 @@ describe("work project categories", () => {
 
       expect(await within(nav).findByRole("button", { name: "가상수술계획 프로젝트 열기" })).toBeInTheDocument();
       expect(harness.api.workspace.list).toHaveBeenCalledTimes(2);
+    });
+
+    describe("드라이브 이름에 맞추기", () => {
+      const openDialog = async () => {
+        const harness = createApi({
+          projects: [atlas],
+          sessions: [],
+          workProjects: [workProject("wp-tool", "R_도구", "기타", { members: [{ projectId: atlas.id, role: "repo" }] })],
+        });
+        vi.mocked(harness.api.drive.alignPlan).mockResolvedValue({
+          root: "G:/drive",
+          available: true,
+          projects: [
+            {
+              workProjectId: "wp-tool",
+              name: "R_도구",
+              category: "기타",
+              folder: { name: "D_도구", code: "D" },
+              aligned: false,
+              relinks: [],
+              displayNames: [],
+              missing: [],
+            },
+          ],
+          folders: [{ name: "D_도구", code: "D" }],
+          categories: [{ code: "D", name: "회사" }],
+        });
+        // 적용되면 main이 이름·구분을 바꿔 둔다.
+        const renamed = {
+          schemaVersion: 1 as const,
+          updatedAt: "2026-12-15T00:00:00.000Z",
+          teamsSyncRoot: null,
+          workProjects: {
+            "wp-tool": workProject("wp-tool", "D_도구", "회사", { members: [{ projectId: atlas.id, role: "repo" }] }),
+          },
+        };
+        window.multiCliWork = harness.api;
+        render(<App />);
+        const nav = await screen.findByRole("navigation", { name: "프로젝트" });
+        await within(nav).findByRole("button", { name: "R_도구 프로젝트 열기" });
+        fireEvent.click(within(nav).getByRole("button", { name: "드라이브 이름에 맞추기" }));
+        const apply = await screen.findByRole("button", { name: "1개 맞추기" });
+        return { harness, nav, apply, renamed };
+      };
+
+      it("사이드바에서 열어 적용하면 창을 닫고 바뀐 이름과 구분으로 다시 그린다", async () => {
+        const { harness, nav, apply, renamed } = await openDialog();
+        vi.mocked(harness.api.drive.align).mockImplementation(async () => {
+          vi.mocked(harness.api.workProjects.list).mockResolvedValue(renamed);
+        });
+        const projectReads = vi.mocked(harness.api.projects.list).mock.calls.length;
+        const settingsReads = vi.mocked(harness.api.settings.get).mock.calls.length;
+
+        fireEvent.click(apply);
+
+        expect(await within(nav).findByRole("button", { name: "D_도구 프로젝트 열기" })).toBeInTheDocument();
+        expect(harness.api.drive.align).toHaveBeenCalledWith({
+          projects: [{ workProjectId: "wp-tool", folder: "D_도구" }],
+          categories: [{ code: "D", name: "회사" }],
+          removeUnusedCategories: true,
+        });
+        expect(vi.mocked(harness.api.projects.list).mock.calls.length).toBeGreaterThan(projectReads);
+        expect(vi.mocked(harness.api.settings.get).mock.calls.length).toBeGreaterThan(settingsReads);
+        await waitFor(() => expect(screen.queryByRole("dialog", { name: /이름에 맞추기/ })).not.toBeInTheDocument());
+      });
+
+      it("중간에 실패하면 이유를 보여 주며 창을 남기고, 이미 바뀐 것은 다시 그린다", async () => {
+        const { harness, nav, apply, renamed } = await openDialog();
+        vi.mocked(harness.api.drive.align).mockImplementation(async () => {
+          vi.mocked(harness.api.workProjects.list).mockResolvedValue(renamed);
+          throw new Error("폴더를 다시 연결하지 못했습니다");
+        });
+
+        fireEvent.click(apply);
+
+        expect(await screen.findByText("폴더를 다시 연결하지 못했습니다")).toBeInTheDocument();
+        expect(screen.getByRole("dialog", { name: /이름에 맞추기/ })).toBeInTheDocument();
+        expect(await within(nav).findByRole("button", { name: "D_도구 프로젝트 열기" })).toBeInTheDocument();
+      });
     });
 
     it("프로젝트를 맨 아래 아카이브로 보내고, 아카이브의 같은 자리 버튼으로 되돌린다", async () => {

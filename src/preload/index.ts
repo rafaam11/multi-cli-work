@@ -103,6 +103,8 @@ const api: MultiCliWorkApi = {
     createFolder: (workProjectId, options) => ipcRenderer.invoke("drive:create-folder", workProjectId, options),
     importFolders: (names) => ipcRenderer.invoke("drive:import", names),
     migrateDocs: (workProjectId, projectId) => ipcRenderer.invoke("drive:migrate-docs", workProjectId, projectId),
+    alignPlan: (choices) => ipcRenderer.invoke("drive:align-plan", choices),
+    align: (request) => ipcRenderer.invoke("drive:align", request),
     reveal: (workProjectId, subfolder) => ipcRenderer.invoke("drive:reveal", workProjectId, subfolder ?? null),
   },
   projectTags: {

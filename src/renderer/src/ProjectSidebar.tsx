@@ -19,6 +19,7 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  FolderSync,
   FolderX,
   GitBranch,
   LayoutGrid,
@@ -75,6 +76,8 @@ interface ProjectSidebarProps {
   onToggleWorkProject(workProjectId: string): void;
   onSelectWorkProject(workProjectId: string): void;
   onCreateWorkProject(): void;
+  /** 업무 프로젝트의 이름·구분·폴더 경로를 지금 드라이브 폴더에 맞추는 창을 연다. */
+  onAlignDriveNames(): void;
   /** Null moves the folder back to 미분류. Also the drop action for cross-group drags. */
   onMoveProjectToWorkProject(projectId: string, workProjectId: string | null): void;
   /**
@@ -255,6 +258,7 @@ export function ProjectSidebar({
   onToggleWorkProject,
   onSelectWorkProject,
   onCreateWorkProject,
+  onAlignDriveNames,
   onMoveProjectToWorkProject,
   sessions,
   agents,
@@ -1268,6 +1272,16 @@ export function ProjectSidebar({
             title="업무 프로젝트 만들기"
           >
             <Briefcase size={16} />
+          </button>
+          <button
+            className="icon-button"
+            type="button"
+            onClick={onAlignDriveNames}
+            disabled={readOnly}
+            aria-label="드라이브 이름에 맞추기"
+            title="드라이브 이름에 맞추기"
+          >
+            <FolderSync size={16} />
           </button>
           <button
             className="icon-button"
