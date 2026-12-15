@@ -180,7 +180,8 @@ test.describe.serial("Remote window copy", () => {
     await remote.mouse.down();
     await remote.mouse.move(box.x + 150, box.y + box.height / 2, { steps: 8 });
     await remote.mouse.up();
-    await expect(terminal.locator(".xterm-selection > div")).toHaveCount(0);
+    // Windows에서는 보지 않는다: 내장 ConPTY는 옛 Node(CI의 22.12)가 켠 마우스 모드를 xterm에 넘기지 않는다.
+    if (process.platform !== "win32") await expect(terminal.locator(".xterm-selection > div")).toHaveCount(0);
 
     const remoteWindow = await app.browserWindow(remote);
     await remoteWindow.evaluate((target: BrowserWindow) => target.focus());
