@@ -1512,7 +1512,7 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                   )
                 : null}
               {checkboxRow(
-                "비서 우편함 보기 — 비서들이 주고받는 일감을 홈에 보임(읽기만 함)",
+                "비서 우편함 보기 — 비서들이 주고받는 일감을 홈에 보임",
                 "settings-assistant-mailbox",
                 settings.general.assistantMailbox,
                 (next) => ({ general: { assistantMailbox: next } }),

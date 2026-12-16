@@ -1,8 +1,9 @@
-import { approvalNeed, replyDraft, replyTarget, type AttentionKind } from "@shared/assistant-attention";
+import { approvalNeed, replyTarget, type AttentionKind } from "@shared/assistant-attention";
 import { ASSISTANTS, type AssistantMail, type AssistantReplyLinks } from "@shared/assistant-types";
 import { normalizeReplyLink } from "@shared/settings-types";
 import { useState } from "react";
 import { errorMessage } from "../ipc-error";
+import { copyAndOpen } from "./copy-and-open";
 
 interface Answer {
   label: string;
@@ -21,6 +22,10 @@ const ANSWERS: Record<AttentionKind, readonly Answer[]> = {
     { label: "답 주기", text: "막힌 부분의 답입니다: " },
     { label: "건너뛰기", text: "막힌 부분은 건너뛰고 나머지를 진행해 주세요." },
     STOP,
+  ],
+  answer: [
+    { label: "이어서", text: "답을 확인했습니다. 이어서 부탁합니다: " },
+    { label: "여기까지", text: "답을 확인했습니다. 여기서 마무리해 주세요." },
   ],
   wake: [
     { label: "시작", text: "우편함의 이 인계를 읽고 시작해 주세요." },
@@ -55,8 +60,8 @@ interface ReplyBoxProps {
 }
 
 /**
- * 답을 만들어 복사하고 그 비서의 대화창을 연다. 비서들은 우편함에 적힌 지시를 내 지시로 보지 않고, 우편함은 읽기만
- * 하기로 했으므로 앱이 대신 보내지 않는다. 붙여 넣고 보내는 것은 내가 한다.
+ * 답을 만들어 복사하고 그 비서의 대화창을 연다. 비서들은 우편함의 `jinmin` 우편을 내 업무 지시로 보지만 승인은
+ * 대화창에서만 받으므로, 답은 우편으로 넣지 않는다. 붙여 넣고 보내는 것은 내가 한다.
  */
 export function ReplyBox({ mail, kind, links, onReplied, onSeen }: ReplyBoxProps) {
   const target = replyTarget(mail);
@@ -71,8 +76,7 @@ export function ReplyBox({ mail, kind, links, onReplied, onSeen }: ReplyBoxProps
   const send = async () => {
     setError(null);
     try {
-      await window.multiCliWork.clipboard.writeText(replyDraft(mail, text.trim()));
-      if (savedLink) await window.multiCliWork.shell.openExternal(savedLink);
+      await copyAndOpen(mail, text.trim(), savedLink);
       if (kind) onReplied();
       else setSent(true);
     } catch (reason) {

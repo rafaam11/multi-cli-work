@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RELAY_RULES_FILE } from "../../shared/assistant-compose";
 import type { AssistantSnapshot } from "../../shared/assistant-types";
 import { ARCHIVE_FOLDER, MailboxReader, type MailboxReaderOptions } from "./mailbox-reader";
 
@@ -48,6 +49,17 @@ describe("MailboxReader", () => {
     expect(snapshot).toMatchObject({ state: "ready", folder: box, broken: 0, checkedAt: NOW.toISOString() });
     expect(snapshot.mails.map((mail) => [mail.file, mail.status])).toEqual([[A, "pending"], [B, "blocked"]]);
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("can be written to only where the relay rules are, and is read either way", async () => {
+    await put(A, "pending");
+    const { reader } = make();
+    expect(await reader.refresh()).toMatchObject({ state: "ready", writable: false, mails: [{ file: A }] });
+    const rules = path.join(box, RELAY_RULES_FILE.normalize("NFD"));
+    await fs.writeFile(rules, "# 규칙");
+    expect(await reader.refresh()).toMatchObject({ state: "ready", writable: true, mails: [{ file: A }] });
+    await fs.rename(rules, path.join(box, RELAY_RULES_FILE));
+    expect(await reader.refresh()).toMatchObject({ writable: true });
   });
 
   it("opens only files that changed, and stays quiet when nothing did", async () => {

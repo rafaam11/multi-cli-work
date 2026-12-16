@@ -311,13 +311,15 @@ export interface MultiCliWorkApi {
     refresh(): Promise<import("./duet-types").DuetSnapshot>;
     onChanged(listener: (snapshot: import("./duet-types").DuetSnapshot) => void): () => void;
   };
-  /** 비서 우편함(홈의 비서 보기). 읽기만 한다. */
+  /** 비서 우편함(홈의 비서 보기). 읽고, `send`로 새 우편만 넣는다. */
   assistants: {
     snapshot(): Promise<import("./assistant-types").AssistantSnapshot>;
     /** 지금 다시 읽는다. */
     refresh(): Promise<import("./assistant-types").AssistantSnapshot>;
     /** 스냅샷에 있는 우편 파일을 OS 기본 앱으로 연다. */
     open(file: string): Promise<void>;
+    /** 받는 비서마다 새 우편 하나를 만든다. 일부만 실패하면 `results`에 비서별로 나온다. */
+    send(input: import("./assistant-compose").SendMailInput): Promise<import("./assistant-compose").SendMailOutcome>;
     /** 우편함 폴더를 고르는 대화상자. 취소하면 그대로다. */
     chooseFolder(): Promise<void>;
     /** 고른 폴더를 지우고 이 PC의 Drive에서 다시 찾는다. */

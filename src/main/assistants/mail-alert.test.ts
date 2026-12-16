@@ -7,6 +7,7 @@ const mail = (file: string, patch: Partial<AssistantMail> = {}): AssistantMail =
   file,
   archived: false,
   taskId: null,
+  parentTask: null,
   from: "muse",
   to: "pickle",
   status: "pending",
@@ -18,7 +19,7 @@ const mail = (file: string, patch: Partial<AssistantMail> = {}): AssistantMail =
   sections: [{ heading: "요청 사항", body: "본문은 알림에 싣지 않는다" }],
   ...patch,
 });
-const ready = (mails: AssistantMail[], folder = "D:\\mail"): AssistantSnapshot => ({ ...EMPTY_ASSISTANT_SNAPSHOT, state: "ready", folder, checkedAt: "x", mails });
+const ready = (mails: AssistantMail[], folder = "D:\\mail"): AssistantSnapshot => ({ ...EMPTY_ASSISTANT_SNAPSHOT, state: "ready", folder, writable: true, checkedAt: "x", mails });
 const files = (previous: AssistantSnapshot, next: AssistantSnapshot) => newMailAlerts(previous, next, NOW).map((item) => `${item.kind}:${item.mail.file}`);
 
 describe("newMailAlerts", () => {
@@ -41,6 +42,31 @@ describe("newMailAlerts", () => {
     expect(files(ready([], "E:\\other"), stuck)).toEqual([]);
     const old = mail("a", { sentAt: "2026-12-12T00:00:00.000Z", updatedAt: "2026-12-12T00:00:00.000Z" });
     expect(files(ready([]), ready([old]))).toEqual([]);
+  });
+});
+
+describe("mail to me and from me", () => {
+  const reply = mail("r", { from: "duet", to: "jinmin", parentTask: "20261216-153012-duet", status: "completed", title: "회신: 로그 정리" });
+  const sent = mail("s", { from: "jinmin", to: "duet", taskId: "20261216-153012-duet" });
+
+  it("tells me an answer came", () => {
+    const [item, ...rest] = newMailAlerts(ready([sent]), ready([sent, reply]), NOW);
+    expect(mailAlertText(item)).toEqual({ title: "Claude Duet, 답이 왔습니다", body: "회신: 로그 정리" });
+    expect(rest).toEqual([]);
+  });
+
+  it("tells me even when the answer is filed under the next step", () => {
+    const next = { ...reply, sections: [{ heading: "사용자 승인 필요 여부", body: "- 필요: 발행 전 승인" }] };
+    expect(files(ready([sent]), ready([sent, next]))).toEqual(["next-step:r"]);
+    // 비서끼리 오간 일의 다음 단계는 지금처럼 홈의 숫자로 충분하다.
+    expect(files(ready([]), ready([{ ...next, to: "pickle" }]))).toEqual([]);
+  });
+
+  it("does not tell me to wake someone I just wrote to, but does when that mail stops", () => {
+    expect(files(ready([]), ready([sent]))).toEqual([]);
+    expect(files(ready([sent]), ready([{ ...sent, status: "blocked" }]))).toEqual(["blocked:s"]);
+    expect(files(ready([sent]), ready([{ ...sent, status: "review" }]))).toEqual(["approve:s"]);
+    expect(files(ready([]), ready([{ ...sent, from: "muse" }]))).toEqual(["wake:s"]);
   });
 });
 

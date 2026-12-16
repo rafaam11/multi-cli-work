@@ -1,14 +1,19 @@
-import { ATTENTION_REASON, attentionFor, mailStamp, replyTarget, type AttentionKind, type MailAttention } from "../../shared/assistant-attention";
-import { ASSISTANTS, type AssistantSnapshot } from "../../shared/assistant-types";
+import { ATTENTION_REASON, attentionItems, mailStamp, replyTarget, type AttentionKind, type MailAttention } from "../../shared/assistant-attention";
+import { ASSISTANTS, ME, type AssistantSnapshot } from "../../shared/assistant-types";
 
 /** 바로 알릴 것. 오래된 우편과 다음 단계 승인은 홈의 숫자로 충분하다. */
 const ALERT_KINDS: ReadonlySet<AttentionKind> = new Set(["blocked", "approve", "wake"]);
 
+/** 나에게 온 우편은 이유가 무엇이든 알린다. 방금 내가 쓴 우편을 깨우라는 알림은 필요 없다. */
+function tells({ kind, mail }: MailAttention): boolean {
+  if (kind === "wake" && mail.from === ME) return false;
+  return ALERT_KINDS.has(kind) || mail.to === ME;
+}
+
 function alerts(snapshot: AssistantSnapshot, now: number): Map<string, MailAttention> {
   const found = new Map<string, MailAttention>();
-  for (const mail of snapshot.mails) {
-    const item = attentionFor(mail, now);
-    if (item && ALERT_KINDS.has(item.kind)) found.set(`${mail.file}|${item.kind}|${mailStamp(mail)}`, item);
+  for (const item of attentionItems(snapshot.mails, now)) {
+    if (tells(item)) found.set(`${item.mail.file}|${item.kind}|${mailStamp(item.mail)}`, item);
   }
   return found;
 }

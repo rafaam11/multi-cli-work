@@ -39,9 +39,10 @@ describe("buildSystemMap", () => {
     const mailbox = map.lanes[3].nodes.find((item) => item.title === "비서 우편함")!;
     expect(mailbox.note).toBeNull();
     const touching = map.edges.filter((edge) => edge.to === mailbox.id);
-    expect(touching.filter((edge) => edge.access === "write")).toHaveLength(4);
-    // 이 앱은 우편함을 읽기만 한다.
-    expect(touching.filter((edge) => edge.access === "read").map((edge) => edge.from)).toEqual(["mcw"]);
+    // 비서 넷과 이 앱 모두 우편을 읽고 쓴다.
+    expect(touching.filter((edge) => edge.access === "write")).toHaveLength(5);
+    expect(touching.filter((edge) => edge.access === "read")).toEqual([]);
+    expect(touching.find((edge) => edge.from === "mcw")).toMatchObject({ access: "write", reads: true });
   });
 
   it("uses the note once the assistant has one", () => {

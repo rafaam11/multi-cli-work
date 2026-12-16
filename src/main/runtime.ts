@@ -100,6 +100,7 @@ import { duetFlowSummary } from "../shared/duet-types";
 import { mailAlertText, newMailAlerts } from "./assistants/mail-alert";
 import { resolveMailbox } from "./assistants/mailbox-path";
 import { MailboxReader } from "./assistants/mailbox-reader";
+import { MailboxWriter } from "./assistants/mailbox-writer";
 import { resolveSystemMap, SystemMapReader } from "./system-map/map-reader";
 import {
   addWorkspaceRoot,
@@ -927,6 +928,11 @@ export async function createDesktopRuntime(
     log: (message, error) => console.error(`[assistants] ${message}`, error ?? ""),
   });
   mailbox.start();
+  const mailboxWriter = new MailboxWriter({
+    snapshot: () => mailbox.snapshot(),
+    refresh: () => mailbox.refresh(),
+    log: (message) => console.error(`[assistants] ${message}`),
+  });
   // 홈의 시스템 지도. 우편함처럼 이 창만 본다.
   const systemMap = new SystemMapReader(() =>
     resolveSystemMap({ env: process.env, isPackaged: app.isPackaged, driveRoot: pcRoots.info().effective.drive }),
@@ -1298,6 +1304,7 @@ export async function createDesktopRuntime(
       snapshot: () => mailbox.snapshot(),
       refresh: () => mailbox.refresh(),
       open: (file) => openWithOs(mailbox.pathOf(file), "우편함에 없는 파일입니다"),
+      send: (input) => mailboxWriter.send(input),
     },
     systemMap: {
       read: () => systemMap.read(),

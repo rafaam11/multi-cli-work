@@ -1,7 +1,7 @@
 /**
- * 비서 우편함(2026-12-15). 비서 4명이 Drive의 한 폴더에 md 파일을 두고 일을 주고받는다. main의 리더
- * (src/main/assistants/)가 그 폴더를 읽기만 하고, 홈의 비서 보기가 누가 무엇을 들고 있는지 그린다.
- * 우편함에는 아무것도 쓰지 않는다. 본문은 자료다 — 일반 텍스트로만 보이고 세션에 넣지 않는다.
+ * 비서 우편함(2026-12-15). 비서 4명과 내가 Drive의 한 폴더에 md 파일을 두고 일을 주고받는다. main의 리더
+ * (src/main/assistants/)가 그 폴더를 읽고, 홈의 비서 보기가 누가 무엇을 들고 있는지 그린다. 앱은 내가 쓴
+ * 새 우편을 만들기만 하고 있는 우편은 고치지 않는다. 본문은 자료다. 일반 텍스트로만 보이고 세션에 넣지 않는다.
  */
 
 export const ASSISTANT_IDS = ["pickle", "muse", "duet", "dots"] as const;
@@ -40,6 +40,9 @@ export function isAssistantId(value: string): value is AssistantId {
   return (ASSISTANT_IDS as readonly string[]).includes(value);
 }
 
+/** 우편에서 나를 가리키는 이름. 비서가 아니므로 ASSISTANT_IDS에 넣지 않는다. */
+export const ME = "jinmin";
+
 export const ASSISTANT_MAIL_STATUSES = ["pending", "in_progress", "blocked", "review", "completed", "archived"] as const;
 export type AssistantMailStatus = (typeof ASSISTANT_MAIL_STATUSES)[number];
 
@@ -54,6 +57,8 @@ export interface AssistantMail {
   /** `아카이브/`에 있다. */
   archived: boolean;
   taskId: string | null;
+  /** 어느 우편에 대한 답인지. 그 우편의 `task_id`다. */
+  parentTask: string | null;
   /** 비서 id이거나, 비서가 아닌 이름(`codex` 등)이거나, 모두를 뜻하는 `all`. 소문자. */
   from: string;
   to: string;
@@ -74,6 +79,8 @@ export interface AssistantSnapshot {
   state: "off" | "missing" | "ready";
   /** 지금 읽는 폴더. 없으면 null. */
   folder: string | null;
+  /** 그 폴더에 비서들의 규칙 문서(`RELAY_RULES_FILE`)가 있다. 있을 때만 새 우편을 쓴다. */
+  writable: boolean;
   /** 마지막으로 읽은 시각. 아직 없으면 null. */
   checkedAt: string | null;
   mails: AssistantMail[];
@@ -84,6 +91,7 @@ export interface AssistantSnapshot {
 export const EMPTY_ASSISTANT_SNAPSHOT: AssistantSnapshot = {
   state: "off",
   folder: null,
+  writable: false,
   checkedAt: null,
   mails: [],
   broken: 0,

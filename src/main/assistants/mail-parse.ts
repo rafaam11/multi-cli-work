@@ -1,5 +1,7 @@
+import { unescapeHeadings } from "../../shared/assistant-compose";
 import {
   ASSISTANT_MAIL_STATUSES,
+  ME,
   type AssistantMail,
   type AssistantMailSection,
   type AssistantMailStatus,
@@ -45,17 +47,24 @@ function readHead(head: string | null): Map<string, string | null> {
   return values;
 }
 
-/** 맨 위 제목이 하나뿐이고 그 아래 다른 제목이 있으면 그것이 우편의 제목이다. 아니면 `#`도 문단 제목이다. */
-function titleAndSections(body: string): { title: string | null; sections: AssistantMailSection[] } {
+/**
+ * 맨 위 제목이 하나뿐이고 그 아래 다른 제목이 있으면 그것이 우편의 제목이다. 아니면 `#`도 문단 제목이다.
+ * 내가 쓴 우편은 문단 제목이 모두 `#`이라, 첫 문단("업무 목적")의 첫 줄에 적은 제목을 쓴다.
+ */
+function titleAndSections(body: string, mine: boolean): { title: string | null; sections: AssistantMailSection[] } {
   const parts = splitHeadings(body);
   const tops = parts.filter((part) => part.level === 1);
   const title = tops.length === 1 && parts.indexOf(tops[0]) === 1 && parts.length > 2 ? tops[0].heading : null;
   const sections = parts
-    .map((part) => ({ heading: title !== null && part === tops[0] ? "" : part.heading, body: part.body.trim() }))
+    .map((part) => ({
+      heading: title !== null && part === tops[0] ? "" : part.heading,
+      body: mine ? unescapeHeadings(part.body.trim()) : part.body.trim(),
+    }))
     .filter((section) => section.heading || section.body)
     .slice(0, MAX_SECTIONS)
     .map((section) => ({ heading: section.heading, body: clip(section.body, MAX_SECTION_CHARS) }));
-  return { title, sections };
+  const purpose = mine ? sections.find((section) => section.heading === "업무 목적") : undefined;
+  return { title: purpose?.body.split("\n", 1)[0] || title, sections };
 }
 
 function statusOf(raw: string | null | undefined, archived: boolean): AssistantMailStatus {
@@ -92,12 +101,14 @@ export function parseMail(input: ParseMailInput): AssistantMail | null {
   if (!name) return null;
   const { head: rawHead, body } = splitNote(input.text);
   const head = readHead(rawHead);
-  const { title, sections } = titleAndSections(body);
+  const from = head.get("from")?.toLowerCase() ?? name.from;
+  const { title, sections } = titleAndSections(body, from === ME);
   return {
     file: input.file,
     archived: input.archived,
     taskId: head.get("task_id") ?? null,
-    from: head.get("from")?.toLowerCase() ?? name.from,
+    parentTask: head.get("parent_task") ?? null,
+    from,
     to: head.get("to")?.toLowerCase() ?? name.to,
     status: statusOf(head.get("status"), input.archived),
     priority: head.get("priority") ?? null,

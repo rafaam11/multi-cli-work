@@ -1,8 +1,9 @@
-import { attentionFor, movedAt } from "@shared/assistant-attention";
+import { answersTo, attentionFor, movedAt } from "@shared/assistant-attention";
 import {
   ASSISTANT_IDS,
   ASSISTANTS,
   isAssistantId,
+  ME,
   type AssistantId,
   type AssistantMail,
   type AssistantMailStatus,
@@ -68,7 +69,8 @@ export interface MailEvent {
 }
 
 export function personLabel(person: string): string {
-  return isAssistantId(person) ? ASSISTANTS[person].name : person === "all" ? "모두" : person;
+  if (isAssistantId(person)) return ASSISTANTS[person].name;
+  return person === "all" ? "모두" : person === ME ? "나" : person;
 }
 
 const sender = (mail: AssistantMail): AssistantId | null => (isAssistantId(mail.from) ? mail.from : null);
@@ -118,6 +120,8 @@ export function buildStage(mails: readonly AssistantMail[], now: number): StageM
       }
     }
     if (!isOpen(mail)) continue;
+    // 비서는 내 우편의 상태를 고치지 못할 수 있다. 답장이 왔으면 그 일은 비서의 손을 떠났다.
+    if ((mail.status === "pending" || mail.status === "in_progress") && answersTo(mail, mails).length > 0) continue;
 
     for (const id of to) {
       const load = assistants[id];

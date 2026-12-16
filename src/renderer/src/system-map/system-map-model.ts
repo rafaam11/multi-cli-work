@@ -114,7 +114,7 @@ export function buildSystemMap(notes: readonly SystemNode[], { assistantMailbox 
       const known = nodes.find((node) => node.assistant === assistant)?.id ?? add(`assistant-${assistant}`, ASSISTANTS[assistant].name, "agent", assistant);
       if (!stoppedIds.has(known)) edges.push({ from: known, to: mailbox, access: "write", reads: true });
     }
-    if (nodes.some((node) => node.id === "mcw")) edges.push({ from: "mcw", to: mailbox, access: "read", reads: true });
+    if (nodes.some((node) => node.id === "mcw")) edges.push({ from: "mcw", to: mailbox, access: "write", reads: true });
   }
 
   const lanes = LANES.map(({ title, kinds }) => ({ title, nodes: nodes.filter((node) => kinds.includes(node.kind) && !stoppedIds.has(node.id)) }));

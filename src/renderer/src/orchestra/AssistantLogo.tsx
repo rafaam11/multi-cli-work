@@ -1,4 +1,4 @@
-import { isAssistantId, type AssistantId } from "@shared/assistant-types";
+import { isAssistantId, ME, type AssistantId } from "@shared/assistant-types";
 import { Users } from "lucide-react";
 import dots from "../assets/assistants/dots.svg";
 import duet from "../assets/assistants/duet.svg";
@@ -18,7 +18,7 @@ export function AssistantLogo({ person }: { person: string }) {
   }
   return (
     <span className="orchestra-logo orchestra-logo-other" aria-hidden="true">
-      {person === "all" ? <Users size={14} /> : person.slice(0, 1).toUpperCase()}
+      {person === "all" ? <Users size={14} /> : person === ME ? "나" : person.slice(0, 1).toUpperCase()}
     </span>
   );
 }

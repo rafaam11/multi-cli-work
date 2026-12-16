@@ -6,7 +6,7 @@ import {
   type AssistantReplyLinks,
   type AssistantSnapshot,
 } from "@shared/assistant-types";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePrefersReducedMotion, useStoredFlag } from "../flow/use-flow-data";
 import { useElementWidth } from "../use-element-width";
@@ -15,9 +15,11 @@ import { useTransientSet } from "../use-transient-set";
 import { AssistantDetail, MailDetail } from "./AssistantDetail";
 import { AssistantStage, type ReplayElements } from "./AssistantStage";
 import { AttentionPanel } from "./AttentionPanel";
+import { ComposeMail } from "./ComposeMail";
 import { MailList } from "./MailList";
 import { dialPoint, layoutStage } from "./orchestra-layout";
 import { buildStage, mailEvents, mailsFor, replayEvents, type MailEvent } from "./orchestra-model";
+import { SentMail } from "./SentMail";
 import { useNow, useWindowHidden } from "./use-assistants";
 import { useAttentionQueue } from "./use-attention";
 
@@ -67,6 +69,12 @@ export function AssistantsView({
   const [openFile, setOpenFile] = useState<string | null>(null);
   /** null이면 나설 일이 있을 때만 열려 있다. 내가 여닫은 뒤로는 그대로 둔다. */
   const [queueChoice, setQueueChoice] = useState<boolean | null>(null);
+  const [composing, setComposing] = useState(false);
+  /** 우편을 넣는 사이에 패널을 닫았는지는 넣기를 누른 때의 값으로 알 수 없다. */
+  const composingNow = useRef(composing);
+  composingNow.current = composing;
+  const sentRef = useRef<HTMLElement>(null);
+  const revealSent = useRef(false);
   const [motionOn, setMotionOn] = useStoredFlag(ASSISTANTS_MOTION_KEY, true);
   const [replay, setReplay] = useState<Replay | null>(null);
   const osReducedMotion = usePrefersReducedMotion();
@@ -80,14 +88,15 @@ export function AssistantsView({
   const openMail = mails.find((mail) => mail.file === openFile) ?? null;
   const queue = useAttentionQueue(mails, now);
   const queueWanted = connection === "connected" && (queueChoice ?? queue.waiting.length + queue.answered.length > 0);
-  const queueOpen = queueWanted && !openMail && !selected;
-  const dockOpen = openMail !== null || selected !== null || queueOpen;
+  const queueOpen = queueWanted && !composing && !openMail && !selected;
+  const dockOpen = composing || openMail !== null || selected !== null || queueOpen;
   const sideDock = width >= SIDE_DOCK_MIN_WIDTH;
   const stageWidth = dockOpen && sideDock ? width - SIDE_DOCK_WIDTH : width;
   const layout = useMemo(() => layoutStage(stageWidth), [stageWidth]);
 
   useEffect(() => {
     if (requestedFile === null) return;
+    setComposing(false);
     setOpenFile(requestedFile);
     onRequestShown();
   }, [requestedFile, onRequestShown]);
@@ -96,6 +105,7 @@ export function AssistantsView({
   const trackFocus = useLostFocus(dockRef);
 
   const closeDock = () => {
+    setComposing(false);
     setOpenFile(null);
     setSelected(null);
     setQueueChoice(false);
@@ -179,8 +189,23 @@ export function AssistantsView({
     setReplay({ events: replayEvents(mails, until), until });
   };
 
+  const cannotWrite =
+    connection !== "connected" ? "우편함을 연결하면 쓸 수 있습니다" : snapshot.writable ? null : "비서들의 우편함이 아닌 것 같습니다";
   const tools = (
     <div className="orchestra-tools">
+      <button
+        type="button"
+        className="text-button"
+        aria-pressed={composing}
+        disabled={cannotWrite !== null}
+        title={cannotWrite ?? undefined}
+        onClick={() => {
+          closeDock();
+          setComposing(!composing);
+        }}
+      >
+        우편 쓰기
+      </button>
       <button
         type="button"
         className="text-button"
@@ -205,17 +230,35 @@ export function AssistantsView({
 
   /** 한 단계 앞으로. 우편에서 비서나 내가 볼 것으로, 거기서 닫힘으로. */
   const stepBack = () => {
-    if (openMail) setOpenFile(null);
+    if (composing) setComposing(false);
+    else if (openMail) setOpenFile(null);
     else if (selected) setSelected(null);
     else setQueueChoice(false);
     if (openMail && !selected) setQueueChoice(true);
   };
-  const showMail = (mail: AssistantMail) => setOpenFile(mail.file);
+  const showMail = (mail: AssistantMail) => {
+    setComposing(false);
+    setOpenFile(mail.file);
+  };
   const showMailFromList = (mail: AssistantMail) => {
     showMail(mail);
     viewRef.current?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
   };
-  const panel = openMail ? (
+  /** 결과는 무대 아래의 보낸 일에 나온다. 그새 다른 것을 열었으면 그것을 그대로 둔다. */
+  const showSent = () => {
+    if (!composingNow.current) return;
+    revealSent.current = true;
+    setComposing(false);
+  };
+  // 쓰기 칸이 닫히고 보낸 일이 그려진 뒤의 자리로 간다. 닫히기 전에 움직이면 페이지가 짧아지면서 엉뚱한 곳에 멈춘다.
+  useLayoutEffect(() => {
+    if (composing || !revealSent.current) return;
+    revealSent.current = false;
+    sentRef.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [composing, still]);
+  const panel = composing ? (
+    <ComposeMail writable={cannotWrite === null} onSent={showSent} onClose={closeDock} />
+  ) : openMail ? (
     <MailDetail
       key={openMail.file}
       mail={openMail}
@@ -270,10 +313,12 @@ export function AssistantsView({
           replay={replay?.events ?? null}
           replayElements={replayElements}
           onSelect={(assistant) => {
+            setComposing(false);
             setSelected(selected === assistant && !openMail ? null : assistant);
             setOpenFile(null);
           }}
           onToggleQueue={() => {
+            setComposing(false);
             setSelected(null);
             setOpenFile(null);
             setQueueChoice(!queueOpen);
@@ -286,7 +331,7 @@ export function AssistantsView({
           <div className="orchestra-connect">
             <p>
               <b>비서 우편함이 이 PC에 연결되지 않았습니다</b>
-              우편함 폴더를 이 PC의 Drive 계정에 뷰어로 공유하고 바로가기를 만들면 일감이 나타납니다.
+              우편함 폴더를 이 PC의 Drive 계정에 편집자로 공유하고 바로가기를 만들면 일감이 나타납니다.
             </p>
             <button type="button" className="orchestra-primary" onClick={() => void window.multiCliWork.assistants.chooseFolder().catch(() => undefined)}>
               폴더 고르기
@@ -304,6 +349,16 @@ export function AssistantsView({
             onOpen={showMailFromList}
           />
           {snapshot.broken > 0 ? <p className="orchestra-broken">읽지 못한 파일 {snapshot.broken}개</p> : null}
+        </section>
+        <section ref={sentRef} aria-label="보낸 일">
+          <h2>보낸 일</h2>
+          <SentMail
+            mails={mails}
+            links={links}
+            now={now}
+            empty={connection === "connected" ? "아직 보낸 일이 없습니다." : disconnected}
+            onOpenMail={showMailFromList}
+          />
         </section>
       </div>
     </div>

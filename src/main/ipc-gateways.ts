@@ -203,6 +203,10 @@ export interface AssistantsGateway {
   refresh(): Promise<import("../shared/assistant-types").AssistantSnapshot>;
   /** 마지막 스냅샷에 있는 우편 파일 하나를 OS 기본 앱으로 연다. */
   open(file: string): Promise<void>;
+  /** 받는 비서마다 새 우편 하나를 우편함에 만든다. */
+  send(
+    input: import("../shared/assistant-compose").SendMailInput,
+  ): Promise<import("../shared/assistant-compose").SendMailOutcome>;
 }
 
 export interface SystemMapGateway {

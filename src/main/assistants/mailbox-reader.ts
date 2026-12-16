@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { EMPTY_ASSISTANT_SNAPSHOT, type AssistantMail, type AssistantSnapshot } from "../../shared/assistant-types";
+import { RELAY_RULES_FILE } from "../../shared/assistant-compose";
+import { EMPTY_ASSISTANT_SNAPSHOT,type AssistantMail, type AssistantSnapshot } from "../../shared/assistant-types";
 import { parseMail, parseMailName } from "./mail-parse";
 
 /** 끝난 우편이 옮겨지는 하위 폴더. */
@@ -33,7 +34,12 @@ interface Listed {
   target: string;
 }
 
-/** 우편함을 주기적으로 읽어 스냅샷 하나로 들고 있는다. 폴더에는 아무것도 쓰지 않는다. */
+/** 비서들의 우편함인지. Drive를 거친 한글 이름은 조합형일 수 있어 맞춰서 비교한다. */
+export function hasRelayRules(files: readonly string[]): boolean {
+  return files.some((file) => file.normalize("NFC") === RELAY_RULES_FILE);
+}
+
+/** 우편함을 주기적으로 읽어 스냅샷 하나로 들고 있는다. 리더는 읽기만 한다. 새 우편은 `MailboxWriter`가 쓴다. */
 export class MailboxReader {
   private readonly now: () => Date;
   private readonly readFile: (target: string) => Promise<string>;
@@ -140,7 +146,7 @@ export class MailboxReader {
 
     const next = new Map<string, CachedMail>();
     let broken = 0;
-    for (const item of listed) {
+    for (const item of listed.items) {
       const previous = this.cache.get(item.target);
       const read = await this.readOne(item, previous);
       if (read) next.set(item.target, read);
@@ -148,11 +154,11 @@ export class MailboxReader {
     }
     this.cache = next;
     const mails = [...next.values()].map((cached) => cached.mail).sort((a, b) => a.file.localeCompare(b.file));
-    return { state: "ready", folder, checkedAt, mails, broken };
+    return { state: "ready", folder, writable: listed.writable, checkedAt, mails, broken };
   }
 
   /** 우편 이름의 파일만. 폴더를 열 수 없으면 null. 같은 이름이 보관 폴더에도 있으면 옮겨진 것으로 본다. */
-  private async list(folder: string): Promise<Listed[] | null> {
+  private async list(folder: string): Promise<{ items: Listed[]; writable: boolean } | null> {
     const oldest = this.now().getTime() - ARCHIVE_DAYS * 24 * 60 * 60_000;
     let inbox: string[];
     try {
@@ -171,7 +177,8 @@ export class MailboxReader {
       if (new Date(`${name.date}T23:59:59`).getTime() < oldest) found.delete(file);
       else found.set(file, { file, archived: true, target: path.join(folder, ARCHIVE_FOLDER, file) });
     }
-    return [...found.values()].sort((a, b) => b.file.localeCompare(a.file)).slice(0, MAX_FILES);
+    const items = [...found.values()].sort((a, b) => b.file.localeCompare(a.file)).slice(0, MAX_FILES);
+    return { items, writable: hasRelayRules(inbox) };
   }
 
   private async readOne(item: Listed, previous: CachedMail | undefined): Promise<CachedMail | null> {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { approvalNeed, attentionFor, attentionQueue, movedAt, replyDraft, replyTarget } from "./assistant-attention";
+import { answersTo, approvalNeed, attentionFor, attentionItems, attentionQueue, mailStamp, movedAt, replyDraft, replyTarget } from "./assistant-attention";
 import type { AssistantMail } from "./assistant-types";
 
 const NOW = new Date("2026-12-15T12:00:00.000Z").getTime();
@@ -13,6 +13,7 @@ function mail(patch: Partial<AssistantMail> = {}): AssistantMail {
     file: `2026-12-15-${from}-to-${to}-일감.md`,
     archived: false,
     taskId: "20261215-001",
+    parentTask: null,
     from,
     to,
     status: "pending",
@@ -115,6 +116,68 @@ describe("attentionQueue", () => {
     const handled = { "b.md": { stamp: `review:${review.updatedAt}`, at: ago(29), how: "seen" as const } };
     expect(queue(handled).waiting.map((item) => item.mail.file)).not.toContain("b.md");
     expect(queue(handled).answered).toEqual([]);
+  });
+});
+
+describe("mail I wrote and the answers to it", () => {
+  const sent = mail({ file: "sent.md", from: "jinmin", to: "duet", taskId: "20261216-153012-duet" });
+  const reply = mail({ file: "reply.md", from: "duet", to: "jinmin", parentTask: "20261216-153012-duet", status: "completed" });
+  const kindOf = (item: AssistantMail) => attentionFor(item, NOW)?.kind ?? null;
+
+  it("pairs a reply by all three fields", () => {
+    expect(answersTo(sent, [sent, reply])).toEqual([reply]);
+    expect(answersTo(sent, [{ ...reply, from: "dots" }, { ...reply, to: "muse" }, { ...reply, parentTask: "20261216-153013-duet" }])).toEqual([]);
+    // 비서끼리 주고받은 우편은 번호가 겹치는 일이 있어 짝짓지 않는다.
+    expect(answersTo({ ...sent, from: "muse" }, [reply])).toEqual([]);
+    expect(answersTo({ ...sent, taskId: null }, [{ ...reply, parentTask: null }])).toEqual([]);
+  });
+
+  it("lists several replies from the latest, filed ones too", () => {
+    const filed = { ...reply, file: "filed.md", archived: true, status: "archived" as const, updatedAt: ago(0.5) };
+    expect(answersTo(sent, [reply, filed])).toEqual([filed, reply]);
+  });
+
+  it("calls mail to me an answer unless it needs a decision first", () => {
+    expect(kindOf(reply)).toBe("answer");
+    // 짝이 없어도 나에게 온 우편은 보인다.
+    expect(kindOf({ ...reply, status: "pending", parentTask: null })).toBe("answer");
+    expect(kindOf({ ...reply, status: "blocked" })).toBe("blocked");
+    expect(kindOf({ ...reply, status: "review" })).toBe("approve");
+    expect(kindOf({ ...reply, sections: approval("- 필요: 발행 전 승인") })).toBe("next-step");
+    expect(kindOf({ ...reply, status: "archived" })).toBeNull();
+    // 보관 폴더로 옮기면서 상태를 고치지 않은 것.
+    expect(kindOf({ ...reply, archived: true })).toBeNull();
+  });
+
+  it("keeps an old answer up until I deal with it", () => {
+    expect(kindOf({ ...reply, sentAt: ago(400), updatedAt: ago(400) })).toBe("answer");
+    expect(kindOf({ ...reply, status: "in_progress", sentAt: ago(400), updatedAt: ago(400) })).toBe("answer");
+  });
+
+  it("stops asking me to wake or chase a mail that has its answer", () => {
+    const slow = { ...sent, file: "slow.md", to: "dots", taskId: "20261210-100000-dots", sentAt: ago(50), updatedAt: ago(50) };
+    expect(attentionItems([sent, slow], NOW).map((item) => item.kind)).toEqual(["wake", "stale"]);
+    expect(attentionItems([sent, reply], NOW).map((item) => item.mail)).toEqual([reply]);
+    const fromDots = { ...reply, file: "dots.md", from: "dots", parentTask: "20261210-100000-dots" };
+    expect(attentionItems([slow, fromDots], NOW).map((item) => item.mail)).toEqual([fromDots]);
+    // 답이 왔어도 막혔다고 적힌 우편은 남긴다.
+    expect(attentionItems([{ ...sent, status: "blocked" }, reply], NOW).map((item) => item.kind)).toEqual(["blocked", "answer"]);
+  });
+
+  it.each(["replied", "seen"] as const)("drops an answer for good once %s, until the mail changes", (how) => {
+    const handled = { [reply.file]: { stamp: mailStamp(reply), at: ago(48), how } };
+    expect(attentionQueue([reply], handled, NOW)).toEqual({ waiting: [], answered: [] });
+    expect(attentionQueue([{ ...reply, updatedAt: ago(0) }], handled, NOW).waiting).toHaveLength(1);
+  });
+
+  it("orders approval, answer, wake", () => {
+    const ask = mail({ file: "ask.md", status: "review" });
+    const wake = mail({ file: "wake.md", to: "duet" });
+    expect(attentionQueue([wake, reply, ask], {}, NOW).waiting.map((item) => item.kind)).toEqual(["approve", "answer", "wake"]);
+  });
+
+  it("answers the assistant who replied", () => {
+    expect(replyTarget(reply)).toBe("duet");
   });
 });
 

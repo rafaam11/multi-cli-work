@@ -450,7 +450,7 @@ describe("main IPC boundary", () => {
 
   it("serves the assistant mailbox, and an empty one without a reader", async () => {
     const live = { ...EMPTY_ASSISTANT_SNAPSHOT, state: "ready" as const, folder: "D:\\mail" };
-    const assistants = { snapshot: () => live, refresh: vi.fn(async () => live), open: vi.fn(async () => undefined) };
+    const assistants = { snapshot: () => live, refresh: vi.fn(async () => live), open: vi.fn(async () => undefined), send: vi.fn() };
     const { handlers } = setup({ assistants });
     await expect(Promise.resolve(handlers.get("assistants:snapshot")!({}))).resolves.toBe(live);
     await expect(Promise.resolve(handlers.get("assistants:refresh")!({}))).resolves.toBe(live);
@@ -461,6 +461,45 @@ describe("main IPC boundary", () => {
     const bare = setup();
     await expect(Promise.resolve(bare.handlers.get("assistants:snapshot")!({}))).resolves.toEqual(EMPTY_ASSISTANT_SNAPSHOT);
     await expect(Promise.resolve(bare.handlers.get("assistants:refresh")!({}))).resolves.toEqual(EMPTY_ASSISTANT_SNAPSHOT);
+  });
+
+  describe("assistants:send", () => {
+    const valid = { to: ["duet"], title: "초안 검토", message: "읽어 주세요", urgent: false };
+    const withMailbox = () => {
+      const outcome = { group: "20261216-153012", results: [] };
+      const assistants = {
+        snapshot: () => EMPTY_ASSISTANT_SNAPSHOT,
+        refresh: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
+        open: vi.fn(async () => undefined),
+        send: vi.fn(async () => outcome),
+      };
+      return { assistants, outcome, handlers: setup({ assistants }).handlers };
+    };
+
+    it("hands the gateway only what I wrote, cleaned", async () => {
+      const { assistants, outcome, handlers } = withMailbox();
+      const sent = handlers.get("assistants:send")!({}, { to: ["duet"], title: " 초안\n검토 ", message: "하나\r\n둘 ", urgent: true });
+      await expect(Promise.resolve(sent)).resolves.toBe(outcome);
+      expect(assistants.send).toHaveBeenCalledWith({ to: ["duet"], title: "초안 검토", message: "하나\n둘", urgent: true });
+
+      await handlers.get("assistants:send")!({}, { ...valid, group: "20261216-153012" });
+      expect(assistants.send).toHaveBeenLastCalledWith({ ...valid, group: "20261216-153012" });
+    });
+
+    it.each([
+      [{ from: "pickle" }], [{ folder: "C:\\x" }], [{ to: [] }], [{ to: ["duet", "duet"] }], [{ to: ["jinmin"] }], [{ to: "duet" }],
+      [{ title: " " }], [{ title: "가".repeat(81) }], [{ message: "" }], [{ message: "가".repeat(8001) }],
+      [{ urgent: "yes" }], [{ group: "20261216" }],
+    ])("refuses %j", (patch) => {
+      const { assistants, handlers } = withMailbox();
+      expect(() => handlers.get("assistants:send")!({}, { ...valid, ...patch })).toThrow(/^Mail /);
+      expect(assistants.send).not.toHaveBeenCalled();
+    });
+
+    it("says so when there is no mailbox to write to", () => {
+      const bare = setup();
+      expect(() => bare.handlers.get("assistants:send")!({}, valid)).toThrow(/우편함이 연결되지 않았습니다/);
+    });
   });
 
   it("stores the mailbox folder only from the folder dialog", async () => {
