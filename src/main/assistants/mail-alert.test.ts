@@ -7,6 +7,7 @@ const mail = (file: string, patch: Partial<AssistantMail> = {}): AssistantMail =
   file,
   archived: false,
   taskId: null,
+  parentTask: null,
   from: "muse",
   to: "pickle",
   status: "pending",

@@ -1984,6 +1984,7 @@ describe("folder workspace", () => {
       file: "2026-12-15-muse-to-duet-a.md",
       archived: false,
       taskId: null,
+      parentTask: null,
       from: "muse",
       to: "duet",
       status: "blocked" as const,

@@ -40,6 +40,9 @@ export function isAssistantId(value: string): value is AssistantId {
   return (ASSISTANT_IDS as readonly string[]).includes(value);
 }
 
+/** 우편에서 나를 가리키는 이름. 비서가 아니므로 ASSISTANT_IDS에 넣지 않는다. */
+export const ME = "jinmin";
+
 export const ASSISTANT_MAIL_STATUSES = ["pending", "in_progress", "blocked", "review", "completed", "archived"] as const;
 export type AssistantMailStatus = (typeof ASSISTANT_MAIL_STATUSES)[number];
 
@@ -54,6 +57,8 @@ export interface AssistantMail {
   /** `아카이브/`에 있다. */
   archived: boolean;
   taskId: string | null;
+  /** 어느 우편에 대한 답인지. 그 우편의 `task_id`다. */
+  parentTask: string | null;
   /** 비서 id이거나, 비서가 아닌 이름(`codex` 등)이거나, 모두를 뜻하는 `all`. 소문자. */
   from: string;
   to: string;

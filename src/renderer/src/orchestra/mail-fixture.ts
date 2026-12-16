@@ -9,6 +9,7 @@ export function mail(topic: string, patch: Partial<AssistantMail> = {}): Assista
     file: `2026-12-15-${from}-to-${to}-${topic}.md`,
     archived: false,
     taskId: null,
+    parentTask: null,
     status: "pending",
     priority: null,
     title: topic,

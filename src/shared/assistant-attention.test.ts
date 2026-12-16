@@ -13,6 +13,7 @@ function mail(patch: Partial<AssistantMail> = {}): AssistantMail {
     file: `2026-12-15-${from}-to-${to}-일감.md`,
     archived: false,
     taskId: "20261215-001",
+    parentTask: null,
     from,
     to,
     status: "pending",
