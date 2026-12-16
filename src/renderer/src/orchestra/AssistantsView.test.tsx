@@ -2,6 +2,7 @@ import { DEFAULT_REPLY_LINKS, EMPTY_ASSISTANT_SNAPSHOT, type AssistantSnapshot }
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantsView } from "./AssistantsView";
+import { resetCompose } from "./compose-store";
 import { mail, ready } from "./mail-fixture";
 import { resetHandledMails } from "./use-attention";
 
@@ -49,6 +50,7 @@ afterEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
   resetHandledMails();
+  resetCompose();
 });
 
 function show(snapshot: AssistantSnapshot, props: Partial<Parameters<typeof AssistantsView>[0]> = {}) {

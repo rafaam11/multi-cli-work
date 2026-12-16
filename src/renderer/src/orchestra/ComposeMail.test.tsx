@@ -1,0 +1,365 @@
+import type { SendMailInput, SendMailOutcome, SendMailResult } from "@shared/assistant-compose";
+import { DEFAULT_REPLY_LINKS, EMPTY_ASSISTANT_SNAPSHOT, type AssistantId, type AssistantSnapshot } from "@shared/assistant-types";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AssistantsView } from "./AssistantsView";
+import { resetCompose, sendDraft, toggleGroup, useCompose } from "./compose-store";
+import { mail, ready } from "./mail-fixture";
+import { resetHandledMails } from "./use-attention";
+
+const NOW = new Date("2026-12-16T06:30:12.000Z");
+const GROUP = "20261216-153012";
+
+const send = vi.fn<(input: SendMailInput) => Promise<SendMailOutcome>>();
+const put = (to: AssistantId): SendMailResult => ({ to, file: `2026-12-16-jinmin-to-${to}-논문-초안.md`, error: null });
+const failed = (to: AssistantId): SendMailResult => ({ to, file: null, error: "failed" });
+const answer = (...results: SendMailResult[]) => send.mockResolvedValueOnce({ group: GROUP, results });
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(NOW);
+  Object.defineProperty(window, "multiCliWork", {
+    configurable: true,
+    value: {
+      assistants: { send, open: vi.fn(async () => undefined), chooseFolder: vi.fn(async () => undefined) },
+      clipboard: { writeText: vi.fn(async () => undefined) },
+      shell: { openExternal: vi.fn(async () => undefined) },
+      window: {
+        state: vi.fn(async () => ({ maximized: false, fullScreen: false, hidden: false })),
+        onStateChange: vi.fn(() => () => undefined),
+      },
+    },
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+  localStorage.clear();
+  resetHandledMails();
+  resetCompose();
+});
+
+const show = (snapshot: AssistantSnapshot = ready([])) =>
+  render(
+    <AssistantsView
+      snapshot={snapshot}
+      sessions={[]}
+      links={DEFAULT_REPLY_LINKS}
+      reduceMotion={false}
+      toolbar={null}
+      requestedFile={null}
+      onRequestShown={vi.fn()}
+      onOpenFlow={vi.fn()}
+    />,
+  );
+
+const tool = () => screen.getByRole("button", { name: "우편 쓰기" });
+const panel = () => screen.getByRole("complementary", { name: "우편 쓰기" });
+const noPanel = () => expect(screen.queryByRole("complementary", { name: "우편 쓰기" })).not.toBeInTheDocument();
+const open = () => {
+  fireEvent.click(tool());
+  return panel();
+};
+const person = (name: string) => within(panel()).getByRole("checkbox", { name: new RegExp(name) });
+const title = () => within(panel()).getByRole("textbox", { name: "제목" });
+const message = () => within(panel()).getByRole("textbox", { name: "할 말" });
+const urgent = () => within(panel()).getByRole("checkbox", { name: "급함" });
+const submit = () => within(panel()).getByRole("button", { name: "우편 넣기" });
+const checked = () =>
+  within(within(panel()).getByRole("group", { name: "받는 비서" }))
+    .getAllByRole<HTMLInputElement>("checkbox")
+    .filter((box) => box.checked)
+    .map((box) => box.closest("label")?.querySelector("b")?.textContent);
+
+const write = (...people: string[]) => {
+  for (const name of people) fireEvent.click(person(name));
+  fireEvent.change(title(), { target: { value: "논문 초안" } });
+  fireEvent.change(message(), { target: { value: "서론을 봐 주세요." } });
+};
+const press = () => act(async () => fireEvent.click(submit()));
+
+describe("우편 쓰기", () => {
+  it("turns the button on only with a receiver, a title and a message", () => {
+    show();
+    const list = within(within(open()).getByRole("group", { name: "받는 비서" })).getAllByRole("checkbox");
+    expect(list.map((box) => box.closest("label")?.textContent)).toEqual([
+      "Claude Duet코딩활동",
+      "GPT DOTS연구활동",
+      "Meta Muse생산활동",
+      "피클일상활동",
+    ]);
+    expect(checked()).toEqual([]);
+    expect(panel()).toHaveTextContent("결제, 예약 확정, 외부 발송 승인은 대화창에서 직접 하세요.");
+    expect(title()).toHaveAttribute("maxlength", "80");
+    expect(message()).toHaveAttribute("maxlength", "8000");
+    expect(submit()).toBeDisabled();
+
+    write("Claude Duet");
+    expect(submit()).toBeEnabled();
+
+    fireEvent.click(person("Claude Duet"));
+    expect(submit()).toBeDisabled();
+    fireEvent.click(person("Claude Duet"));
+    fireEvent.change(title(), { target: { value: "   " } });
+    expect(submit()).toBeDisabled();
+    fireEvent.change(title(), { target: { value: "논문 초안" } });
+    fireEvent.change(message(), { target: { value: " \n " } });
+    expect(submit()).toBeDisabled();
+  });
+
+  it("keeps what I was writing when the panel closes or a mail opens", () => {
+    const view = show(ready([mail("review", { status: "review" })]));
+    open();
+    write("Claude Duet", "피클");
+    fireEvent.click(urgent());
+    const kept = () => {
+      expect(checked()).toEqual(["Claude Duet", "피클"]);
+      expect(title()).toHaveValue("논문 초안");
+      expect(message()).toHaveValue("서론을 봐 주세요.");
+      expect(urgent()).toBeChecked();
+    };
+
+    fireEvent.click(within(panel()).getByRole("button", { name: "상세 닫기" }));
+    noPanel();
+    open();
+    kept();
+
+    fireEvent.click(within(screen.getByRole("region", { name: "오간 일감" })).getByRole("button", { name: /review/ }));
+    expect(screen.getByRole("complementary", { name: "review" })).toBeInTheDocument();
+    noPanel();
+    open();
+    expect(screen.queryByRole("complementary", { name: "review" })).not.toBeInTheDocument();
+    kept();
+
+    view.unmount();
+    show();
+    open();
+    kept();
+  });
+
+  it("opens from the tools and closes the same way, taking the place of the queue", () => {
+    show(ready([mail("review", { status: "review" })]));
+    expect(tool()).toHaveAttribute("aria-pressed", "false");
+    open();
+    expect(tool()).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getAllByRole("complementary")).toEqual([panel()]);
+
+    fireEvent.click(screen.getByRole("button", { name: "내가 볼 것 1개" }));
+    noPanel();
+    expect(screen.getByRole("complementary", { name: "내가 볼 것" })).toBeInTheDocument();
+
+    open();
+    fireEvent.click(tool());
+    noPanel();
+  });
+
+  it("does not close on Esc while I am typing", () => {
+    show();
+    open();
+    fireEvent.keyDown(message(), { key: "Escape" });
+    fireEvent.keyDown(title(), { key: "Escape" });
+    expect(panel()).toBeInTheDocument();
+    fireEvent.keyDown(panel(), { key: "Escape" });
+    noPanel();
+  });
+
+  it("clears and closes when everything went in, without opening 내가 볼 것", async () => {
+    show(ready([mail("review", { status: "review" })]));
+    open();
+    write("GPT DOTS", "Claude Duet");
+    answer(put("duet"), put("dots"));
+    await press();
+    expect(send).toHaveBeenCalledExactlyOnceWith({ to: ["duet", "dots"], title: "논문 초안", message: "서론을 봐 주세요.", urgent: false });
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+
+    open();
+    expect(checked()).toEqual([]);
+    expect(title()).toHaveValue("");
+    expect(message()).toHaveValue("");
+    expect(submit()).toBeDisabled();
+  });
+
+  it("keeps only the failed assistant checked and sends it again as the same group", async () => {
+    show();
+    open();
+    write("Claude Duet", "GPT DOTS");
+    answer(put("duet"), failed("dots"));
+    await press();
+    expect(checked()).toEqual(["GPT DOTS"]);
+    expect(person("Claude Duet")).toBeDisabled();
+    expect(person("Claude Duet").closest("label")).toHaveTextContent("넣음");
+    expect(person("Meta Muse")).toBeEnabled();
+    expect(within(panel()).getByRole("alert")).toHaveTextContent("GPT DOTS에게 넣지 못했습니다");
+    expect(title()).toHaveValue("논문 초안");
+    expect(message()).toHaveValue("서론을 봐 주세요.");
+
+    answer(put("dots"));
+    await press();
+    expect(send).toHaveBeenLastCalledWith({ to: ["dots"], title: "논문 초안", message: "서론을 봐 주세요.", urgent: false, group: GROUP });
+    noPanel();
+  });
+
+  it("keeps everyone who already has it locked while I send the rest again", async () => {
+    show();
+    open();
+    write("Claude Duet", "GPT DOTS", "Meta Muse");
+    answer(put("duet"), failed("dots"), failed("muse"));
+    await press();
+    answer(put("dots"), failed("muse"));
+    await press();
+    expect(person("Claude Duet")).toBeDisabled();
+    expect(person("GPT DOTS")).toBeDisabled();
+    expect(checked()).toEqual(["Meta Muse"]);
+  });
+
+  it("stops me from sending when the mailbox goes away under the open panel", () => {
+    const view = show();
+    open();
+    write("Claude Duet");
+    view.rerender(
+      <AssistantsView
+        snapshot={ready([], { writable: false })}
+        sessions={[]}
+        links={DEFAULT_REPLY_LINKS}
+        reduceMotion={false}
+        toolbar={null}
+        requestedFile={null}
+        onRequestShown={vi.fn()}
+        onOpenFlow={vi.fn()}
+      />,
+    );
+    expect(submit()).toBeDisabled();
+    expect(title()).toHaveValue("논문 초안");
+  });
+
+  it.each([
+    ["title",() => fireEvent.change(title(), { target: { value: "논문 2차" } })],
+    ["message", () => fireEvent.change(message(), { target: { value: "결론을 봐 주세요." } })],
+    ["urgent", () => fireEvent.click(urgent())],
+    ["to", () => fireEvent.click(person("Meta Muse"))],
+  ])("starts a new group once I change %s", async (_field, change) => {
+    show();
+    open();
+    write("Claude Duet", "GPT DOTS");
+    answer(put("duet"), failed("dots"));
+    await press();
+    change();
+    expect(person("Claude Duet")).toBeEnabled();
+    expect(person("Claude Duet")).not.toBeChecked();
+    expect(within(panel()).queryByRole("alert")).not.toBeInTheDocument();
+
+    answer(put("dots"));
+    await press();
+    expect(send.mock.lastCall?.[0]).not.toHaveProperty("group");
+    expect(send.mock.lastCall?.[0].to).not.toContain("duet");
+  });
+
+  it("names the file it would not touch", async () => {
+    show();
+    open();
+    write("Claude Duet");
+    answer({ to: "duet", file: "2026-12-16-jinmin-to-duet-논문-초안.md", error: "conflict" });
+    await press();
+    expect(within(panel()).getByRole("alert")).toHaveTextContent(
+      "쓰다가 끊긴 파일이 있어 넣지 않았습니다: 2026-12-16-jinmin-to-duet-논문-초안.md",
+    );
+  });
+
+  describe("while it is going in", () => {
+    let finish: (outcome: SendMailOutcome) => Promise<void>;
+    beforeEach(() => {
+      send.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = (outcome) => act(async () => resolve(outcome));
+          }),
+      );
+    });
+
+    it("sends once even if pressed twice, and keeps the result when the panel was closed meanwhile", async () => {
+      show();
+      open();
+      write("Claude Duet", "GPT DOTS");
+      const form = title().closest("form")!;
+      act(() => {
+        fireEvent.submit(form);
+        fireEvent.submit(form);
+      });
+      void sendDraft();
+      expect(send).toHaveBeenCalledOnce();
+      for (const field of [person("Claude Duet"), person("피클"), title(), message(), urgent()]) expect(field).toBeDisabled();
+
+      fireEvent.click(within(panel()).getByRole("button", { name: "상세 닫기" }));
+      await finish({ group: GROUP, results: [put("duet"), failed("dots")] });
+      noPanel();
+      open();
+      expect(checked()).toEqual(["GPT DOTS"]);
+      expect(within(panel()).getByRole("alert")).toHaveTextContent("GPT DOTS에게 넣지 못했습니다");
+      expect(title()).toBeEnabled();
+    });
+
+    it("closes the panel I opened again, and leaves alone what I opened instead", async () => {
+      show(ready([mail("review", { status: "review" })]));
+      open();
+      write("Claude Duet");
+      fireEvent.click(submit());
+      fireEvent.click(within(panel()).getByRole("button", { name: "상세 닫기" }));
+      open();
+      await finish({ group: GROUP, results: [put("duet")] });
+      noPanel();
+
+      send.mockImplementationOnce(() => new Promise((resolve) => (finish = (outcome) => act(async () => resolve(outcome)))));
+      open();
+      write("Claude Duet");
+      fireEvent.click(submit());
+      fireEvent.click(screen.getByRole("button", { name: "내가 볼 것 1개" }));
+      await finish({ group: "20261216-153013", results: [put("duet")] });
+      expect(screen.getByRole("complementary", { name: "내가 볼 것" })).toBeInTheDocument();
+    });
+  });
+
+  it("turns 우편 쓰기 off and says why", () => {
+    const view = show(EMPTY_ASSISTANT_SNAPSHOT);
+    expect(tool()).toBeDisabled();
+    expect(tool()).toHaveAttribute("title", "우편함을 연결하면 쓸 수 있습니다");
+    view.unmount();
+    show(ready([], { writable: false }));
+    expect(tool()).toBeDisabled();
+    expect(tool()).toHaveAttribute("title", "비서들의 우편함이 아닌 것 같습니다");
+  });
+
+  it("shows the request's own error and keeps the text", async () => {
+    show();
+    open();
+    write("Claude Duet", "GPT DOTS");
+    send.mockRejectedValueOnce(new Error("Error invoking remote method 'assistants:send': Error: 우편함이 연결되지 않았습니다."));
+    await press();
+    expect(within(panel()).getByRole("alert")).toHaveTextContent(/^우편함이 연결되지 않았습니다\.$/);
+    expect(checked()).toEqual(["Claude Duet", "GPT DOTS"]);
+    expect(title()).toHaveValue("논문 초안");
+
+    // 일부만 들어간 뒤 요청이 통째로 안 되어도 같은 묶음으로 이어 간다.
+    answer(put("duet"), failed("dots"));
+    await press();
+    send.mockRejectedValueOnce(new Error("우편함 폴더를 열 수 없습니다."));
+    await press();
+    answer(put("dots"));
+    await press();
+    expect(send.mock.lastCall?.[0]).toMatchObject({ to: ["dots"], group: GROUP });
+  });
+
+  it("opens the mail it just put in, and forgets the notice once I fold it", async () => {
+    const { result } = renderHook(() => useCompose());
+    show();
+    open();
+    write("Claude Duet");
+    answer(put("duet"));
+    await press();
+    expect(result.current).toMatchObject({ openGroup: GROUP, justSent: GROUP });
+    act(() => toggleGroup(GROUP));
+    expect(result.current).toMatchObject({ openGroup: null, justSent: null });
+    act(() => toggleGroup("20261215-090000"));
+    expect(result.current.openGroup).toBe("20261215-090000");
+  });
+});

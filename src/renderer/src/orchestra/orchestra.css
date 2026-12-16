@@ -1010,6 +1010,74 @@
   color: var(--orchestra-muted);
 }
 
+/* ── 우편 쓰기 ─────────────────────────────────────────────────────────────── */
+
+.orchestra-compose {
+  gap: 12px;
+}
+
+.orchestra-compose fieldset {
+  display: grid;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  gap: 2px;
+  border: 0;
+}
+
+.orchestra-compose legend {
+  margin-bottom: 4px;
+  padding: 0;
+}
+
+.orchestra-compose legend,
+.orchestra-field {
+  color: var(--orchestra-muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-field {
+  display: grid;
+  gap: 4px;
+}
+
+.orchestra-check {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  gap: 8px;
+}
+
+.orchestra-check b {
+  font-weight: 600;
+}
+
+.orchestra-check span,
+.orchestra-check em {
+  color: var(--orchestra-muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-check em {
+  margin-left: auto;
+}
+
+.orchestra-reply input[type="checkbox"] {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--orchestra-focus);
+}
+
+.orchestra-compose :is(input, textarea):disabled {
+  opacity: 0.55;
+}
+
+.orchestra-compose [role="alert"] {
+  overflow-wrap: anywhere;
+}
+
 .orchestra-reply-note {
   color: var(--orchestra-muted);
   font: var(--type-secondary);
