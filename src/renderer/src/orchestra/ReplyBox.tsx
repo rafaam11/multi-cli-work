@@ -60,8 +60,8 @@ interface ReplyBoxProps {
 }
 
 /**
- * 답을 만들어 복사하고 그 비서의 대화창을 연다. 비서들은 우편함에 적힌 지시를 내 지시로 보지 않고, 우편함은 읽기만
- * 하기로 했으므로 앱이 대신 보내지 않는다. 붙여 넣고 보내는 것은 내가 한다.
+ * 답을 만들어 복사하고 그 비서의 대화창을 연다. 비서들은 우편함의 `jinmin` 우편을 내 업무 지시로 보지만 승인은
+ * 대화창에서만 받으므로, 답은 우편으로 넣지 않는다. 붙여 넣고 보내는 것은 내가 한다.
  */
 export function ReplyBox({ mail, kind, links, onReplied, onSeen }: ReplyBoxProps) {
   const target = replyTarget(mail);

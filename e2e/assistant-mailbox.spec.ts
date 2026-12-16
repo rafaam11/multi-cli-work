@@ -11,19 +11,27 @@ const baseEnv = Object.fromEntries(
 
 const now = new Date();
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-const mailText = (status: string, title: string) =>
-  `---\ntask_id: 1\nstatus: ${status}\npriority: normal\ncreated: ${today}\nparent_task: null\n---\n# ${title}\n\n## 요청 사항\n1. 가짜 우편함의 시험 일감\n`;
+const mailText = (status: string, title: string, parent = "null") =>
+  `---\ntask_id: 1\nstatus: ${status}\npriority: normal\ncreated: ${today}\nparent_task: ${parent}\n---\n# ${title}\n\n## 요청 사항\n1. 가짜 우편함의 시험 일감\n`;
 
-test("the home catches the assistants' mail that needs me, and maps the systems, without writing to either", async () => {
-  test.setTimeout(90_000);
+test("the home catches the assistants' mail that needs me, sends mine, and maps the systems, without changing a file that was there", async () => {
+  test.setTimeout(120_000);
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-mailbox-"));
   const mailbox = path.join(root, "mailbox");
   await fs.mkdir(path.join(mailbox, "아카이브"), { recursive: true });
-  const put = (name: string, status: string, title: string) =>
-    fs.writeFile(path.join(mailbox, `${today}-${name}.md`), mailText(status, title));
+  /** 시험이 우편함에 둔 파일. 앱이 그대로 두었는지 끝에서 견준다. */
+  const placed = new Map<string, string>();
+  const place = async (name: string, text: string) => {
+    placed.set(name, text);
+    await fs.writeFile(path.join(mailbox, name), text);
+  };
+  const put = (name: string, status: string, title: string, parent?: string) =>
+    place(`${today}-${name}.md`, mailText(status, title, parent));
   await put("muse-to-duet-시험-하나", "pending", "첫 일감");
   await put("pickle-to-dots-시험-둘", "in_progress", "둘째 일감");
-  await fs.writeFile(path.join(mailbox, "README.md"), "# 우편이 아닌 파일");
+  await place("README.md", "# 우편이 아닌 파일");
+  // 이 파일이 있는 폴더에만 우편을 넣는다.
+  await place("_릴레이 규칙.md", "# 릴레이 규칙");
   const systems = path.join(root, "vault", "Wiki", "systems");
   await fs.mkdir(systems, { recursive: true });
   const note = (title: string, kind: string, reads: string) =>
@@ -85,7 +93,8 @@ test("the home catches the assistants' mail that needs me, and maps the systems,
     const first = page.getByRole("complementary", { name: "첫 일감" });
     await first.getByRole("button", { name: "복사하고 Claude Duet 열기" }).click();
     await expect(first.getByRole("status")).toContainText("답을 복사했습니다");
-    const seen = await app.evaluate(() => (globalThis as unknown as { seen: { copied: string; opened: string } }).seen);
+    const lastSeen = () => app.evaluate(() => (globalThis as unknown as { seen: { copied: string; opened: string } }).seen);
+    const seen = await lastSeen();
     expect(seen.opened).toBe("https://claude.ai/duet");
     expect(seen.copied).toContain(`인계 파일: ${today}-muse-to-duet-시험-하나.md`);
     expect(seen.copied).not.toContain("가짜 우편함의 시험 일감");
@@ -102,6 +111,48 @@ test("the home catches the assistants' mail that needs me, and maps the systems,
     await expect(detail).toContainText("1. 가짜 우편함의 시험 일감");
     await page.keyboard.press("Escape");
     await expect(detail).toHaveCount(0);
+
+    // 같은 말을 두 비서에게 한 번에 넣는다.
+    await page.getByRole("button", { name: "우편 쓰기" }).click();
+    const compose = page.getByRole("complementary", { name: "우편 쓰기" });
+    await compose.getByRole("checkbox", { name: /Claude Duet/ }).check();
+    await compose.getByRole("checkbox", { name: /GPT DOTS/ }).check();
+    await compose.getByRole("textbox", { name: "제목" }).fill("두 비서에게");
+    await compose.getByRole("textbox", { name: "할 말" }).fill("# 첫 줄\n둘째 줄");
+    await compose.getByRole("button", { name: "우편 넣기" }).click();
+    await expect(compose).toHaveCount(0);
+    const added = async () => (await fs.readdir(mailbox)).filter((name) => !placed.has(name) && name !== "아카이브").sort();
+    const mine = await added();
+    expect(mine).toEqual([
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}-jinmin-to-dots-두-비서에게\.md$/),
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}-jinmin-to-duet-두-비서에게\.md$/),
+    ]);
+    const [toDots, toDuet] = await Promise.all(mine.map((name) => fs.readFile(path.join(mailbox, name), "utf8")));
+    for (const text of [toDots, toDuet]) expect(text).toContain("\\# 첫 줄\n둘째 줄");
+
+    // 보낸 일에서 비서마다 한 칸이다. 깨우는 문구는 파일을 가리키고 할 말은 옮기지 않는다.
+    const sent = page.getByRole("region", { name: "보낸 일" });
+    await expect(sent.getByRole("button", { name: /두 비서에게/ })).toHaveAttribute("aria-expanded", "true");
+    const duet = sent.getByRole("group", { name: "Claude Duet" });
+    const dots = sent.getByRole("group", { name: "GPT DOTS" });
+    await expect(duet).toContainText("대기");
+    await expect(dots).toContainText("대기");
+    await expect(duet).toBeInViewport();
+    await duet.getByRole("button", { name: "문구 복사하고 열기" }).click();
+    await expect(duet.getByRole("status")).toContainText("문구를 복사했습니다");
+    const woken = await lastSeen();
+    expect(woken.copied).toContain(`인계 파일: ${mine[1]}`);
+    expect(woken.copied).not.toContain("둘째 줄");
+
+    // 답이 온 칸만 바뀌고, 그 답은 내가 볼 것에도 모인다.
+    const task = /^task_id: (.+)$/m.exec(toDuet)![1];
+    await put("duet-to-jinmin-시험-답", "pending", "듀엣의 답", task);
+    await refresh();
+    await expect(duet).toContainText("답 옴");
+    await expect(duet).toContainText("1. 가짜 우편함의 시험 일감");
+    await expect(dots).toContainText("대기");
+    await stage.getByRole("button", { name: /^내가 볼 것 \d+개$/ }).click();
+    await expect(queue).toContainText("Claude Duet, 답이 왔습니다");
 
     // 목록 밖의 이름은 열지 않는다.
     await expect(page.evaluate(() => window.multiCliWork.assistants.open("README.md"))).rejects.toThrow(/우편함에 없는 파일/);
@@ -123,11 +174,11 @@ test("the home catches the assistants' mail that needs me, and maps the systems,
     await expect(page.getByRole("button", { name: "비서", exact: true })).toHaveCount(0);
     await expect(page.getByRole("region", { name: "관제 요약" })).toBeVisible();
 
-    // 앱은 우편함에 아무것도 쓰지 않았다.
-    expect((await fs.readdir(mailbox)).sort()).toEqual(
-      ["README.md", `${today}-duet-to-muse-시험-셋.md`, `${today}-muse-to-duet-시험-하나.md`, `${today}-pickle-to-dots-시험-둘.md`, "아카이브"].sort(),
-    );
-    expect(await fs.readFile(path.join(mailbox, `${today}-muse-to-duet-시험-하나.md`), "utf8")).toBe(mailText("pending", "첫 일감"));
+    // 있던 파일은 그대로고, 늘어난 것은 내가 넣은 두 통뿐이다.
+    for (const [name, text] of placed) expect(await fs.readFile(path.join(mailbox, name), "utf8"), name).toBe(text);
+    expect(await added()).toEqual(mine);
+    expect(await Promise.all(mine.map((name) => fs.readFile(path.join(mailbox, name), "utf8")))).toEqual([toDots, toDuet]);
+    expect(await fs.readdir(path.join(mailbox, "아카이브"))).toEqual([]);
     expect((await fs.readdir(systems)).sort()).toEqual(["desk.md", "shelf.md"]);
     expect(errors).toEqual([]);
   } finally {

@@ -57,7 +57,7 @@ export interface GeneralSettings {
   duetWatch: boolean;
   /** Duet 커밋 수신 간격(분). */
   duetWatchMinutes: number;
-  /** 비서 우편함을 읽어 홈의 비서 보기에 보인다(읽기만 한다). */
+  /** 비서 우편함을 홈의 비서 보기에 보이고, 거기서 새 우편을 넣는다. */
   assistantMailbox: boolean;
   /** 비서 우편함 폴더(이 PC의 경로). null이면 이 PC의 Drive에서 찾는다. */
   assistantMailboxDir: string | null;

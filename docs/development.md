@@ -55,7 +55,7 @@ Windows에서 이 재빌드가 `'GetCommitHash.bat' is not recognized`로 실패
 `.cmd`보다 먼저 고르므로, 이 스펙은 실제 `claude`가 든 PATH 항목을 빼고 앱을 띄운다.
 
 홈의 비서 보기와 지도 보기도 개발 실행에서는 Drive를 찾지 않는다. 시험하려면 우편함 폴더를
-`MULTI_CLI_WORK_ASSISTANT_MAILBOX`로, 시스템 지도 노트 폴더를 `MULTI_CLI_WORK_SYSTEM_MAP`으로 준다. 두 폴더 모두 앱은 읽기만 한다.
+`MULTI_CLI_WORK_ASSISTANT_MAILBOX`로, 시스템 지도 노트 폴더를 `MULTI_CLI_WORK_SYSTEM_MAP`으로 준다. 우편함에는 [우편 넣기]를 누를 때 새 파일만 만들고, 지도 폴더는 읽기만 한다. 쓰기를 시험하려면 가짜 우편함에 `_릴레이 규칙.md`를 둔다.
 
 ## 버튼과 입력칸 모양
 

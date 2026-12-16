@@ -9,7 +9,7 @@ const TICK_MS = 60_000;
 
 type HandledMails = Readonly<Record<string, HandledMail>>;
 
-/** 내가 답했거나 봤다고 한 우편. 우편함에는 아무것도 쓰지 않으므로 이 PC에만 남는다. */
+/** 내가 답했거나 봤다고 한 우편. 있는 우편은 고치지 않으므로 이 PC에만 남는다. */
 let handled: HandledMails | null = null;
 const listeners = new Set<() => void>();
 
