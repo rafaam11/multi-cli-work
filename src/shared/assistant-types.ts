@@ -79,6 +79,8 @@ export interface AssistantSnapshot {
   state: "off" | "missing" | "ready";
   /** 지금 읽는 폴더. 없으면 null. */
   folder: string | null;
+  /** 그 폴더에 비서들의 규칙 문서(`RELAY_RULES_FILE`)가 있다. 있을 때만 새 우편을 쓴다. */
+  writable: boolean;
   /** 마지막으로 읽은 시각. 아직 없으면 null. */
   checkedAt: string | null;
   mails: AssistantMail[];
@@ -89,6 +91,7 @@ export interface AssistantSnapshot {
 export const EMPTY_ASSISTANT_SNAPSHOT: AssistantSnapshot = {
   state: "off",
   folder: null,
+  writable: false,
   checkedAt: null,
   mails: [],
   broken: 0,

@@ -1995,7 +1995,7 @@ describe("folder workspace", () => {
       updatedAt: now,
       sections: [],
     };
-    harness.api.assistants.snapshot = vi.fn(async () => ({ state: "ready" as const, folder: "D:/mail", checkedAt: now, mails: [stuck], broken: 0 }));
+    harness.api.assistants.snapshot = vi.fn(async () => ({ state: "ready" as const, folder: "D:/mail", writable: true, checkedAt: now, mails: [stuck], broken: 0 }));
     window.multiCliWork = harness.api;
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Atlas 폴더 선택" }));

@@ -24,5 +24,5 @@ export function mail(topic: string, patch: Partial<AssistantMail> = {}): Assista
 }
 
 export function ready(mails: AssistantMail[], patch: Partial<AssistantSnapshot> = {}): AssistantSnapshot {
-  return { state: "ready", folder: "D:\\mail", checkedAt: "2026-12-15T01:00:00.000Z", mails, broken: 0, ...patch };
+  return { state: "ready", folder: "D:\\mail", writable: true, checkedAt: "2026-12-15T01:00:00.000Z", mails, broken: 0, ...patch };
 }

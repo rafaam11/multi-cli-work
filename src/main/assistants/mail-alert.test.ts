@@ -19,7 +19,7 @@ const mail = (file: string, patch: Partial<AssistantMail> = {}): AssistantMail =
   sections: [{ heading: "요청 사항", body: "본문은 알림에 싣지 않는다" }],
   ...patch,
 });
-const ready = (mails: AssistantMail[], folder = "D:\\mail"): AssistantSnapshot => ({ ...EMPTY_ASSISTANT_SNAPSHOT, state: "ready", folder, checkedAt: "x", mails });
+const ready = (mails: AssistantMail[], folder = "D:\\mail"): AssistantSnapshot => ({ ...EMPTY_ASSISTANT_SNAPSHOT, state: "ready", folder, writable: true, checkedAt: "x", mails });
 const files = (previous: AssistantSnapshot, next: AssistantSnapshot) => newMailAlerts(previous, next, NOW).map((item) => `${item.kind}:${item.mail.file}`);
 
 describe("newMailAlerts", () => {
