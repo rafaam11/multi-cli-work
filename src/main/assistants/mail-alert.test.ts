@@ -45,6 +45,31 @@ describe("newMailAlerts", () => {
   });
 });
 
+describe("mail to me and from me", () => {
+  const reply = mail("r", { from: "duet", to: "jinmin", parentTask: "20261216-153012-duet", status: "completed", title: "회신: 로그 정리" });
+  const sent = mail("s", { from: "jinmin", to: "duet", taskId: "20261216-153012-duet" });
+
+  it("tells me an answer came", () => {
+    const [item, ...rest] = newMailAlerts(ready([sent]), ready([sent, reply]), NOW);
+    expect(mailAlertText(item)).toEqual({ title: "Claude Duet, 답이 왔습니다", body: "회신: 로그 정리" });
+    expect(rest).toEqual([]);
+  });
+
+  it("tells me even when the answer is filed under the next step", () => {
+    const next = { ...reply, sections: [{ heading: "사용자 승인 필요 여부", body: "- 필요: 발행 전 승인" }] };
+    expect(files(ready([sent]), ready([sent, next]))).toEqual(["next-step:r"]);
+    // 비서끼리 오간 일의 다음 단계는 지금처럼 홈의 숫자로 충분하다.
+    expect(files(ready([]), ready([{ ...next, to: "pickle" }]))).toEqual([]);
+  });
+
+  it("does not tell me to wake someone I just wrote to, but does when that mail stops", () => {
+    expect(files(ready([]), ready([sent]))).toEqual([]);
+    expect(files(ready([sent]), ready([{ ...sent, status: "blocked" }]))).toEqual(["blocked:s"]);
+    expect(files(ready([sent]), ready([{ ...sent, status: "review" }]))).toEqual(["approve:s"]);
+    expect(files(ready([]), ready([{ ...sent, from: "muse" }]))).toEqual(["wake:s"]);
+  });
+});
+
 describe("mailAlertText", () => {
   it("says who waits and for what, with the title only", () => {
     const [item] = newMailAlerts(ready([]), ready([mail("a", { status: "review" })]), NOW);

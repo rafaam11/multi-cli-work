@@ -159,6 +159,54 @@ describe("AssistantsView", () => {
     expect(within(stage()).getByRole("button", { name: "내가 볼 것 3개" })).toBeInTheDocument();
   });
 
+  describe("an answer to my mail", () => {
+    const sent = mail("sent", { from: "jinmin", taskId: "20261215-100000-duet", sentAt: ago(5) });
+    const reply = mail("reply", { from: "duet", to: "jinmin", status: "completed", parentTask: "20261215-100000-duet", sentAt: ago(1) });
+
+    it("comes up with who answered me, and asks nothing on its own", () => {
+      show(ready([sent, reply]));
+      expect(titles(queue())).toEqual(["reply"]);
+      const detail = openFromQueue("reply");
+      expect(detail).toHaveTextContent("Claude Duet에서 나에게");
+      expect(detail).toHaveTextContent("답이 왔습니다");
+      expect([...document.querySelectorAll(".orchestra-lists .orchestra-logo-other")].map((logo) => logo.textContent)).toEqual(["나", "나"]);
+      expect(within(within(detail).getByRole("group", { name: "답 고르기" })).getAllByRole("button").map((button) => button.textContent)).toEqual(["이어서", "여기까지"]);
+      expect(within(detail).getByRole("textbox", { name: "보낼 답" })).toHaveValue("");
+    });
+
+    it("is finished once I copied what to say, because the assistant never edits that file", async () => {
+      show(ready([sent, reply]));
+      const detail = openFromQueue("reply");
+      fireEvent.click(within(detail).getByRole("button", { name: "여기까지" }));
+      await act(async () => fireEvent.click(within(detail).getByRole("button", { name: "복사하고 Claude Duet 열기" })));
+      expect(writeText).toHaveBeenCalledWith(`@고라파덕\n답을 확인했습니다. 여기서 마무리해 주세요.\n\n인계 파일: ${reply.file}`);
+      expect(within(detail).getByRole("status")).toHaveTextContent("답을 복사했습니다");
+      expect(detail).not.toHaveTextContent("하루가 지나도 그대로면");
+
+      fireEvent.click(within(detail).getByRole("button", { name: "상세 닫기" }));
+      expect(within(stage()).queryByRole("button", { name: /내가 볼 것 \d+개/ })).not.toBeInTheDocument();
+    });
+
+    it("can be put back right after copying", async () => {
+      show(ready([sent, reply]));
+      const detail = openFromQueue("reply");
+      fireEvent.click(within(detail).getByRole("button", { name: "여기까지" }));
+      await act(async () => fireEvent.click(within(detail).getByRole("button", { name: "복사하고 Claude Duet 열기" })));
+      fireEvent.click(within(detail).getByRole("button", { name: "다시 올리기" }));
+      expect(within(detail).getByRole("group", { name: "답 고르기" })).toBeInTheDocument();
+      expect(within(stage()).getByRole("button", { name: "내가 볼 것 1개" })).toBeInTheDocument();
+    });
+
+    it("goes on to the next one after copying", async () => {
+      show(ready([reply, mail("stuck", { status: "blocked" })]));
+      const detail = openFromQueue("reply");
+      fireEvent.click(within(detail).getByRole("button", { name: "여기까지" }));
+      await act(async () => fireEvent.click(within(detail).getByRole("button", { name: "복사하고 Claude Duet 열기" })));
+      fireEvent.click(within(detail).getByRole("button", { name: "다음 것 보기" }));
+      expect(screen.getByRole("complementary", { name: "stuck" })).toBeInTheDocument();
+    });
+  });
+
   it("goes on to the next mail when I only mark one as seen", () => {
     show(ready(mails));
     fireEvent.click(within(openFromQueue("stuck")).getByRole("button", { name: "확인함" }));

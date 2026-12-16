@@ -917,6 +917,7 @@
 }
 
 .need-approve,
+.need-answer,
 .need-wake {
   --state: var(--mail-review);
 }

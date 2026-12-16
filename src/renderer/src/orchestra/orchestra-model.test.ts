@@ -81,6 +81,24 @@ describe("buildStage", () => {
     expect(assistants.pickle.unread).toBe(1);
   });
 
+  it("counts my mail as unread for its receiver and leaves the lines between assistants alone", () => {
+    const { assistants, links } = buildStage([mail("a", { from: "jinmin", sentAt: ago(1) })], NOW);
+    expect(assistants.duet).toEqual({ unread: 1, working: 0, blocked: 0, held: 1 });
+    expect(links.every((link) => link.traffic === 0)).toBe(true);
+  });
+
+  it("takes my mail off the assistant's hands once its answer came", () => {
+    const sent = (status: "pending" | "in_progress" | "blocked") => mail(status, { from: "jinmin", status, taskId: `20261215-100000-${status}` });
+    const reply = (status: string) => mail(`re-${status}`, { from: "duet", to: "jinmin", status: "completed", parentTask: `20261215-100000-${status}` });
+    const open = [sent("pending"), sent("in_progress")];
+    expect(buildStage(open, NOW).assistants.duet).toEqual({ unread: 1, working: 1, blocked: 0, held: 2 });
+    const answered = buildStage([...open, reply("pending"), reply("in_progress")], NOW);
+    expect(answered.assistants.duet).toEqual({ unread: 0, working: 0, blocked: 0, held: 0 });
+    expect(answered.letters).toEqual([]);
+    // 막혔다고 적힌 것은 답이 있어도 내가 풀어야 한다.
+    expect(buildStage([sent("blocked"), reply("blocked")], NOW).assistants.duet.blocked).toBe(1);
+  });
+
   it("keeps a mail between names it does not know off the stage", () => {
     expect(buildStage([mail("x", { from: "codex", to: "someone", status: "review" })], NOW).letters).toEqual([]);
   });
@@ -105,8 +123,8 @@ describe("lists", () => {
     expect(mailsFor(mails, "duet").map((item) => item.title)).toEqual(["b", "d", "a"]);
   });
 
-  it("names everyone, an assistant and a stranger", () => {
-    expect([personLabel("all"), personLabel("duet"), personLabel("codex")]).toEqual(["모두", "Claude Duet", "codex"]);
+  it("names everyone, me, an assistant and a stranger", () => {
+    expect([personLabel("all"), personLabel("jinmin"), personLabel("duet"), personLabel("codex")]).toEqual(["모두", "나", "Claude Duet", "codex"]);
   });
 });
 

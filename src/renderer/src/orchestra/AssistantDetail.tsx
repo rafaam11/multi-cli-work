@@ -1,5 +1,5 @@
 import { approvalNeed, ATTENTION_REASON, movedAt, type AttentionKind, type MailAttention } from "@shared/assistant-attention";
-import { ASSISTANTS, type AssistantId, type AssistantMail, type AssistantReplyLinks } from "@shared/assistant-types";
+import { ASSISTANTS, ME, type AssistantId, type AssistantMail, type AssistantReplyLinks } from "@shared/assistant-types";
 import { ArrowLeft, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { errorMessage } from "../ipc-error";
@@ -102,6 +102,8 @@ interface MailDetailProps {
 /** 우편 하나. 본문은 비서가 쓴 자료라 마크다운으로 해석하지 않고 글자 그대로 보인다. */
 export function MailDetail({ mail, attention, answered, next, links, now, onBack, onOpenMail, onClose }: MailDetailProps) {
   const [error, setError] = useState<string | null>(null);
+  // 나에게 온 답장은 답하면 목록에서 바로 빠진다. 복사했다는 말과 되돌리기는 이 화면이 열린 동안만 보인다.
+  const [copied, setCopied] = useState(false);
   const openFile = () => {
     setError(null);
     void window.multiCliWork.assistants.open(mail.file).catch((reason: unknown) => {
@@ -111,16 +113,25 @@ export function MailDetail({ mail, attention, answered, next, links, now, onBack
   const kind = attention?.kind ?? null;
   const finished = mail.status === "completed" || mail.status === "archived";
 
-  const footer = answered ? (
+  const putBack = () => {
+    markMail(mail, null);
+    setCopied(false);
+  };
+  const closed = copied && mail.to === ME && !kind;
+
+  const footer = answered || closed ? (
     <div className="orchestra-after" role="status">
-      <p>{COPIED_NOTE} 비서가 우편을 고치면 목록에서 빠지고, 하루가 지나도 그대로면 다시 올라옵니다.</p>
+      <p>
+        {COPIED_NOTE}
+        {closed ? null : " 비서가 우편을 고치면 목록에서 빠지고, 하루가 지나도 그대로면 다시 올라옵니다."}
+      </p>
       <div className="orchestra-reply-actions">
         {next ? (
           <button type="button" className="orchestra-primary" onClick={() => onOpenMail(next)}>
             다음 것 보기
           </button>
         ) : null}
-        <button type="button" className="orchestra-quiet" onClick={() => markMail(mail, null)}>
+        <button type="button" className="orchestra-quiet" onClick={putBack}>
           다시 올리기
         </button>
       </div>
@@ -130,7 +141,10 @@ export function MailDetail({ mail, attention, answered, next, links, now, onBack
       mail={mail}
       kind={kind}
       links={links}
-      onReplied={() => markMail(mail, "replied")}
+      onReplied={() => {
+        markMail(mail, "replied");
+        setCopied(true);
+      }}
       onSeen={
         kind
           ? () => {

@@ -1,4 +1,4 @@
-import { ASSISTANTS, isAssistantId, type AssistantId, type AssistantMail } from "./assistant-types";
+import { ASSISTANTS, isAssistantId, ME, type AssistantId, type AssistantMail } from "./assistant-types";
 
 /**
  * 우편 가운데 내가 나서야 하는 것을 고른다. 상태값만 보면 놓치는 것이 있어 본문의 승인 조건과 받는 비서의 습관까지 본다.
@@ -13,14 +13,15 @@ const NEXT_STEP_MS = 72 * HOUR_MS;
 const ANSWER_LIMIT_MS = 24 * HOUR_MS;
 
 /**
- * blocked 막혀서 멈췄다 · approve 승인을 기다린다 · wake 우편함을 스스로 열지 않는 비서에게 왔다 ·
+ * blocked 막혀서 멈췄다 · approve 승인을 기다린다 · answer 나에게 답이 왔다 · wake 우편함을 스스로 열지 않는 비서에게 왔다 ·
  * stale 오래 그대로다 · next-step 끝났고 다음 단계가 승인 대상이다
  */
-export type AttentionKind = "blocked" | "approve" | "wake" | "stale" | "next-step";
+export type AttentionKind = "blocked" | "approve" | "answer" | "wake" | "stale" | "next-step";
 
 export const ATTENTION_REASON: Record<AttentionKind, string> = {
   blocked: "막혀서 멈췄습니다",
   approve: "승인을 기다립니다",
+  answer: "답이 왔습니다",
   wake: "깨워야 시작합니다",
   stale: "오래 그대로입니다",
   "next-step": "다음 단계 승인을 기다립니다",
@@ -42,7 +43,7 @@ export interface HandledMail {
   how: "replied" | "seen";
 }
 
-const ORDER: Record<AttentionKind, number> = { approve: 0, blocked: 0, wake: 1, stale: 2, "next-step": 3 };
+const ORDER: Record<AttentionKind, number> = { approve: 0, blocked: 0, answer: 1, wake: 2, stale: 3, "next-step": 4 };
 
 /** 마지막으로 움직인 시각. 보낸 뒤 상태가 바뀌었으면 바뀐 때다. */
 export function movedAt(mail: AssistantMail): string {
@@ -67,10 +68,19 @@ export function approvalNeed(mail: AssistantMail): "none" | "partial" | "require
   return without === text ? "required" : "partial";
 }
 
+/** 내가 보낸 우편에 온 답장, 최근 것부터. 보관된 답장도 답이다. 내가 보낸 우편이 아니면 빈 목록이다. */
+export function answersTo(mail: AssistantMail, mails: readonly AssistantMail[]): AssistantMail[] {
+  if (mail.from !== ME || mail.taskId === null) return [];
+  return mails
+    .filter((reply) => reply.to === ME && reply.from === mail.to && reply.parentTask === mail.taskId)
+    .sort((left, right) => movedAt(right).localeCompare(movedAt(left)));
+}
+
+/** 우편 하나만 본 판정. 답장이 왔는지까지 보려면 `attentionItems`를 쓴다. */
 export function attentionFor(mail: AssistantMail, now: number): MailAttention | null {
   const since = movedAt(mail);
   const age = now - new Date(since).getTime();
-  const kind = ((): AttentionKind | null => {
+  const state = ((): AttentionKind | null => {
     switch (mail.status) {
       case "archived":
         return null;
@@ -88,7 +98,20 @@ export function attentionFor(mail: AssistantMail, now: number): MailAttention | 
         return age > STILL_LIMIT_MS ? "stale" : null;
     }
   })();
+  const decides = state === "blocked" || state === "approve" || state === "next-step";
+  // 나에게 온 우편은 상태가 무엇이든 답이다. 보관한 것은 이미 본 것이다.
+  const kind = mail.to !== ME || decides ? state : mail.archived || mail.status === "archived" ? null : "answer";
   return kind ? { mail, kind, since } : null;
+}
+
+/** 목록 전체의 판정. 답장이 온 우편은 깨우거나 재촉할 일이 아니므로 뺀다. */
+export function attentionItems(mails: readonly AssistantMail[], now: number): MailAttention[] {
+  return mails.flatMap((mail) => {
+    const item = attentionFor(mail, now);
+    if (!item) return [];
+    const chasing = item.kind === "wake" || item.kind === "stale";
+    return chasing && answersTo(mail, mails).length > 0 ? [] : [item];
+  });
 }
 
 export interface AttentionQueue {
@@ -105,12 +128,12 @@ export function attentionQueue(
 ): AttentionQueue {
   const waiting: MailAttention[] = [];
   const answered: MailAttention[] = [];
-  for (const mail of mails) {
-    const item = attentionFor(mail, now);
-    if (!item) continue;
+  for (const item of attentionItems(mails, now)) {
+    const { mail } = item;
     const mark = handled[mail.file];
     if (!mark || mark.stamp !== mailStamp(mail)) waiting.push(item);
-    else if (mark.how === "replied") {
+    // 나에게 온 답장은 비서가 다시 고치지 않고 새 우편으로 답한다. 답했으면 끝난 일이다.
+    else if (mark.how === "replied" && mail.to !== ME) {
       if (now - new Date(mark.at).getTime() > ANSWER_LIMIT_MS) waiting.push({ ...item, answeredAt: mark.at });
       else answered.push({ ...item, answeredAt: mark.at });
     }

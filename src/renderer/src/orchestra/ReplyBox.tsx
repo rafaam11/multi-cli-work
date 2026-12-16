@@ -22,6 +22,10 @@ const ANSWERS: Record<AttentionKind, readonly Answer[]> = {
     { label: "건너뛰기", text: "막힌 부분은 건너뛰고 나머지를 진행해 주세요." },
     STOP,
   ],
+  answer: [
+    { label: "이어서", text: "답을 확인했습니다. 이어서 부탁합니다: " },
+    { label: "여기까지", text: "답을 확인했습니다. 여기서 마무리해 주세요." },
+  ],
   wake: [
     { label: "시작", text: "우편함의 이 인계를 읽고 시작해 주세요." },
     { label: "미루기", text: "이 인계는 아직 시작하지 마세요. 이유: " },
