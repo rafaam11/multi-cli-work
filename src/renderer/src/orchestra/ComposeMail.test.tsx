@@ -164,6 +164,18 @@ describe("우편 쓰기", () => {
     noPanel();
   });
 
+  it("sends only from the button, not from Enter in a field", () => {
+    show();
+    open();
+    write("Claude Duet", "GPT DOTS");
+    // 브라우저는 폼 안의 칸에서 Enter를 누르면 폼을 제출한다.
+    for (const field of [title(), person("Claude Duet"), urgent()] as HTMLInputElement[]) {
+      if (field.form) fireEvent.submit(field.form);
+    }
+    expect(send).not.toHaveBeenCalled();
+    expect(title()).toBeEnabled();
+  });
+
   it("clears and closes when everything went in, without opening 내가 볼 것", async () => {
     show(ready([mail("review", { status: "review" })]));
     open();
@@ -281,10 +293,10 @@ describe("우편 쓰기", () => {
       show();
       open();
       write("Claude Duet", "GPT DOTS");
-      const form = title().closest("form")!;
+      const button = submit();
       act(() => {
-        fireEvent.submit(form);
-        fireEvent.submit(form);
+        fireEvent.click(button);
+        fireEvent.click(button);
       });
       void sendDraft();
       expect(send).toHaveBeenCalledOnce();

@@ -1,6 +1,6 @@
 import { COMPOSE_ORDER, MESSAGE_LIMIT, TITLE_LIMIT, type SendMailResult } from "@shared/assistant-compose";
 import { ASSISTANTS } from "@shared/assistant-types";
-import { useId, type KeyboardEvent } from "react";
+import type { KeyboardEvent } from "react";
 import { Panel } from "./AssistantDetail";
 import { canSend, editDraft, sendDraft, useCompose } from "./compose-store";
 
@@ -22,8 +22,10 @@ const keepOpen = (event: KeyboardEvent) => {
 /** 같은 말을 여러 비서에게 한 번에 쓴다. 비서마다 우편 하나가 우편함에 들어가고, 읽는 것은 비서가 한다. */
 export function ComposeMail({ writable, onSent, onClose }: ComposeMailProps) {
   const { draft, sending, retry, error } = useCompose();
-  const formId = useId();
   const problems = sending ? [] : error ? [error] : (retry?.failed.map(failure) ?? []);
+  const send = async () => {
+    if (await sendDraft()) onSent();
+  };
 
   return (
     <Panel
@@ -40,23 +42,15 @@ export function ComposeMail({ writable, onSent, onClose }: ComposeMailProps) {
             </div>
           ) : null}
           <div className="orchestra-reply-actions">
-            <button type="submit" form={formId} className="orchestra-primary" disabled={sending || !writable || !canSend(draft)}>
+            <button type="button" className="orchestra-primary" disabled={sending || !writable || !canSend(draft)} onClick={() => void send()}>
               {sending ? "넣는 중" : "우편 넣기"}
             </button>
           </div>
         </div>
       }
     >
-      <form
-        id={formId}
-        className="orchestra-reply orchestra-compose"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void sendDraft().then((sent) => {
-            if (sent) onSent();
-          });
-        }}
-      >
+      {/* form이 아니다. 넣은 우편은 되돌릴 수 없어 칸에서 누른 Enter로 들어가면 안 된다. */}
+      <div className="orchestra-reply orchestra-compose">
         <fieldset>
           <legend>받는 비서</legend>
           {COMPOSE_ORDER.map((id) => {
@@ -104,7 +98,7 @@ export function ComposeMail({ writable, onSent, onClose }: ComposeMailProps) {
           <input type="checkbox" checked={draft.urgent} disabled={sending} onChange={(event) => editDraft({ urgent: event.target.checked })} />
           급함
         </label>
-      </form>
+      </div>
     </Panel>
   );
 }

@@ -122,9 +122,15 @@ test("the home catches the assistants' mail that needs me, sends mine, and maps 
     await compose.getByRole("textbox", { name: "제목" }).fill("두 비서에게");
     await compose.getByRole("textbox", { name: "할 말" }).fill("# 첫 줄\n둘째 줄");
     await expect(compose.getByRole("button", { name: "우편 넣기" })).toBeInViewport({ ratio: 1 });
+    const added = async () => (await fs.readdir(mailbox)).filter((name) => !placed.has(name) && name !== "아카이브").sort();
+    // 넣은 우편은 되돌릴 수 없다. 칸에서 누른 Enter로는 들어가지 않는다.
+    for (const field of [compose.getByRole("textbox", { name: "제목" }), compose.getByRole("checkbox", { name: "급함" })]) {
+      await field.press("Enter");
+      await page.waitForTimeout(500);
+      expect(await added()).toEqual([]);
+    }
     await compose.getByRole("button", { name: "우편 넣기" }).click();
     await expect(compose).toHaveCount(0);
-    const added = async () => (await fs.readdir(mailbox)).filter((name) => !placed.has(name) && name !== "아카이브").sort();
     const mine = await added();
     expect(mine).toEqual([
       expect.stringMatching(/^\d{4}-\d{2}-\d{2}-jinmin-to-dots-두-비서에게\.md$/),
