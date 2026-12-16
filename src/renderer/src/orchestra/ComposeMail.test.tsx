@@ -1,7 +1,7 @@
 import type { SendMailInput, SendMailOutcome, SendMailResult } from "@shared/assistant-compose";
 import { DEFAULT_REPLY_LINKS, EMPTY_ASSISTANT_SNAPSHOT, type AssistantId, type AssistantSnapshot } from "@shared/assistant-types";
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AssistantsView } from "./AssistantsView";
 import { resetCompose, sendDraft, toggleGroup, useCompose } from "./compose-store";
 import { mail, ready } from "./mail-fixture";
@@ -297,6 +297,31 @@ describe("우편 쓰기", () => {
       expect(checked()).toEqual(["GPT DOTS"]);
       expect(within(panel()).getByRole("alert")).toHaveTextContent("GPT DOTS에게 넣지 못했습니다");
       expect(title()).toBeEnabled();
+    });
+
+    it("brings 보낸 일 into view, unless I opened something else meanwhile", async () => {
+      const scrollIntoView = vi.fn();
+      const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+      Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+      onTestFinished(() => {
+        if (original) Object.defineProperty(Element.prototype, "scrollIntoView", original);
+        else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      });
+      show(ready([mail("review", { status: "review" })]));
+      open();
+      write("Claude Duet");
+      fireEvent.click(submit());
+      expect(scrollIntoView).not.toHaveBeenCalled();
+      await finish({ group: GROUP, results: [put("duet")] });
+      expect(scrollIntoView.mock.contexts).toEqual([screen.getByRole("region", { name: "보낸 일" })]);
+
+      send.mockImplementationOnce(() => new Promise((resolve) => (finish = (outcome) => act(async () => resolve(outcome)))));
+      open();
+      write("Claude Duet");
+      fireEvent.click(submit());
+      fireEvent.click(screen.getByRole("button", { name: "내가 볼 것 1개" }));
+      await finish({ group: "20261216-153013", results: [put("duet")] });
+      expect(scrollIntoView).toHaveBeenCalledOnce();
     });
 
     it("closes the panel I opened again, and leaves alone what I opened instead", async () => {

@@ -9,6 +9,21 @@ import { inboxOf, personLabel, STATUS_LABEL } from "./orchestra-model";
 import { COPIED_NOTE, ReplyBox } from "./ReplyBox";
 import { markMail } from "./use-attention";
 
+/** 우편의 문단. 남이 쓴 글이므로 마크다운으로 풀지 않고 글자 그대로 보인다. */
+export function MailSections({ sections }: { sections: AssistantMail["sections"] }) {
+  if (sections.length === 0) return null;
+  return (
+    <dl className="orchestra-sections">
+      {sections.map((section, index) => (
+        <div key={index}>
+          {section.heading ? <dt>{section.heading}</dt> : null}
+          {section.body ? <dd>{section.body}</dd> : null}
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 export function Panel({ title, meta, onBack, onClose, footer, children }: {
   title: string;
   meta?: ReactNode;
@@ -173,16 +188,7 @@ export function MailDetail({ mail, attention, answered, next, links, now, onBack
       onClose={onClose}
       footer={footer}
     >
-      {mail.sections.length > 0 ? (
-        <dl>
-          {sectionsFor(mail, kind).map((section, index) => (
-            <div key={index}>
-              {section.heading ? <dt>{section.heading}</dt> : null}
-              {section.body ? <dd>{section.body}</dd> : null}
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      <MailSections sections={sectionsFor(mail, kind)} />
       <button type="button" className="orchestra-quiet" onClick={openFile}>
         파일 열기
       </button>

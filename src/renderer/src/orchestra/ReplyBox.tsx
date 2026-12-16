@@ -1,8 +1,9 @@
-import { approvalNeed, replyDraft, replyTarget, type AttentionKind } from "@shared/assistant-attention";
+import { approvalNeed, replyTarget, type AttentionKind } from "@shared/assistant-attention";
 import { ASSISTANTS, type AssistantMail, type AssistantReplyLinks } from "@shared/assistant-types";
 import { normalizeReplyLink } from "@shared/settings-types";
 import { useState } from "react";
 import { errorMessage } from "../ipc-error";
+import { copyAndOpen } from "./copy-and-open";
 
 interface Answer {
   label: string;
@@ -75,8 +76,7 @@ export function ReplyBox({ mail, kind, links, onReplied, onSeen }: ReplyBoxProps
   const send = async () => {
     setError(null);
     try {
-      await window.multiCliWork.clipboard.writeText(replyDraft(mail, text.trim()));
-      if (savedLink) await window.multiCliWork.shell.openExternal(savedLink);
+      await copyAndOpen(mail, text.trim(), savedLink);
       if (kind) onReplied();
       else setSent(true);
     } catch (reason) {

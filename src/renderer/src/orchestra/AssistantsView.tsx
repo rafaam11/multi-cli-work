@@ -19,6 +19,7 @@ import { ComposeMail } from "./ComposeMail";
 import { MailList } from "./MailList";
 import { dialPoint, layoutStage } from "./orchestra-layout";
 import { buildStage, mailEvents, mailsFor, replayEvents, type MailEvent } from "./orchestra-model";
+import { SentMail } from "./SentMail";
 import { useNow, useWindowHidden } from "./use-assistants";
 import { useAttentionQueue } from "./use-attention";
 
@@ -69,6 +70,10 @@ export function AssistantsView({
   /** null이면 나설 일이 있을 때만 열려 있다. 내가 여닫은 뒤로는 그대로 둔다. */
   const [queueChoice, setQueueChoice] = useState<boolean | null>(null);
   const [composing, setComposing] = useState(false);
+  /** 우편을 넣는 사이에 패널을 닫았는지는 넣기를 누른 때의 값으로 알 수 없다. */
+  const composingNow = useRef(composing);
+  composingNow.current = composing;
+  const sentRef = useRef<HTMLElement>(null);
   const [motionOn, setMotionOn] = useStoredFlag(ASSISTANTS_MOTION_KEY, true);
   const [replay, setReplay] = useState<Replay | null>(null);
   const osReducedMotion = usePrefersReducedMotion();
@@ -238,9 +243,14 @@ export function AssistantsView({
     showMail(mail);
     viewRef.current?.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
   };
+  /** 결과는 무대 아래의 보낸 일에 나온다. 그새 다른 것을 열었으면 그것을 그대로 둔다. */
+  const showSent = () => {
+    if (!composingNow.current) return;
+    setComposing(false);
+    sentRef.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  };
   const panel = composing ? (
-    // 넣은 뒤에는 보낸 일이 결과를 보인다. 그새 다른 것을 열었으면 그것은 그대로 둔다.
-    <ComposeMail writable={cannotWrite === null} onSent={() => setComposing(false)} onClose={closeDock} />
+    <ComposeMail writable={cannotWrite === null} onSent={showSent} onClose={closeDock} />
   ) : openMail ? (
     <MailDetail
       key={openMail.file}
@@ -332,6 +342,16 @@ export function AssistantsView({
             onOpen={showMailFromList}
           />
           {snapshot.broken > 0 ? <p className="orchestra-broken">읽지 못한 파일 {snapshot.broken}개</p> : null}
+        </section>
+        <section ref={sentRef} aria-label="보낸 일">
+          <h2>보낸 일</h2>
+          <SentMail
+            mails={mails}
+            links={links}
+            now={now}
+            empty={connection === "connected" ? "아직 보낸 일이 없습니다." : disconnected}
+            onOpenMail={showMailFromList}
+          />
         </section>
       </div>
     </div>

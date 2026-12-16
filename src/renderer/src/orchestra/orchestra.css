@@ -862,17 +862,17 @@
   font-weight: 600;
 }
 
-.orchestra-detail dl {
+.orchestra-sections {
   margin: 0;
 }
 
-.orchestra-detail dt {
+.orchestra-sections dt {
   margin-top: 12px;
   color: var(--orchestra-muted);
   font: var(--type-secondary);
 }
 
-.orchestra-detail dd {
+.orchestra-sections dd {
   margin: 2px 0 0;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -1232,6 +1232,107 @@
 
 .orchestra-scene .orchestra-row-state b {
   color: var(--state, var(--orchestra-text));
+}
+
+/* 보낸 일. 한 묶음 안에서 비서마다 한 칸이고, 좁으면 세로로 쌓인다. */
+.orchestra-sent-open {
+  display: grid;
+  gap: 8px;
+  padding: 4px 8px 14px;
+  color: var(--text);
+  font: var(--type-ui);
+}
+
+.orchestra-sent-open p {
+  margin: 0;
+}
+
+.orchestra-sent-open [role="status"],
+.orchestra-sent-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-sent-open [role="alert"] {
+  color: var(--danger-text);
+  font: var(--type-secondary);
+  overflow-wrap: anywhere;
+}
+
+.orchestra-sent-cells {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
+}
+
+.orchestra-sent-cell {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  justify-items: start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.orchestra-sent-who {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  font: var(--type-ui-semibold);
+}
+
+.orchestra-sent-who b {
+  margin-left: auto;
+  color: var(--state, var(--text));
+  font: var(--type-secondary-semibold);
+}
+
+.orchestra-sent-cell article {
+  width: 100%;
+  min-width: 0;
+}
+
+.orchestra-sent-cell article + article {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.orchestra-sent-reply {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: var(--type-ui);
+  text-align: left;
+}
+
+.orchestra-sent-reply:hover span {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.orchestra-sent-reply span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.orchestra-sent-reply time {
+  flex: none;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-sent .orchestra-sections dt {
+  margin-top: 8px;
+  color: var(--muted);
 }
 
 .orchestra-empty,
