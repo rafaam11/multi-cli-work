@@ -112,13 +112,16 @@ test("the home catches the assistants' mail that needs me, sends mine, and maps 
     await page.keyboard.press("Escape");
     await expect(detail).toHaveCount(0);
 
-    // 같은 말을 두 비서에게 한 번에 넣는다.
+    // 같은 말을 두 비서에게 한 번에 넣는다. 양옆 패널이 열린 1280 폭에서도 넣는 버튼이 보인다.
+    const resize = (width: number) => app.evaluate(({ BrowserWindow }, w) => BrowserWindow.getAllWindows()[0].setContentSize(w, 860), width);
+    await resize(1280);
     await page.getByRole("button", { name: "우편 쓰기" }).click();
     const compose = page.getByRole("complementary", { name: "우편 쓰기" });
     await compose.getByRole("checkbox", { name: /Claude Duet/ }).check();
     await compose.getByRole("checkbox", { name: /GPT DOTS/ }).check();
     await compose.getByRole("textbox", { name: "제목" }).fill("두 비서에게");
     await compose.getByRole("textbox", { name: "할 말" }).fill("# 첫 줄\n둘째 줄");
+    await expect(compose.getByRole("button", { name: "우편 넣기" })).toBeInViewport({ ratio: 1 });
     await compose.getByRole("button", { name: "우편 넣기" }).click();
     await expect(compose).toHaveCount(0);
     const added = async () => (await fs.readdir(mailbox)).filter((name) => !placed.has(name) && name !== "아카이브").sort();
@@ -138,6 +141,13 @@ test("the home catches the assistants' mail that needs me, sends mine, and maps 
     await expect(duet).toContainText("대기");
     await expect(dots).toContainText("대기");
     await expect(duet).toBeInViewport();
+    // 노트북 폭에서도 두 칸이 나란하다. 화면이 움직이는 중에도 어긋나지 않게 한 번에 잰다.
+    await resize(1440);
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThan(1400);
+    const [left, right] = await sent.getByRole("group").evaluateAll((cells) =>
+      cells.map((cell) => cell.getBoundingClientRect()).map(({ x, y, width }) => ({ x, y, width })));
+    expect(right.y).toBe(left.y);
+    expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
     await duet.getByRole("button", { name: "문구 복사하고 열기" }).click();
     await expect(duet.getByRole("status")).toContainText("문구를 복사했습니다");
     const woken = await lastSeen();

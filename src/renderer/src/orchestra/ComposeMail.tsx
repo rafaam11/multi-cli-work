@@ -1,6 +1,6 @@
 import { COMPOSE_ORDER, MESSAGE_LIMIT, TITLE_LIMIT, type SendMailResult } from "@shared/assistant-compose";
 import { ASSISTANTS } from "@shared/assistant-types";
-import type { KeyboardEvent } from "react";
+import { useId, type KeyboardEvent } from "react";
 import { Panel } from "./AssistantDetail";
 import { canSend, editDraft, sendDraft, useCompose } from "./compose-store";
 
@@ -22,11 +22,33 @@ const keepOpen = (event: KeyboardEvent) => {
 /** 같은 말을 여러 비서에게 한 번에 쓴다. 비서마다 우편 하나가 우편함에 들어가고, 읽는 것은 비서가 한다. */
 export function ComposeMail({ writable, onSent, onClose }: ComposeMailProps) {
   const { draft, sending, retry, error } = useCompose();
+  const formId = useId();
   const problems = sending ? [] : error ? [error] : (retry?.failed.map(failure) ?? []);
 
   return (
-    <Panel title="우편 쓰기" onClose={onClose}>
+    <Panel
+      title="우편 쓰기"
+      onClose={onClose}
+      footer={
+        <div className="orchestra-reply">
+          <p className="orchestra-reply-note">결제, 예약 확정, 외부 발송 승인은 대화창에서 직접 하세요.</p>
+          {problems.length > 0 ? (
+            <div role="alert">
+              {problems.map((problem) => (
+                <p key={problem}>{problem}</p>
+              ))}
+            </div>
+          ) : null}
+          <div className="orchestra-reply-actions">
+            <button type="submit" form={formId} className="orchestra-primary" disabled={sending || !writable || !canSend(draft)}>
+              {sending ? "넣는 중" : "우편 넣기"}
+            </button>
+          </div>
+        </div>
+      }
+    >
       <form
+        id={formId}
         className="orchestra-reply orchestra-compose"
         onSubmit={(event) => {
           event.preventDefault();
@@ -82,19 +104,6 @@ export function ComposeMail({ writable, onSent, onClose }: ComposeMailProps) {
           <input type="checkbox" checked={draft.urgent} disabled={sending} onChange={(event) => editDraft({ urgent: event.target.checked })} />
           급함
         </label>
-        <p className="orchestra-reply-note">결제, 예약 확정, 외부 발송 승인은 대화창에서 직접 하세요.</p>
-        {problems.length > 0 ? (
-          <div role="alert">
-            {problems.map((problem) => (
-              <p key={problem}>{problem}</p>
-            ))}
-          </div>
-        ) : null}
-        <div className="orchestra-reply-actions">
-          <button type="submit" className="orchestra-primary" disabled={sending || !writable || !canSend(draft)}>
-            {sending ? "넣는 중" : "우편 넣기"}
-          </button>
-        </div>
       </form>
     </Panel>
   );

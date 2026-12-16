@@ -1074,7 +1074,7 @@
   opacity: 0.55;
 }
 
-.orchestra-compose [role="alert"] {
+.orchestra-detail > footer [role="alert"] {
   overflow-wrap: anywhere;
 }
 
@@ -1126,9 +1126,10 @@
 
 /* ── 목록 ─────────────────────────────────────────────────────────────────── */
 
+/* 두 칸으로 나눈 뒤에도 보낸 일의 비서 칸 둘이 나란히 들어가는 폭이다. */
 .orchestra-lists {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(480px, 100%), 1fr));
   gap: 20px 28px;
   margin-top: 20px;
 }
