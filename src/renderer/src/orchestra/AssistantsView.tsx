@@ -6,7 +6,7 @@ import {
   type AssistantReplyLinks,
   type AssistantSnapshot,
 } from "@shared/assistant-types";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePrefersReducedMotion, useStoredFlag } from "../flow/use-flow-data";
 import { useElementWidth } from "../use-element-width";
@@ -74,6 +74,7 @@ export function AssistantsView({
   const composingNow = useRef(composing);
   composingNow.current = composing;
   const sentRef = useRef<HTMLElement>(null);
+  const revealSent = useRef(false);
   const [motionOn, setMotionOn] = useStoredFlag(ASSISTANTS_MOTION_KEY, true);
   const [replay, setReplay] = useState<Replay | null>(null);
   const osReducedMotion = usePrefersReducedMotion();
@@ -246,9 +247,15 @@ export function AssistantsView({
   /** 결과는 무대 아래의 보낸 일에 나온다. 그새 다른 것을 열었으면 그것을 그대로 둔다. */
   const showSent = () => {
     if (!composingNow.current) return;
+    revealSent.current = true;
     setComposing(false);
-    sentRef.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
   };
+  // 쓰기 칸이 닫히고 보낸 일이 그려진 뒤의 자리로 간다. 닫히기 전에 움직이면 페이지가 짧아지면서 엉뚱한 곳에 멈춘다.
+  useLayoutEffect(() => {
+    if (composing || !revealSent.current) return;
+    revealSent.current = false;
+    sentRef.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  }, [composing, still]);
   const panel = composing ? (
     <ComposeMail writable={cannotWrite === null} onSent={showSent} onClose={closeDock} />
   ) : openMail ? (

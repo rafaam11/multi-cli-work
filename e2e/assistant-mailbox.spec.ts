@@ -129,6 +129,8 @@ test("the home catches the assistants' mail that needs me, sends mine, and maps 
       await page.waitForTimeout(500);
       expect(await added()).toEqual([]);
     }
+    // 움직임을 줄인 화면에서도 보낸 일이 보이는 곳으로 간다. 부드럽게 움직일 때만 맞던 적이 있다.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await compose.getByRole("button", { name: "우편 넣기" }).click();
     await expect(compose).toHaveCount(0);
     const mine = await added();
@@ -147,6 +149,7 @@ test("the home catches the assistants' mail that needs me, sends mine, and maps 
     await expect(duet).toContainText("대기");
     await expect(dots).toContainText("대기");
     await expect(duet).toBeInViewport();
+    await page.emulateMedia({ reducedMotion: null });
     // 노트북 폭에서도 두 칸이 나란하다. 화면이 움직이는 중에도 어긋나지 않게 한 번에 잰다.
     await resize(1440);
     await expect.poll(() => page.evaluate(() => innerWidth)).toBeGreaterThan(1400);

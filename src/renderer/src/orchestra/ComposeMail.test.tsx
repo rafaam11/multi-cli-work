@@ -312,7 +312,9 @@ describe("우편 쓰기", () => {
     });
 
     it("brings 보낸 일 into view, unless I opened something else meanwhile", async () => {
-      const scrollIntoView = vi.fn();
+      // 쓰기 칸이 닫히면 페이지가 짧아진다. 그 전에 움직이면 다른 곳에 멈추므로, 부른 순간의 화면도 적는다.
+      const panelOpen: boolean[] = [];
+      const scrollIntoView = vi.fn(() => void panelOpen.push(screen.queryByRole("complementary", { name: "우편 쓰기" }) !== null));
       const original = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
       Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
       onTestFinished(() => {
@@ -326,6 +328,7 @@ describe("우편 쓰기", () => {
       expect(scrollIntoView).not.toHaveBeenCalled();
       await finish({ group: GROUP, results: [put("duet")] });
       expect(scrollIntoView.mock.contexts).toEqual([screen.getByRole("region", { name: "보낸 일" })]);
+      expect(panelOpen).toEqual([false]);
 
       send.mockImplementationOnce(() => new Promise((resolve) => (finish = (outcome) => act(async () => resolve(outcome)))));
       open();
