@@ -13,6 +13,7 @@ import {
   agentId,
   integer,
   followUpInput,
+  sendMailInput,
   slotViewsInput,
   validateBoardPostInput,
   validateCreateInput,
@@ -796,6 +797,11 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("assistants:open", (_event, file: unknown) => {
     const name = nonEmptyString(file, "Mail file");
     return dependencies.assistants?.open(name);
+  });
+  ipc.handle("assistants:send", (_event, input: unknown) => {
+    const mail = sendMailInput(input);
+    if (!dependencies.assistants) throw new Error("우편함이 연결되지 않았습니다.");
+    return dependencies.assistants.send(mail);
   });
   ipc.handle("assistants:choose-folder", async () => {
     const chosen = await dependencies.chooseDirectory(dependencies.pcRoots.info().effective.drive ?? undefined);

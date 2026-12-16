@@ -12,6 +12,7 @@ const api = {
   snapshot: vi.fn(),
   refresh: vi.fn(async () => undefined),
   open: vi.fn(async (_file: string) => undefined),
+  send: vi.fn(),
   chooseFolder: vi.fn(async () => undefined),
   clearFolder: vi.fn(async () => undefined),
   onChanged: vi.fn(() => () => undefined),

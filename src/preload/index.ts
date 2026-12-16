@@ -320,6 +320,7 @@ const api: MultiCliWorkApi = {
     snapshot: () => ipcRenderer.invoke("assistants:snapshot"),
     refresh: () => ipcRenderer.invoke("assistants:refresh"),
     open: (file) => ipcRenderer.invoke("assistants:open", file),
+    send: (input) => ipcRenderer.invoke("assistants:send", input),
     chooseFolder: () => ipcRenderer.invoke("assistants:choose-folder"),
     clearFolder: () => ipcRenderer.invoke("assistants:clear-folder"),
     onChanged(listener) {

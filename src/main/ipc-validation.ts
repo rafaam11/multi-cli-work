@@ -32,7 +32,8 @@ import {
   type NotifiableStatus,
   type ProjectCategorySetting,
 } from "../shared/settings-types";
-import { ASSISTANT_IDS, type AssistantReplyLinks } from "../shared/assistant-types";
+import { MESSAGE_LIMIT, TITLE_LIMIT, cleanMessage, cleanTitle, isMailGroup, type SendMailInput } from "../shared/assistant-compose";
+import { ASSISTANT_IDS, type AssistantId, type AssistantReplyLinks } from "../shared/assistant-types";
 import { isSessionFollowUp } from "../shared/follow-up";
 import { ACCENT_COLOR_COUNT } from "../shared/accent-palette";
 import {
@@ -90,6 +91,30 @@ export function followUpInput(value: unknown): SetFollowUpInput {
   const { followUp } = input;
   if (followUp !== null && !isSessionFollowUp(followUp)) throw new Error("Follow-up must be continue, done or null");
   return { sessionId, followUp };
+}
+
+/** 정리한 글의 길이가 1자 이상 `limit` 이하인지 본다. */
+function mailPart(value: unknown, clean: (raw: string) => string, limit: number, label: string): string {
+  const text = clean(nonEmptyString(value, label));
+  if (text.length === 0 || text.length > limit) throw new Error(`${label} must be 1 to ${limit} characters`);
+  return text;
+}
+
+/** 비서들에게 보낼 우편. 보낸이와 폴더, 파일 이름은 받지 않는다. main이 정한다. */
+export function sendMailInput(value: unknown): SendMailInput {
+  const input = exactObject(value, ["to", "title", "message", "urgent", "group"], "Mail input");
+  const { to, group } = input;
+  if (!Array.isArray(to) || to.length === 0 || new Set(to).size !== to.length || !to.every((id) => ASSISTANT_IDS.includes(id))) {
+    throw new Error("Mail recipients must be distinct assistants");
+  }
+  if (group !== undefined && (typeof group !== "string" || !isMailGroup(group))) throw new Error("Mail group is invalid");
+  return {
+    to: to as AssistantId[],
+    title: mailPart(input.title, cleanTitle, TITLE_LIMIT, "Mail title"),
+    message: mailPart(input.message, cleanMessage, MESSAGE_LIMIT, "Mail message"),
+    urgent: booleanValue(input.urgent, "Mail urgency"),
+    ...(group === undefined ? {} : { group }),
+  };
 }
 
 /** 흐름 보기가 Linear 요약을 묻는 폴더 id 목록 상한. 화면에 그리는 폴더만 오니 넉넉하다. */

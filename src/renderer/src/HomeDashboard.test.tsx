@@ -180,6 +180,7 @@ describe("HomeDashboard", () => {
           snapshot: vi.fn(async () => snapshot),
           refresh: vi.fn(async () => snapshot),
           open: vi.fn(async () => undefined),
+          send: vi.fn(async () => ({ group: "20261216-153012", results: [] })),
           chooseFolder: vi.fn(async () => undefined),
           clearFolder: vi.fn(async () => undefined),
           onChanged: vi.fn(() => () => undefined),
