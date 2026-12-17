@@ -22,6 +22,7 @@ const remoteCss = [
   "mobile/list/session-list.css",
   "mobile/desk/desk.css",
   "mobile/phone/phone.css",
+  "mobile/assistants/mobile-assistants.css",
 ].map((file) => [file, readFileSync(join(SOURCE, file), "utf8")] as const);
 const remoteCssText = remoteCss.map(([, css]) => css);
 

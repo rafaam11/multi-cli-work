@@ -377,7 +377,8 @@ export class RemoteSessionHub {
         this.stopFlow(client);
         return;
       case "assistants-subscribe": {
-        const assistants = this.assistants();
+        // 꺼 둔 동안에도 받는다. 붙어 있는 폰은 꺼진 것을 모르므로, 거절하지 않고 꺼진 목록을 준다.
+        const { assistants } = this.options;
         if (!assistants) throw new Error("이 호스트는 비서 보기를 지원하지 않습니다");
         if (client.assistantsUnsubscribe) return;
         client.assistantsUnsubscribe = assistants.subscribe((snapshot) => {

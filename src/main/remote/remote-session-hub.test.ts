@@ -911,8 +911,24 @@ describe("비서 보기", () => {
     expect(on.sent.find((message) => message.type === "welcome")).toMatchObject({ capabilities: ["assistants-v1"] });
     const off = await connected(source(false).assistants);
     expect(off.sent.find((message) => message.type === "welcome")).not.toHaveProperty("capabilities");
-    off.handle.receive('{"type":"assistants-subscribe"}');
-    await vi.waitFor(() => expect(off.sent.at(-1)).toMatchObject({ type: "error", message: "이 호스트는 비서 보기를 지원하지 않습니다" }));
+  });
+
+  it("tells a phone that asks after the mailbox went off that it is off", async () => {
+    const { assistants } = source();
+    const { sent, handle } = await connected(assistants);
+    assistants.enabled.mockReturnValue(false);
+    assistants.subscribe.mockImplementationOnce((listener) => {
+      listener({ ...list(), state: "off" });
+      return () => undefined;
+    });
+    handle.receive('{"type":"assistants-subscribe"}');
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ type: "assistants", assistants: { ...list(), state: "off" } }));
+  });
+
+  it("refuses the assistants on a host that has none", async () => {
+    const { sent, handle } = await connected();
+    handle.receive('{"type":"assistants-subscribe"}');
+    await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "error", message: "이 호스트는 비서 보기를 지원하지 않습니다" }));
   });
 
   it("streams the assistants only while subscribed", async () => {

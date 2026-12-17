@@ -2,6 +2,16 @@ import { useEffect, useState } from "react";
 import type { RemoteAssistantSnapshot } from "@shared/remote-assistant-types";
 import type { RemoteClient } from "../remote-client";
 
+/** 호스트가 비서 우편함을 꺼 둔 채 붙었다. 구독할 것이 없으므로 폰이 스스로 이 모양을 보인다. */
+export const MAILBOX_OFF: RemoteAssistantSnapshot = {
+  state: "off",
+  writable: false,
+  checkedAt: null,
+  mails: [],
+  broken: 0,
+  run: "",
+};
+
 /**
  * 비서 보기가 열려 있는 동안 호스트의 우편함 목록을 구독한다. 다시 붙으면 다시 구독하고, 닫히면 해지한다.
  * 끊겨도 마지막 목록은 남긴다. ready는 연결이 열려 있고 그 연결에서 목록을 받았다는 뜻이다.

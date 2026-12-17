@@ -129,6 +129,15 @@ describe("DeskApp", () => {
     expect(sentOf("flow-unsubscribe")).toHaveLength(1);
   });
 
+  it("does not offer the assistants even when the host does", () => {
+    start();
+    receive({ ...WELCOME, capabilities: ["assistants-v1"] });
+    expect(screen.queryByRole("button", { name: "비서" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "호스트 메뉴" }));
+    expect(screen.getAllByRole("menuitem").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("menuitem", { name: /비서/ })).toBeNull();
+  });
+
   it("is a header, a list and one terminal with no input box or key row", () => {
     const { container } = start("#session=s1");
     expect(container.querySelector(".d-app")).not.toBeNull();
