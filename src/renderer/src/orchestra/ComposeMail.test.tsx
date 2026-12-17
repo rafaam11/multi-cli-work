@@ -9,6 +9,7 @@ import {
   applyOutcome,
   draftInput,
   editDraft,
+  lastSentGroup,
   NEW_ROOM,
   resetCompose,
   sendDraft,
@@ -568,8 +569,32 @@ describe("방마다 쓰던 글", () => {
     expect(at().current.draft.message).toBe("");
     answer(put("duet"));
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "우편 넣기" })));
-    expect(send).toHaveBeenCalledExactlyOnceWith({ to: ["duet"], title: "논문", message: "이어서 할 말", urgent: false });
+    expect(send).toHaveBeenCalledExactlyOnceWith({ room: A, to: ["duet"], title: "논문", message: "이어서 할 말", urgent: false });
     expect(onSent).toHaveBeenCalledOnce();
     expect(screen.getByLabelText("할 말")).toHaveValue("");
+  });
+
+  it("carries the room number only in a room's mail", () => {
+    write(A, "A");
+    write(NEW_ROOM, "새 방");
+    expect(draftInput(A).room).toBe(A);
+    expect(draftInput()).not.toHaveProperty("room");
+    expect(draftInput(NEW_ROOM)).not.toHaveProperty("room");
+  });
+
+  it("asks for a title only in a new room", () => {
+    const { rerender } = render(<ComposeFields draftKey={NEW_ROOM} />);
+    expect(screen.getByLabelText("제목")).toBeVisible();
+    rerender(<ComposeFields draftKey={A} />);
+    expect(screen.queryByLabelText("제목")).toBeNull();
+    expect(screen.getByLabelText("할 말")).toBeVisible();
+  });
+
+  it("tells which room was just made", async () => {
+    expect(lastSentGroup()).toBeNull();
+    write(NEW_ROOM, "새 방");
+    answer(put("duet"), put("dots"));
+    await sendDraft(send);
+    expect(lastSentGroup()).toBe(GROUP);
   });
 });

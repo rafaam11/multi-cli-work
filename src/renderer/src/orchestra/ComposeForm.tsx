@@ -1,7 +1,7 @@
 import { COMPOSE_ORDER, MESSAGE_LIMIT, TITLE_LIMIT, type SendMailResult } from "@shared/assistant-compose";
 import { ASSISTANTS } from "@shared/assistant-types";
 import type { KeyboardEvent } from "react";
-import { canSend, editDraft, sendDraft, useCompose, type ComposeDraft, type DraftKey, type SendMail } from "./compose-store";
+import { canSend, editDraft, NEW_ROOM, sendDraft, useCompose, type ComposeDraft, type DraftKey, type SendMail } from "./compose-store";
 
 const failure = ({ to, file, error }: SendMailResult) =>
   error === "conflict" ? `쓰다가 끊긴 파일이 있어 넣지 않았습니다: ${file}` : `${ASSISTANTS[to].name}에게 넣지 못했습니다.`;
@@ -23,6 +23,8 @@ interface ComposeFieldsProps {
 export function ComposeFields({ draftKey }: ComposeFieldsProps) {
   const { draft, sending, retry } = useCompose(draftKey);
   const edit = (patch: Partial<ComposeDraft>) => editDraft(patch, draftKey);
+  // 방의 제목은 첫 우편이 정한다.
+  const inRoom = draftKey !== undefined && draftKey !== NEW_ROOM;
   return (
     <div className="orchestra-reply orchestra-compose">
       <fieldset>
@@ -46,17 +48,19 @@ export function ComposeFields({ draftKey }: ComposeFieldsProps) {
           );
         })}
       </fieldset>
-      <label className="orchestra-field">
-        제목
-        <input
-          type="text"
-          maxLength={TITLE_LIMIT}
-          value={draft.title}
-          disabled={sending}
-          onChange={(event) => edit({ title: event.target.value })}
-          onKeyDown={keepOpen}
-        />
-      </label>
+      {inRoom ? null : (
+        <label className="orchestra-field">
+          제목
+          <input
+            type="text"
+            maxLength={TITLE_LIMIT}
+            value={draft.title}
+            disabled={sending}
+            onChange={(event) => edit({ title: event.target.value })}
+            onKeyDown={keepOpen}
+          />
+        </label>
+      )}
       <label className="orchestra-field">
         할 말
         <textarea

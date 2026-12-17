@@ -1,5 +1,5 @@
 import { answersTo } from "@shared/assistant-attention";
-import { COMPOSE_ORDER, groupOf } from "@shared/assistant-compose";
+import { COMPOSE_ORDER, groupOf, roomIdOf } from "@shared/assistant-compose";
 import { isAssistantId, type AssistantId, type AssistantMail } from "@shared/assistant-types";
 import { STATUS_LABEL } from "./orchestra-model";
 
@@ -18,6 +18,8 @@ export interface SentGroup {
   title: string;
   /** "12월 16일 15:30" */
   when: string;
+  /** 앞서 만든 방에서 이어 말한 것이면 그 방의 번호. 방을 새로 연 우편이면 null. */
+  room: string | null;
   items: SentItem[];
 }
 
@@ -37,12 +39,16 @@ export function sentGroups(mails: readonly AssistantMail[], limit = GROUP_LIMIT)
   return [...groups]
     .sort(([left], [right]) => right.localeCompare(left))
     .slice(0, limit)
-    .map(([group, items]) => ({
-      group,
-      title: items[0].mail.title,
-      when: whenOf(group),
-      items: items.sort((left, right) => COMPOSE_ORDER.indexOf(left.assistant) - COMPOSE_ORDER.indexOf(right.assistant)),
-    }));
+    .map(([group, items]) => {
+      const room = roomIdOf(items[0].mail);
+      return {
+        group,
+        title: items[0].mail.title,
+        when: whenOf(group),
+        room: room === group ? null : room,
+        items: items.sort((left, right) => COMPOSE_ORDER.indexOf(left.assistant) - COMPOSE_ORDER.indexOf(right.assistant)),
+      };
+    });
 }
 
 /** 비서가 원래 우편의 `status`를 고치지 못할 수 있어 답장이 있으면 그것만으로 답 옴이다. */

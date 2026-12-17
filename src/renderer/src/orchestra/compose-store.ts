@@ -99,7 +99,12 @@ export function startRoomDraft(room: string, start: Pick<ComposeDraft, "to" | "t
 /** 지금 글 그대로의 요청. 일부만 들어갔던 묶음이면 같은 묶음으로 나머지를 넣는다. */
 export function draftInput(key: DraftKey = NEW_ROOM): SendMailInput {
   const { draft, retry } = slotOf(key);
-  return { ...draft, to: inOrder(draft.to), ...(retry ? { group: retry.group } : {}) };
+  return {
+    ...draft,
+    to: inOrder(draft.to),
+    ...(retry ? { group: retry.group } : {}),
+    ...(key === NEW_ROOM ? {} : { room: key }),
+  };
 }
 
 /**
@@ -137,6 +142,11 @@ export async function sendDraft(send: SendMail, key: DraftKey = NEW_ROOM): Promi
     applyFailure(reason, key);
     return false;
   }
+}
+
+/** 방금 모두 들어간 묶음의 번호. 새 방의 첫 우편이었으면 이것이 방 번호다. */
+export function lastSentGroup(): string | null {
+  return state.justSent;
 }
 
 /** 보낸 일의 묶음을 펼치거나 접는다. 방금 넣었다는 안내는 한 번 여닫으면 내린다. */
