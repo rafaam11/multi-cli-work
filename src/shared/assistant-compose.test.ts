@@ -4,10 +4,13 @@ import {
   cleanTitle,
   escapeHeadings,
   groupOf,
+  groupTime,
   isMailGroup,
   mailFileName,
   mailText,
   nextGroup,
+  roomIdOf,
+  sameMail,
   unescapeHeadings,
   type MailDraft,
 } from "./assistant-compose";
@@ -79,6 +82,72 @@ describe("mailText", () => {
     const text = "# 하나\n본문 # 그대로\n\\# 원래부터\n#태그";
     expect(escapeHeadings(text)).toBe("\\# 하나\n본문 # 그대로\n\\\\# 원래부터\n\\#태그");
     expect(unescapeHeadings(escapeHeadings(text))).toBe(text);
+  });
+});
+
+describe("mail that follows up in a room", () => {
+  const FIRST = "20261215-090000-duet";
+  const files = ["2026-12-15-jinmin-to-duet-논문-초안.md", "2026-12-15-duet-to-jinmin-답.md"];
+
+  it("changes only the four places the spec names", () => {
+    const expected = SPEC_MAIL.replace("\nparent_task:\n", `\nparent_task: ${FIRST}\n`)
+      .replace("# 현재까지 확인한 내용\n없음", "# 현재까지 확인한 내용\n같은 방에서 이어 말하는 우편이다. 앞에서 주고받은 우편은 아래 관련 자료에 있다.")
+      .replace("할 말에 적힌 것 외에는 없음", `${files.join("\n")}\nHandoff에 없으면 Handoff/아카이브에 있다.`)
+      .replace(
+        "parent_task에 20261216-153012-duet을 적는다.",
+        `parent_task에 20261216-153012-duet을 적는다. 머리말의 parent_task(${FIRST})는 방 번호이므로 답장에 옮겨 적지 않는다.`,
+      );
+    expect(mailText({ ...draft, followUp: { parent: FIRST, files } })).toBe(expected);
+  });
+
+  it("tells an assistant who joins later that this is the first mail it gets", () => {
+    const text = mailText({ ...draft, to: "muse", followUp: { parent: FIRST, files: null } });
+    expect(text).toContain(`\nparent_task: ${FIRST}\n`);
+    expect(text).toContain("# 현재까지 확인한 내용\n이 방에서 처음 받는 우편이다.\n");
+    expect(text).toContain("# 관련 자료 및 근거 링크\n할 말에 적힌 것 외에는 없음\n");
+    expect(text).toContain(`머리말의 parent_task(${FIRST})는 방 번호이므로`);
+  });
+
+  it("names the latest twenty files, oldest first", () => {
+    const many = Array.from({ length: 25 }, (_, index) => `2026-12-15-jinmin-to-duet-${index + 1}.md`);
+    const text = mailText({ ...draft, followUp: { parent: FIRST, files: many } });
+    expect(text).toContain(`# 관련 자료 및 근거 링크\n${many.slice(5).join("\n")}\nHandoff에 없으면`);
+    expect(text).not.toContain("to-duet-5.md");
+  });
+
+  it("is the same mail when only the related files differ", () => {
+    const followUp = { parent: FIRST, files };
+    const text = mailText({ ...draft, followUp });
+    expect(sameMail(mailText({ ...draft, followUp: { parent: FIRST, files: files.slice(0, 1) } }), text)).toBe(true);
+    expect(sameMail(mailText({ ...draft, message: "표 4를 확인해 주세요.", followUp }), text)).toBe(false);
+    expect(sameMail(mailText({ ...draft, followUp: { ...followUp, parent: "20261215-090000-dots" } }), text)).toBe(false);
+  });
+
+  it("does not take a heading I typed for the related files", () => {
+    const typed = (body: string) => mailText({ ...draft, message: `# 관련 자료 및 근거 링크\n${body}\n## 관련 자료\n${body}` });
+    expect(sameMail(typed("가"), typed("나"))).toBe(false);
+  });
+});
+
+describe("the room of my mail", () => {
+  const mine = (patch: Partial<Parameters<typeof roomIdOf>[0]> = {}) =>
+    roomIdOf({ from: "jinmin", to: "duet", taskId: "20261216-153012-duet", parentTask: null, ...patch });
+
+  it("is its own group, or the group of the first mail it names", () => {
+    expect(mine()).toBe("20261216-153012");
+    expect(mine({ parentTask: "20261215-090000-dots" })).toBe("20261215-090000");
+    expect(mine({ parentTask: "20261215-001" })).toBe("20261216-153012");
+    expect(mine({ parentTask: "20261215-090000-someone" })).toBe("20261216-153012");
+  });
+
+  it("is missing for mail I wrote by hand and for mail the assistants wrote", () => {
+    expect(mine({ taskId: null })).toBeNull();
+    expect(mine({ taskId: "20261216-001" })).toBeNull();
+    expect(mine({ from: "muse" })).toBeNull();
+  });
+
+  it("reads the group as a time on this PC", () => {
+    expect(groupTime("20261216-153012")).toEqual(new Date(2026, 11, 16, 15, 30, 12));
   });
 });
 

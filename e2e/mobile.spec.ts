@@ -22,6 +22,8 @@ let app: ElectronApplication;
 let page: Page;
 let port: number;
 let mouseScript: string;
+/** 가짜 비서 우편함. 실제 우편함은 건드리지 않는다. */
+let mailbox: string;
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -111,12 +113,16 @@ process.stdin.on("data", (data) => {
       "utf8",
     );
     const projectRoot = path.join(tempRoot, "sample-project");
+    mailbox = path.join(tempRoot, "mailbox");
     await Promise.all([
       fs.mkdir(projectRoot, { recursive: true }),
       fs.mkdir(path.join(tempRoot, "registry"), { recursive: true }),
       fs.mkdir(path.join(tempRoot, "codex-sessions"), { recursive: true }),
       fs.mkdir(path.join(tempRoot, "user-data"), { recursive: true }),
+      fs.mkdir(mailbox, { recursive: true }),
     ]);
+    // 이 파일이 있는 폴더에만 우편을 넣는다.
+    await fs.writeFile(path.join(mailbox, "_릴레이 규칙.md"), "# 릴레이 규칙", "utf8");
     await fs.writeFile(
       path.join(tempRoot, "registry", "projects.json"),
       `${JSON.stringify(
@@ -165,6 +171,7 @@ process.stdin.on("data", (data) => {
         MULTI_CLI_WORK_PR_REVIEWS_PATH: path.join(tempRoot, "registry", "pr-reviews.json"),
         MULTI_CLI_WORK_WORKSPACE_PATH: path.join(tempRoot, "registry", "workspace.json"),
         MULTI_CLI_WORK_PROJECT_TAGS_PATH: path.join(tempRoot, "registry", "project-tags.json"),
+        MULTI_CLI_WORK_ASSISTANT_MAILBOX: mailbox,
         MULTI_CLI_WORK_REMOTE_BIND: "127.0.0.1",
       },
     });
@@ -349,6 +356,112 @@ process.stdin.on("data", (data) => {
     expect(devices).toHaveLength(1);
     await page.evaluate((deviceId) => window.multiCliWork.remote.revokeDevice(deviceId), devices[0]!.deviceId);
     await expect(phone.getByText("이 기기의 연결이 해제되었습니다. 다시 페어링하세요.")).toBeVisible();
+  });
+
+  test("sends mail from the phone and shows the answer", async () => {
+    const pairing = await page.evaluate(() => window.multiCliWork.remote.issuePairingCode());
+    const phone = await openPhone(`${pairing.url}?ui=phone`);
+    const errors: string[] = [];
+    phone.on("pageerror", (error) => errors.push(error.message));
+    await phone.getByLabel("페어링 코드").fill(pairing.code);
+    await phone.getByRole("button", { name: "연결" }).click();
+    const sessions = phone.getByRole("list", { name: "세션 목록" });
+    await expect(sessions).toBeVisible();
+
+    await phone.getByRole("button", { name: "비서", exact: true }).click();
+    const assistants = phone.getByRole("dialog", { name: "비서" });
+    await expect(assistants).toContainText("아직 보낸 일이 없습니다.");
+    await assistants.getByRole("button", { name: "우편 쓰기" }).click();
+    await assistants.getByRole("checkbox", { name: /Claude Duet/ }).check();
+    await assistants.getByRole("checkbox", { name: /GPT DOTS/ }).check();
+    const title = assistants.getByRole("textbox", { name: "제목" });
+    const message = assistants.getByRole("textbox", { name: "할 말" });
+    await title.fill("폰에서 부탁");
+    await message.fill("첫 줄\n둘째 줄");
+
+    // 쓰다가 폴드를 펴고 접어도 쓰던 글이 그대로다.
+    for (const size of [UNFOLDED, FOLDED]) {
+      await phone.setViewportSize(size);
+      await expect(title).toHaveValue("폰에서 부탁");
+      await expect(message).toHaveValue("첫 줄\n둘째 줄");
+    }
+
+    const added = async () => (await fs.readdir(mailbox)).filter((name) => name !== "_릴레이 규칙.md").sort();
+    expect(await added()).toEqual([]);
+    await assistants.getByRole("button", { name: "우편 넣기" }).click();
+
+    // 비서 보기로 돌아오면 방금 보낸 일이 펼쳐져 있고 화면 안에 있다.
+    const sent = assistants.getByRole("region", { name: "보낸 일" });
+    await expect(sent.getByRole("button", { name: /폰에서 부탁/ })).toHaveAttribute("aria-expanded", "true");
+    const duet = sent.getByRole("group", { name: "Claude Duet" });
+    const dots = sent.getByRole("group", { name: "GPT DOTS" });
+    await expect(duet).toContainText("대기");
+    await expect(dots).toContainText("대기");
+    await expect(sent.getByRole("button", { name: /폰에서 부탁/ })).toBeInViewport({ ratio: 1 });
+    const mine = await added();
+    expect(mine).toEqual([
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}-jinmin-to-dots-폰에서-부탁\.md$/),
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}-jinmin-to-duet-폰에서-부탁\.md$/),
+    ]);
+    const [toDots, toDuet] = await Promise.all(mine.map((name) => fs.readFile(path.join(mailbox, name), "utf8")));
+    expect(toDots).toMatch(/^from: jinmin$/m);
+    expect(toDots).toMatch(/^to: dots$/m);
+    expect(toDuet).toMatch(/^from: jinmin$/m);
+    expect(toDuet).toMatch(/^to: duet$/m);
+    for (const text of [toDots, toDuet]) expect(text).toContain("첫 줄\n둘째 줄");
+
+    // 답이 오면 그 비서의 칸만 바뀌고, 눌러서 본문을 읽는다. 60초 주기를 기다리지 않고 PC가 지금 읽게 한다.
+    const task = /^task_id: (.+)$/m.exec(toDuet)![1];
+    const day = mine[1].slice(0, 10);
+    await fs.writeFile(
+      path.join(mailbox, `${day}-duet-to-jinmin-시험-답.md`),
+      `---\ntask_id: 1\nstatus: pending\npriority: normal\ncreated: ${day}\nparent_task: ${task}\n---\n# 듀엣의 답\n\n## 결과\n폰으로 읽을 답입니다\n`,
+      "utf8",
+    );
+    await page.evaluate(() => window.multiCliWork.assistants.refresh().then(() => undefined));
+    await expect(duet).toContainText("답 옴");
+    await expect(duet).toContainText("폰으로 읽을 답입니다");
+    await expect(dots).toContainText("대기");
+    await duet.getByRole("button", { name: /듀엣의 답/ }).click();
+    await expect(assistants.getByRole("heading", { name: "듀엣의 답" })).toBeVisible();
+    await expect(assistants).toContainText("폰으로 읽을 답입니다");
+
+    // 편 화면에서 옆으로 넘치지 않는다. 뒤로는 한 번에 한 단계씩, 우편에서 비서 보기를 거쳐 세션 목록으로 간다.
+    await phone.setViewportSize(UNFOLDED);
+    const overflow = () =>
+      phone.evaluate(() =>
+        [document.documentElement, ...document.querySelectorAll(".ma-screen, .ma-body")].filter(
+          (element) => element.scrollWidth > element.clientWidth,
+        ).length,
+      );
+    expect(await overflow()).toBe(0);
+    await phone.goBack();
+    await expect(sent).toBeVisible();
+    expect(await overflow()).toBe(0);
+
+    // 같은 일이 단톡방에도 있다. 방에서 이어 말하면 한 통이 늘고 방 번호를 단다.
+    await assistants.getByRole("region", { name: "단톡방" }).getByRole("button", { name: /폰에서 부탁/ }).click();
+    const talk = assistants.getByRole("log", { name: "폰에서 부탁 대화" });
+    await expect(talk.getByRole("article", { name: "Claude Duet의 답" })).toContainText("폰으로 읽을 답입니다");
+    await assistants.getByRole("checkbox", { name: /GPT DOTS/ }).uncheck();
+    await message.fill("폰에서 이어 말하기");
+    await assistants.getByRole("button", { name: "우편 넣기" }).click();
+    await expect(talk.getByRole("article", { name: "나" })).toHaveCount(2);
+    expect(await overflow()).toBe(0);
+    const followUps = (await added()).filter((name) => name.includes("-jinmin-to-") && !mine.includes(name));
+    expect(followUps).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}-jinmin-to-duet-폰에서-부탁.*\.md$/)]);
+    const followUp = await fs.readFile(path.join(mailbox, followUps[0]), "utf8");
+    expect(followUp).toContain(`\nparent_task: ${task}\n`);
+    expect(followUp).toContain("폰에서 이어 말하기");
+    await phone.goBack();
+    await expect(sent.getByRole("button", { name: /이어 말함/ })).toBeVisible();
+
+    await phone.goBack();
+    await expect(assistants).toHaveCount(0);
+    await expect(sessions).toBeVisible();
+    expect(await added()).toHaveLength(4);
+    expect(errors).toEqual([]);
+    await phone.close();
   });
 
   for (const mode of ["normal", "alternate"] as const) {

@@ -5,12 +5,14 @@ import {
   mailFileName,
   mailText,
   nextGroup,
+  sameMail,
   type MailDraft,
   type SendMailInput,
   type SendMailOutcome,
   type SendMailResult,
 } from "../../shared/assistant-compose";
-import type { AssistantSnapshot } from "../../shared/assistant-types";
+import { followUpFor } from "../../shared/assistant-rooms";
+import type { AssistantId, AssistantMail, AssistantSnapshot } from "../../shared/assistant-types";
 import { ARCHIVE_FOLDER, hasRelayRules } from "./mailbox-reader";
 
 /** 같은 이름이 이만큼 있으면 더 찾지 않는다. */
@@ -28,6 +30,15 @@ export interface MailboxWriterOptions {
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException)?.code ?? "unknown";
 /** 한글 이름은 조합형과 완성형이 섞일 수 있고, Windows는 대소문자를 가리지 않는다. */
 const keyOf = (file: string) => file.normalize("NFC").toLowerCase();
+
+/** 방에서 이어 말하면 그 비서가 앞에서 주고받은 우편을 덧붙인다. 다시 넣을 때는 같은 묶음의 우편을 앞의 것으로 세지 않는다. */
+function draftFor(input: SendMailInput, to: AssistantId, group: string, mails: readonly AssistantMail[]): MailDraft {
+  const draft: MailDraft = { group, to, title: input.title, message: input.message, urgent: input.urgent };
+  if (input.room === undefined) return draft;
+  const followUp = followUpFor(mails, input.room, to, group);
+  if (!followUp) throw new Error("이 방의 우편을 찾지 못했습니다. 새 방에서 쓰세요.");
+  return { ...draft, followUp };
+}
 
 /**
  * 우편함에 새 우편을 만든다. 하는 일은 그것뿐이다 — 있는 파일을 고치거나 옮기거나 지우지 않고, 폴더도 만들지 않는다.
@@ -55,11 +66,13 @@ export class MailboxWriter {
     if (state !== "ready" || !folder) throw new Error("우편함이 연결되지 않았습니다.");
     const taken = await this.takenNames(folder);
     const group = input.group ?? nextGroup(this.now(), new Set(mails.flatMap((mail) => groupOf(mail) ?? [])));
+    // 거절은 여기까지다. 첫 파일을 쓴 뒤의 실패는 던지지 않고 비서별 결과로 알린다.
+    const drafts = input.to.map((to) => draftFor(input, to, group, mails));
 
     const results: SendMailResult[] = [];
     const codes: string[] = [];
-    for (const to of input.to) {
-      const draft: MailDraft = { group, to, title: input.title, message: input.message, urgent: input.urgent };
+    for (const draft of drafts) {
+      const { to } = draft;
       try {
         results.push({ to, ...(await this.put(folder, draft, taken, input.group !== undefined)) });
       } catch (error) {
@@ -116,7 +129,7 @@ export class MailboxWriter {
       }
       if (!retry) continue;
       const there = await fs.readFile(found, "utf8");
-      if (there === text) return { file: path.basename(found), error: null };
+      if (sameMail(there, text)) return { file: path.basename(found), error: null };
       if (text.startsWith(there) || there.split(/\r?\n/).includes(ours)) return { file: path.basename(found), error: "conflict" };
     }
     throw Object.assign(new Error("no free name"), { code: "EEXIST" });

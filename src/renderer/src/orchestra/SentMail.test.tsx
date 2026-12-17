@@ -4,8 +4,9 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantsView } from "./AssistantsView";
 import { editDraft, resetCompose, sendDraft, toggleGroup } from "./compose-store";
+import { copyAndOpen } from "./copy-and-open";
 import { mail, ready } from "./mail-fixture";
-import { SentMail } from "./SentMail";
+import { SentMail, type SentMailProps } from "./SentMail";
 import { resetHandledMails } from "./use-attention";
 
 const NOW = new Date("2026-12-16T06:35:00.000Z");
@@ -63,8 +64,18 @@ afterEach(() => {
 });
 
 const LINKS = { ...DEFAULT_REPLY_LINKS, duet: "https://claude.ai/duet", pickle: null };
-const show = (mails: AssistantMail[]) =>
-  render(<SentMail mails={mails} links={LINKS} now={NOW.getTime()} empty="아직 보낸 일이 없습니다." onOpenMail={onOpenMail} />);
+const show = (mails: AssistantMail[], onCopy: SentMailProps["onCopy"] = copyAndOpen, onOpenRoom?: SentMailProps["onOpenRoom"]) =>
+  render(
+    <SentMail
+      mails={mails}
+      links={LINKS}
+      now={NOW.getTime()}
+      empty="아직 보낸 일이 없습니다."
+      onCopy={onCopy}
+      onOpenMail={onOpenMail}
+      onOpenRoom={onOpenRoom}
+    />,
+  );
 const open = () => act(() => toggleGroup(GROUP));
 const cell = (name: string) => screen.getByRole("group", { name });
 const copy = (name: string) => within(cell(name)).queryByRole("button", { name: /^문구 복사/ });
@@ -78,7 +89,7 @@ describe("보낸 일", () => {
 
   it("opens the group I just sent and shows each assistant side by side", async () => {
     editDraft({ to: ["duet"], title: "논문 초안", message: "서론을 봐 주세요." });
-    await act(async () => void (await sendDraft()));
+    await act(async () => void (await sendDraft(window.multiCliWork.assistants.send)));
     show([sent("duet"), sent("dots", { status: "in_progress" }), sent("pickle", { title: "장보기", status: "blocked" }, EARLIER)]);
 
     expect(screen.getByRole("button", { name: /논문 초안/ })).toHaveAttribute("aria-expanded", "true");
@@ -120,6 +131,21 @@ describe("보낸 일", () => {
     expect(openExternal).not.toHaveBeenCalled();
   });
 
+  it("leaves copying to the caller", async () => {
+    const onCopy = vi.fn<SentMailProps["onCopy"]>().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("복사 실패"));
+    const pickle = sent("pickle");
+    show([pickle], onCopy);
+    open();
+    await press(copy("피클"));
+    expect(onCopy).toHaveBeenCalledExactlyOnceWith(pickle, POINTER, null);
+    expect(writeText).not.toHaveBeenCalled();
+    expect(localStorage).toHaveLength(0);
+    expect(within(cell("피클")).getByRole("status")).toHaveTextContent("문구를 복사했습니다");
+    await press(copy("피클"));
+    expect(within(cell("피클")).getByRole("alert")).toHaveTextContent("복사 실패");
+    expect(within(cell("피클")).queryByRole("status")).not.toBeInTheDocument();
+  });
+
   it("tells who reads on their own", () => {
     show([sent("duet"), sent("dots"), sent("muse"), sent("pickle")]);
     open();
@@ -145,6 +171,32 @@ describe("보낸 일", () => {
     expect(onOpenMail).toHaveBeenCalledExactlyOnceWith(late);
   });
 
+  it("marks what I said on in a room and leads to that room", () => {
+    const onOpenRoom = vi.fn();
+    show([sent("duet", { parentTask: `${EARLIER}-duet` }), sent("duet", {}, EARLIER)], copyAndOpen, onOpenRoom);
+    const [followUp, first] = screen.getAllByRole("button", { name: /논문 초안/ });
+    expect(followUp).toHaveTextContent("이어 말함");
+    expect(first).not.toHaveTextContent("이어 말함");
+
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "방에서 보기" }));
+    expect(onOpenRoom).toHaveBeenLastCalledWith(EARLIER);
+  });
+
+  it("leads from the first mail to the room it opened", () => {
+    const onOpenRoom = vi.fn();
+    show([sent("duet")], copyAndOpen, onOpenRoom);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "방에서 보기" }));
+    expect(onOpenRoom).toHaveBeenCalledExactlyOnceWith(GROUP);
+  });
+
+  it("has no way to a room where there is no rooms view", () => {
+    show([sent("duet")]);
+    open();
+    expect(screen.queryByRole("button", { name: "방에서 보기" })).not.toBeInTheDocument();
+  });
+
   describe("in the assistants view", () => {
     const view = (snapshot: AssistantSnapshot) =>
       render(
@@ -157,6 +209,7 @@ describe("보낸 일", () => {
           requestedFile={null}
           onRequestShown={vi.fn()}
           onOpenFlow={vi.fn()}
+          onOpenRoom={vi.fn()}
         />,
       );
     const list = () => within(screen.getByRole("region", { name: "보낸 일" }));

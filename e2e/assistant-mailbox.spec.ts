@@ -14,6 +14,27 @@ const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0"
 const mailText = (status: string, title: string, parent = "null") =>
   `---\ntask_id: 1\nstatus: ${status}\npriority: normal\ncreated: ${today}\nparent_task: ${parent}\n---\n# ${title}\n\n## 요청 사항\n1. 가짜 우편함의 시험 일감\n`;
 
+/** 빌드된 앱을 임시 폴더로만 띄운다. */
+const launch = (root: string, overrides: Record<string, string>) =>
+  electron.launch({
+    args: [path.resolve("out/main/index.js")],
+    env: {
+      ...baseEnv,
+      CODEX_HOME: path.join(root, "codex-home"),
+      HM_HOME: path.join(root, "hm-home"),
+      MULTI_CLI_WORK_USER_DATA: path.join(root, "user-data"),
+      ...overrides,
+      ...Object.fromEntries([
+        ["REGISTRY_PATH", "projects.json"], ["WORKSPACE_PATH", "workspace.json"],
+        ["AGENTS_PATH", "agents.json"], ["WORK_PROJECTS_PATH", "work-projects.json"],
+        ["WORKTREES_PATH", "worktrees.json"],
+        ["PROJECT_TAGS_PATH", "tags.json"], ["PR_REVIEWS_PATH", "reviews.json"],
+        ["CLAUDE_CONFIG_DIR", "claude-config"], ["CLAUDE_PROJECTS_DIR", "claude-projects"],
+        ["CODEX_SESSIONS_DIR", "codex-sessions"],
+      ].map(([key, name]) => [`MULTI_CLI_WORK_${key}`, path.join(root, name)])),
+    },
+  });
+
 test("the home catches the assistants' mail that needs me, sends mine, and maps the systems, without changing a file that was there", async () => {
   test.setTimeout(120_000);
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-mailbox-"));
@@ -39,25 +60,7 @@ test("the home catches the assistants' mail that needs me, sends mine, and maps 
   await fs.writeFile(path.join(systems, "desk.md"), note("책상", "app", '"[[systems/shelf|선반]]"'));
   await fs.writeFile(path.join(systems, "shelf.md"), note("선반", "storage", ""));
 
-  const app = await electron.launch({
-    args: [path.resolve("out/main/index.js")],
-    env: {
-      ...baseEnv,
-      CODEX_HOME: path.join(root, "codex-home"),
-      HM_HOME: path.join(root, "hm-home"),
-      MULTI_CLI_WORK_USER_DATA: path.join(root, "user-data"),
-      MULTI_CLI_WORK_ASSISTANT_MAILBOX: mailbox,
-      MULTI_CLI_WORK_SYSTEM_MAP: systems,
-      ...Object.fromEntries([
-        ["REGISTRY_PATH", "projects.json"], ["WORKSPACE_PATH", "workspace.json"],
-        ["AGENTS_PATH", "agents.json"], ["WORK_PROJECTS_PATH", "work-projects.json"],
-        ["WORKTREES_PATH", "worktrees.json"],
-        ["PROJECT_TAGS_PATH", "tags.json"], ["PR_REVIEWS_PATH", "reviews.json"],
-        ["CLAUDE_CONFIG_DIR", "claude-config"], ["CLAUDE_PROJECTS_DIR", "claude-projects"],
-        ["CODEX_SESSIONS_DIR", "codex-sessions"],
-      ].map(([key, name]) => [`MULTI_CLI_WORK_${key}`, path.join(root, name)])),
-    },
-  });
+  const app = await launch(root, { MULTI_CLI_WORK_ASSISTANT_MAILBOX: mailbox, MULTI_CLI_WORK_SYSTEM_MAP: systems });
   try {
     const page = await app.firstWindow();
     const errors: string[] = [];
@@ -199,6 +202,102 @@ test("the home catches the assistants' mail that needs me, sends mine, and maps 
     expect(await Promise.all(mine.map((name) => fs.readFile(path.join(mailbox, name), "utf8")))).toEqual([toDots, toDuet]);
     expect(await fs.readdir(path.join(mailbox, "아카이브"))).toEqual([]);
     expect((await fs.readdir(systems)).sort()).toEqual(["desk.md", "shelf.md"]);
+    expect(errors).toEqual([]);
+  } finally {
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
+test("a room keeps one topic together, and what I say next goes back to the same room", async () => {
+  test.setTimeout(120_000);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-rooms-"));
+  const mailbox = path.join(root, "mailbox");
+  await fs.mkdir(path.join(mailbox, "아카이브"), { recursive: true });
+  await fs.writeFile(path.join(mailbox, "_릴레이 규칙.md"), "# 릴레이 규칙");
+  const app = await launch(root, { MULTI_CLI_WORK_ASSISTANT_MAILBOX: mailbox, MULTI_CLI_WORK_SYSTEM_MAP: path.join(root, "systems") });
+  try {
+    const page = await app.firstWindow();
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const refresh = () => page.evaluate(() => window.multiCliWork.assistants.refresh().then(() => undefined));
+    const sent = async () => (await fs.readdir(mailbox)).filter((name) => name.includes("-jinmin-to-")).sort();
+    const read = (name: string) => fs.readFile(path.join(mailbox, name), "utf8");
+    const taskOf = (text: string) => /^task_id: (.+)$/m.exec(text)![1];
+    const answer = (name: string, text: string, parent: string) =>
+      fs.writeFile(
+        path.join(mailbox, `${today}-${name}.md`),
+        `---\ntask_id: ${name}\nstatus: completed\npriority: normal\ncreated: ${today}\nparent_task: ${parent}\n---\n# ${name}\n\n## 결과\n${text}\n`,
+      );
+
+    await page.getByRole("button", { name: "홈 대시보드 열기" }).click();
+    await page.getByRole("button", { name: "단톡방", exact: true }).click();
+    const rooms = page.getByRole("region", { name: "단톡방" });
+    await rooms.getByRole("checkbox", { name: /Claude Duet/ }).check();
+    await rooms.getByRole("checkbox", { name: /GPT DOTS/ }).check();
+    await rooms.getByRole("textbox", { name: "제목" }).fill("발표 준비");
+    await rooms.getByRole("textbox", { name: "할 말" }).fill("흐름을 잡아 주세요");
+    await rooms.getByRole("button", { name: "우편 넣기" }).click();
+
+    // 넣으면 그 방이 열리고, 받는 비서는 방금 보낸 그대로다.
+    const talk = rooms.getByRole("log", { name: "발표 준비 대화" });
+    await expect(talk.getByRole("article", { name: "나" })).toContainText("흐름을 잡아 주세요");
+    await expect(rooms.getByRole("checkbox", { name: /Claude Duet/ })).toBeChecked();
+    await expect(rooms.getByRole("checkbox", { name: /GPT DOTS/ })).toBeChecked();
+    const opening = await sent();
+    expect(opening).toHaveLength(2);
+    const [toDots, toDuet] = await Promise.all(opening.map(read));
+    for (const text of [toDots, toDuet]) expect(text).toMatch(/^parent_task:$/m);
+    const room = taskOf(toDuet).replace(/-duet$/, "");
+    expect(taskOf(toDots)).toBe(`${room}-dots`);
+
+    await answer("duet-to-jinmin-흐름", "세 부분으로 나눕니다", taskOf(toDuet));
+    await answer("dots-to-jinmin-흐름", "닷츠만 아는 초안입니다", taskOf(toDots));
+    await refresh();
+    const fromDuet = talk.getByRole("article", { name: "Claude Duet의 답" });
+    await expect(fromDuet).toContainText("세 부분으로 나눕니다");
+    await expect(talk.getByRole("article", { name: "GPT DOTS의 답" })).toContainText("닷츠만 아는 초안입니다");
+
+    // 한 비서에게만 이어 말한다. 방 번호를 달고, 그 비서와 주고받은 우편만 적는다.
+    await rooms.getByRole("checkbox", { name: /GPT DOTS/ }).uncheck();
+    await rooms.getByRole("textbox", { name: "할 말" }).fill("첫 장만 다시 써 주세요");
+    await rooms.getByRole("button", { name: "우편 넣기" }).click();
+    const mine = talk.getByRole("article", { name: "나" });
+    await expect(mine).toHaveCount(2);
+    await expect(mine.nth(1)).toContainText("첫 장만 다시 써 주세요");
+    const added = (await sent()).filter((name) => !opening.includes(name));
+    expect(added).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}-jinmin-to-duet-발표-준비.*\.md$/)]);
+    const next = await read(added[0]);
+    expect(next).toContain(`\nparent_task: ${room}-duet\n`);
+    expect(taskOf(next)).not.toBe(taskOf(toDuet));
+    const related = /# 관련 자료 및 근거 링크\n([\s\S]*?)\n\n# /.exec(next)![1].split("\n");
+    expect(related).toEqual([
+      opening.find((name) => name.includes("-to-duet-")),
+      `${today}-duet-to-jinmin-흐름.md`,
+      "Handoff에 없으면 Handoff/아카이브에 있다.",
+    ]);
+    expect(next).not.toContain("닷츠");
+
+    // 두 번째 답도 같은 방에 붙고, 방은 하나다.
+    await answer("duet-to-jinmin-첫-장", "첫 장을 고쳤습니다", taskOf(next));
+    await refresh();
+    await expect(fromDuet).toHaveCount(2);
+    await expect(fromDuet.nth(1)).toContainText("첫 장만 다시 써 주세요");
+    await expect(fromDuet.nth(1)).toContainText("첫 장을 고쳤습니다");
+    const list = rooms.getByRole("navigation", { name: "방" });
+    await expect(list.getByRole("listitem")).toHaveCount(1);
+
+    // 비서 보기의 "보낸 일"에는 이어 말한 우편이 따로 한 줄이고, 거기서 방으로 돌아온다.
+    await page.getByRole("button", { name: "비서", exact: true }).click();
+    const jobs = page.getByRole("region", { name: "보낸 일" });
+    await expect(jobs.getByRole("button", { name: /이어 말함/ })).toHaveAttribute("aria-expanded", "true");
+    await jobs.getByRole("button", { name: "방에서 보기" }).click();
+    await expect(talk).toBeVisible();
+
+    // 있던 우편은 그대로다.
+    expect(await Promise.all(opening.map(read))).toEqual([toDots, toDuet]);
+    expect(await sent()).toHaveLength(3);
+    expect(await fs.readdir(path.join(mailbox, "아카이브"))).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await app.close();

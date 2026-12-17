@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
-import { Ellipsis, PanelLeftClose, PanelLeftOpen, Plus, Waypoints } from "lucide-react";
+import { Ellipsis, Mail, PanelLeftClose, PanelLeftOpen, Plus, Waypoints } from "lucide-react";
 import type { RemoteSessionSummary, RemoteShelf, SizeOwner } from "@shared/remote-types";
+import { NEW_ROOM } from "../../orchestra/compose-store";
+import { MobileAssistants } from "../assistants/MobileAssistants";
+import { MAILBOX_OFF, useAssistantFeed } from "../assistants/use-assistant-feed";
+import { useAssistantPages } from "../assistants/use-assistant-pages";
+import { useMailSender } from "../assistants/use-mail-sender";
 import { BottomSheet } from "../BottomSheet";
 import { RemoteRoot, type RemoteConnection } from "../core/RemoteRoot";
 import type { SizeMode, TerminalGrid } from "../core/size-policy";
@@ -92,6 +97,14 @@ function Phone({ connection }: { connection: RemoteConnection }) {
   const hostMenu = useOverlayEntry("host-menu");
   const newSheet = useOverlayEntry("new-session");
   const flow = useOverlayEntry("flow");
+  const pages = useAssistantPages();
+  const online = state === "open";
+  // 비서 우편함을 꺼 둔 호스트는 구독을 거절한다. 보기를 열어 둔 채 다시 붙었는데 꺼져 있으면 묻지 않는다.
+  const assistantFeed = useAssistantFeed(client, pages.page !== null && online && connection.assistantsCapable);
+  const mailbox = online && !connection.assistantsCapable ? MAILBOX_OFF : assistantFeed.snapshot;
+  const mailSender = useMailSender(client, assistantFeed.ready ? (assistantFeed.snapshot?.run ?? null) : null, (key) => {
+    if (key === NEW_ROOM && pages.page === "compose") pages.back();
+  });
   const [railCollapsed, setRailCollapsed] = useState(() => loadPhonePref("railCollapsed"));
   const [pinned, setPinned] = useState(() => loadPhonePref("keepHostSize"));
   const [fontIndex, setFontIndex] = useState(() => clampFontIndex(loadPhoneNumber("fontIndex", PHONE_FONT_INDEX)));
@@ -138,11 +151,13 @@ function Phone({ connection }: { connection: RemoteConnection }) {
    * 세션 항목을 바꾸거나 떠나기 전에 그 위에 쌓인 오버레이 항목부터 걷는다 — 남겨 두면 해시가 위 항목에만
    * 바뀌어, 다음 뒤로가기가 앞(지워진) 세션으로 돌아간다. 맨 위부터 닫는다: 맨 위가 아닌 항목의 close는
    * 숨기기만 하고 뒤로 가지 않기 때문이다. 쌓이는 순서는 세션 → 서랍 또는 입력 패널 → 시트(세션 메뉴·
-   * 호스트 메뉴·새 세션 중 하나)다. 서랍 위에는 아무것도 서지 않고(목록 머리 단추는 서랍부터 닫는다),
+   * 호스트 메뉴·새 세션·흐름·비서 보기 중 하나)다. 비서 보기는 쓰기나 방이나 읽기를 그 위에 더 쌓고, 읽기는 방 위에도 선다. 서랍 위에는 아무것도 서지 않고(목록 머리 단추는 서랍부터 닫는다),
    * 서랍과 입력 패널은 함께 서지 않는다(☰는 패널부터 닫는다).
    */
   const afterOverlays = (next: () => void) =>
-    flow.close(() => menu.close(() => hostMenu.close(() => newSheet.close(() => composer.close(() => drawer.close(next))))));
+    pages.closeAll(() =>
+      flow.close(() => menu.close(() => hostMenu.close(() => newSheet.close(() => composer.close(() => drawer.close(next)))))),
+    );
   const open = (sessionId: string) => {
     if (sessionId !== openId) afterOverlays(() => showSession(sessionId));
     else drawer.close();
@@ -271,7 +286,7 @@ function Phone({ connection }: { connection: RemoteConnection }) {
             aria-modal={drawerShown ? true : undefined}
             aria-label={drawerShown ? "세션 서랍" : undefined}
           >
-            {/* 레일(190px)에서는 호스트 이름 자리를 남긴다: 연결 상태는 점(title)만, "대기 N"은 숫자만, 아이콘은 좁게. */}
+            {/* 레일(216px)에서는 호스트 이름 자리를 남긴다: 연결 상태는 점(title)만, "대기 N"은 숫자만, 아이콘은 좁게. */}
             <header className="p-list-head">
               <span className={`m-conn m-conn-${state}`} title={connectionText ?? "연결됨"} aria-hidden="true" />
               <h1 className="p-host" title={connection.pairing.hostName}>
@@ -305,6 +320,11 @@ function Phone({ connection }: { connection: RemoteConnection }) {
                   <Waypoints size={16} aria-hidden="true" />
                 </button>
               ) : null}
+              {connection.assistantsCapable ? (
+                <button type="button" className="p-icon" aria-label="비서" aria-haspopup="dialog" onClick={() => fromList(pages.open)}>
+                  <Mail size={16} aria-hidden="true" />
+                </button>
+              ) : null}
               <button type="button" className="p-icon" aria-label="호스트 메뉴" aria-haspopup="dialog" onClick={() => fromList(hostMenu.open)}>
                 <Ellipsis size={16} aria-hidden="true" />
               </button>
@@ -328,7 +348,7 @@ function Phone({ connection }: { connection: RemoteConnection }) {
               waitingOnly={waitingOnly}
               now={now}
               onSelect={open}
-              // 레일(190px)에서는 숨기기 단추가 이름 자리를 먹는다 — 넓게 펼친 목록에서만 둔다.
+              // 레일(216px)에서는 숨기기 단추가 이름 자리를 먹는다 — 넓게 펼친 목록에서만 둔다.
               onMoveShelf={rail ? undefined : (sessionId: string, shelf: RemoteShelf) => client.send({ type: "shelf", sessionId, shelf })}
             />
           </div>
@@ -414,6 +434,22 @@ function Phone({ connection }: { connection: RemoteConnection }) {
       ) : null}
       {flow.isOpen && connection.flowCapable ? (
         <MobileFlowView client={client} onClose={() => flow.close()} onOpenSession={(sessionId) => flow.close(() => open(sessionId))} />
+      ) : null}
+      {pages.page !== null ? (
+        <MobileAssistants
+          snapshot={mailbox}
+          ready={assistantFeed.ready}
+          reconnecting={!online}
+          now={now}
+          page={pages.page}
+          room={pages.room}
+          send={mailSender.send}
+          noticeOf={mailSender.noticeOf}
+          onCompose={pages.openCompose}
+          onOpenRoom={pages.openRoom}
+          onOpenMail={pages.openMail}
+          onBack={pages.back}
+        />
       ) : null}
       {menu.isOpen && openSession ? (
         <SessionMenu

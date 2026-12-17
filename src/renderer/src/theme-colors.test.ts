@@ -22,6 +22,7 @@ const remoteCss = [
   "mobile/list/session-list.css",
   "mobile/desk/desk.css",
   "mobile/phone/phone.css",
+  "mobile/assistants/mobile-assistants.css",
 ].map((file) => [file, readFileSync(join(SOURCE, file), "utf8")] as const);
 const remoteCssText = remoteCss.map(([, css]) => css);
 
@@ -143,6 +144,12 @@ describe("stylesheets", () => {
       for (const [, name] of css.matchAll(/var\((--[\w-]+)\s*\)/g)) if (!declared.has(name)) undefinedReads.add(name);
     }
     expect([...undefinedReads]).toEqual([]);
+  });
+
+  it("gives every place that shows mail its state colours and the white paper the logos need", () => {
+    // Declared somewhere is not enough: outside these roots the colours fall back to plain text and a black logo disappears.
+    const roots = /([^{}]+)\{[^}]*--orchestra-logo-paper:/.exec(themeCss.replace(/\/\*[\s\S]*?\*\//g, ""))?.[1];
+    expect(roots?.split(",").map((selector) => selector.trim())).toEqual([".orchestra", ".orchestra-rooms", ".ma-screen"]);
   });
 
   it("paints xterm's viewport with the page background on both the desktop and the remote screen", () => {

@@ -1,4 +1,4 @@
-import { ME, type AssistantId, type AssistantMail } from "./assistant-types";
+import { isAssistantId, ME, type AssistantId, type AssistantMail } from "./assistant-types";
 
 /**
  * 내가 비서들에게 쓰는 우편(2026-12-16). 이름, 번호, 본문을 만드는 순수 함수만 둔다.
@@ -22,6 +22,8 @@ export interface SendMailInput {
   urgent: boolean;
   /** 일부만 들어간 묶음에 나머지를 넣을 때만 앞서 받은 번호를 넘긴다. */
   group?: string;
+  /** 이어 말하는 방의 번호. 없으면 새 방의 첫 우편이다. */
+  room?: string;
 }
 
 export interface SendMailResult {
@@ -37,6 +39,14 @@ export interface SendMailOutcome {
   results: SendMailResult[];
 }
 
+/** 방에서 이어 말하는 우편에만 붙는 것. main이 자기가 읽은 우편에서 만든다. */
+export interface FollowUp {
+  /** 방의 첫 우편 번호(`<묶음 번호>-<비서 id>`). */
+  parent: string;
+  /** 이 비서와 이 방에서 주고받은 우편의 파일 이름, 오래된 것부터. null이면 이 방에서 처음 받는 비서다. */
+  files: string[] | null;
+}
+
 export interface MailDraft {
   /** 한 번에 보낸 묶음. `YYYYMMDD-HHMMSS`. 날짜는 모두 여기서 얻는다. */
   group: string;
@@ -44,6 +54,8 @@ export interface MailDraft {
   title: string;
   message: string;
   urgent: boolean;
+  /** 없으면 새 방의 첫 우편이다. */
+  followUp?: FollowUp;
 }
 
 export function cleanTitle(raw: string): string {
@@ -86,6 +98,27 @@ export function groupOf(mail: Pick<AssistantMail, "from" | "to" | "taskId">): st
   return isMailGroup(group) && mail.taskId === `${group}-${mail.to}` ? group : null;
 }
 
+/** 묶음 번호가 가리키는 이 PC의 시각. */
+export function groupTime(group: string): Date {
+  const part = (from: number, to: number) => Number(group.slice(from, to));
+  return new Date(part(0, 4), part(4, 6) - 1, part(6, 8), part(9, 11), part(11, 13), part(13, 15));
+}
+
+/** 앱이 만든 우편 번호(`<묶음 번호>-<비서 id>`)의 묶음 번호. 다른 모양이면 null. */
+export function groupOfTask(taskId: string | null): string | null {
+  const group = taskId?.slice(0, "YYYYMMDD-HHMMSS".length) ?? "";
+  return isMailGroup(group) && taskId?.[group.length] === "-" && isAssistantId(taskId.slice(group.length + 1)) ? group : null;
+}
+
+/**
+ * 내 우편이 속한 방. 방 번호는 첫 우편의 묶음 번호이고, 이어 말한 우편은 그것을 `parent_task`에 적는다.
+ * 앱으로 보낸 내 우편이 아니면 null이다.
+ */
+export function roomIdOf(mail: Pick<AssistantMail, "from" | "to" | "taskId" | "parentTask">): string | null {
+  const group = groupOf(mail);
+  return group === null ? null : (groupOfTask(mail.parentTask) ?? group);
+}
+
 /** 파일 이름에 쓸 수 있는 글자만 남긴 제목. */
 function topicOf(title: string): string {
   const safe = title.replace(/[\\/:*?"<>|\s\u0000-\u001f\u007f]+/g, "-").replace(/^[-.]+/, "");
@@ -114,9 +147,28 @@ function closeFence(text: string): string {
 
 const writtenBody = (text: string) => closeFence(escapeHeadings(text));
 
+/** 이어 말하는 우편에 적는 앞 우편의 수. 더 오래된 것은 적지 않는다. */
+const RELATED_LIMIT = 20;
+const NOTHING_RELATED = "할 말에 적힌 것 외에는 없음";
+
+/** 첫 우편과 이어 말하는 우편이 다른 네 자리. 문구는 단톡방 설계 문서의 "우편 형식"이 정한다. */
+function placesOf(followUp: FollowUp | undefined) {
+  if (!followUp) return { parent: "", known: "없음", related: NOTHING_RELATED, room: "" };
+  const { parent, files } = followUp;
+  return {
+    parent: ` ${parent}`,
+    known: files
+      ? "같은 방에서 이어 말하는 우편이다. 앞에서 주고받은 우편은 아래 관련 자료에 있다."
+      : "이 방에서 처음 받는 우편이다.",
+    related: files ? [...files.slice(-RELATED_LIMIT), "Handoff에 없으면 Handoff/아카이브에 있다."].join("\n") : NOTHING_RELATED,
+    room: ` 머리말의 parent_task(${parent})는 방 번호이므로 답장에 옮겨 적지 않는다.`,
+  };
+}
+
 /** 비서들의 `_TEMPLATE.md`와 같은 문단. 고정 문구는 설계 문서의 "우편 형식"이 정한다. */
 export function mailText(draft: MailDraft): string {
   const taskId = taskIdOf(draft);
+  const places = placesOf(draft.followUp);
   return `---
 task_id: ${taskId}
 from: ${ME}
@@ -124,7 +176,7 @@ to: ${draft.to}
 status: pending
 priority: ${draft.urgent ? "high" : "normal"}
 created: ${dayOf(draft.group)}
-parent_task:
+parent_task:${places.parent}
 ---
 
 # 업무 목적
@@ -134,18 +186,27 @@ ${writtenBody(draft.title)}
 ${writtenBody(draft.message)}
 
 # 현재까지 확인한 내용
-없음
+${places.known}
 
 # 관련 자료 및 근거 링크
-할 말에 적힌 것 외에는 없음
+${places.related}
 
 # 완료 조건
 요청 사항에 답하거나 결과를 남긴다.
 
 # 결과 기록 위치
-Handoff에 to: ${ME} 새 우편으로 답한다. parent_task에 ${taskId}을 적는다.
+Handoff에 to: ${ME} 새 우편으로 답한다. parent_task에 ${taskId}을 적는다.${places.room}
 
 # 사용자 승인 필요 여부
 결제, 해지, 예약 확정, 외부 발송, 계정 변경은 이 우편으로 승인하지 않는다. 대화창에서 사용자에게 확인한다. 전화는 걸지 않는다.
 `;
+}
+
+/**
+ * 이미 있는 글이 다시 넣으려는 우편과 같은지. "관련 자료"는 그사이 온 답만큼 길어지므로 비교하지 않는다.
+ * 내가 쓴 글의 `#` 줄은 `\#`로 적히므로 이 문단으로 잘못 잡히지 않는다.
+ */
+export function sameMail(there: string, text: string): boolean {
+  const withoutRelated = (mail: string) => mail.replace(/^# 관련 자료 및 근거 링크\n[\s\S]*?(?=^# )/m, "");
+  return withoutRelated(there) === withoutRelated(text);
 }

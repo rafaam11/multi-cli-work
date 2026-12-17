@@ -87,6 +87,23 @@ describe("MailboxReader", () => {
     expect(readFile).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps my own archived mail for thirty days, so a room can go on", async () => {
+    const kept = [
+      "2026-12-07-pickle-to-dots-a.md",
+      "2026-11-15-jinmin-to-duet-b.md",
+      "2026-11-15-duet-to-jinmin-c.md",
+    ];
+    const gone = [
+      "2026-12-06-pickle-to-dots-a.md",
+      "2026-11-14-jinmin-to-duet-b.md",
+      "2026-11-14-duet-to-jinmin-c.md",
+    ];
+    for (const file of [...kept, ...gone]) await put(file, "completed", ARCHIVE_FOLDER);
+    const { reader } = make();
+    const { mails } = await reader.refresh();
+    expect(mails.map((mail) => mail.file).sort()).toEqual([...kept].sort());
+  });
+
   it("follows a mail that moved to the archive instead of showing it twice", async () => {
     await put(A, "pending");
     const { reader } = make();

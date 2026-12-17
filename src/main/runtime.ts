@@ -154,6 +154,7 @@ import { RemoteAccess } from "./remote/remote-access";
 import { RemoteDeviceStore } from "./remote/device-store";
 import { PairingCodes } from "./remote/pairing-codes";
 import { RemoteSessionHub } from "./remote/remote-session-hub";
+import { RemoteAssistantFeed } from "./remote/remote-assistant-feed";
 import { FLOW_BOARD_LIMIT, RemoteFlowFeed } from "./remote/remote-flow-feed";
 import type { RemoteMirror } from "../shared/remote-types";
 import { readShellArtifact } from "./remote/shell-artifact";
@@ -902,7 +903,13 @@ export async function createDesktopRuntime(
     log: (message, error) => console.error(`[duet] ${message}`, error ?? ""),
   });
   duetWatcher.start();
-  // 비서 우편함. 홈의 비서 보기만 본다 — 폰 원격과 Drive 발행에는 싣지 않는다.
+  const remoteAssistants = new RemoteAssistantFeed({
+    enabled: () => settingsService.current().general.assistantMailbox,
+    snapshot: () => mailbox.snapshot(),
+    send: (input) => mailboxWriter.send(input),
+  });
+  // 비서 우편함. Drive 발행에는 싣지 않는다. 등록된 폰에는 목록을 보내고 우편 넣기를 받는다(폴더 경로는 빼고).
+  // 원격 PC 창과 jk 도구에는 넣지 않는다.
   const mailbox = new MailboxReader({
     enabled: () => settingsService.current().general.assistantMailbox,
     resolve: () =>
@@ -914,6 +921,7 @@ export async function createDesktopRuntime(
       }),
     onChange: (snapshot, previous) => {
       sendToMainWindow(host.getMainWindow(), "assistants:changed", snapshot);
+      remoteAssistants.changed();
       const notifications = settingsService.current().notifications;
       if (!Notification.isSupported() || !notifications.desktop || !notifications.assistantMail || notificationsMuted(notifications, new Date())) return;
       for (const item of newMailAlerts(previous, snapshot, Date.now())) {
@@ -973,6 +981,7 @@ export async function createDesktopRuntime(
   });
   const remoteHub = new RemoteSessionHub({
     flow: remoteFlow,
+    assistants: remoteAssistants,
     attention: new MobileAttentionStore(path.join(userData, "mobile-attention.json")),
     gateway: {
       list: () => coordinator.list(),

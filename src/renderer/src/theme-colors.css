@@ -173,8 +173,11 @@
 /*
  * The home assistants view. Its stage is dark in both themes for the same reason as the flow canvas; the
  * lists below it follow the app theme, so a mail's state colour is one token with two values.
+ * The rooms view and the phone's assistants view (.ma-screen) show the same mail without the stage.
  */
-.orchestra {
+.orchestra,
+.orchestra-rooms,
+.ma-screen {
   --mail-in_progress: var(--teal);
   --mail-review: var(--amber);
   --mail-blocked: var(--red);

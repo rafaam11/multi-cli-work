@@ -102,18 +102,20 @@ function mailPart(value: unknown, clean: (raw: string) => string, limit: number,
 
 /** 비서들에게 보낼 우편. 보낸이와 폴더, 파일 이름은 받지 않는다. main이 정한다. */
 export function sendMailInput(value: unknown): SendMailInput {
-  const input = exactObject(value, ["to", "title", "message", "urgent", "group"], "Mail input");
-  const { to, group } = input;
+  const input = exactObject(value, ["to", "title", "message", "urgent", "group", "room"], "Mail input");
+  const { to, group, room } = input;
   if (!Array.isArray(to) || to.length === 0 || new Set(to).size !== to.length || !to.every((id) => ASSISTANT_IDS.includes(id))) {
     throw new Error("Mail recipients must be distinct assistants");
   }
   if (group !== undefined && (typeof group !== "string" || !isMailGroup(group))) throw new Error("Mail group is invalid");
+  if (room !== undefined && (typeof room !== "string" || !isMailGroup(room))) throw new Error("Mail room is invalid");
   return {
     to: to as AssistantId[],
     title: mailPart(input.title, cleanTitle, TITLE_LIMIT, "Mail title"),
     message: mailPart(input.message, cleanMessage, MESSAGE_LIMIT, "Mail message"),
     urgent: booleanValue(input.urgent, "Mail urgency"),
     ...(group === undefined ? {} : { group }),
+    ...(room === undefined ? {} : { room }),
   };
 }
 

@@ -5,6 +5,7 @@
 import { AGENT_ID_PATTERN } from "./agent-types";
 import type { TerminalKind, TerminalStatus } from "./terminal-types";
 import type { SessionFollowUp } from "./follow-up";
+import type { RemoteAssistantSnapshot, RemoteSendResult } from "./remote-assistant-types";
 import type { RemoteFlowSignal, RemoteFlowSnapshot } from "./remote-flow-types";
 
 /**
@@ -101,7 +102,12 @@ export type RemoteClientMessage =
   | { type: "rename"; sessionId: string; name: string }
   // 흐름 보기가 열려 있는 동안만 받는다(capability flow-v1). 구독하면 곧바로 flow 한 장이 온다.
   | { type: "flow-subscribe" }
-  | { type: "flow-unsubscribe" };
+  | { type: "flow-unsubscribe" }
+  // 비서 보기가 열려 있는 동안만 받는다(capability assistants-v1). 구독하면 곧바로 assistants 한 장이 온다.
+  | { type: "assistants-subscribe" }
+  | { type: "assistants-unsubscribe" }
+  // 우편 넣기. 답을 못 받으면 같은 requestId로 다시 보낸다. mail의 속은 비서 원천이 검사한다.
+  | { type: "assistants-send"; requestId: string; run: string; mail: unknown };
 
 /**
  * 새 세션을 어디에 무엇으로 띄울 수 있는지. 숨긴 폴더와 실행 파일이 없는 에이전트는 들어 있지 않다.
@@ -153,6 +159,10 @@ export type RemoteServerMessage =
   | { type: "flow"; flow: RemoteFlowSnapshot }
   /** jk 전달·인계가 일어난 순간(flow-v1). 구독한 연결에만 간다. */
   | { type: "flow-signal"; signals: RemoteFlowSignal[] }
+  /** 비서 우편함의 지금 목록(assistants-v1). 구독한 연결에만 간다. */
+  | { type: "assistants"; assistants: RemoteAssistantSnapshot }
+  /** assistants-send의 결과. 보낸 연결에만 간다. */
+  | { type: "assistants-sent"; requestId: string; result: RemoteSendResult }
   | { type: "error"; code: RemoteErrorCode; message: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -162,6 +172,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function text(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
 }
+
+/** 폰이 만든 번호. 호스트는 기기와 이 번호로 같은 요청을 알아본다. */
+const REQUEST_ID_PATTERN = /^[\w-]{8,64}$/;
 
 function dimension(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value > 0;
@@ -200,6 +213,14 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
       return { type: "flow-subscribe" };
     case "flow-unsubscribe":
       return { type: "flow-unsubscribe" };
+    case "assistants-subscribe":
+      return { type: "assistants-subscribe" };
+    case "assistants-unsubscribe":
+      return { type: "assistants-unsubscribe" };
+    case "assistants-send":
+      return typeof value.requestId === "string" && REQUEST_ID_PATTERN.test(value.requestId) && text(value.run) && isRecord(value.mail)
+        ? { type: "assistants-send", requestId: value.requestId, run: value.run, mail: value.mail }
+        : null;
     case "create":
       if (!text(value.projectId) || typeof value.kind !== "string" || !AGENT_ID_PATTERN.test(value.kind)) return null;
       return {

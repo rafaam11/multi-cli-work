@@ -5,24 +5,10 @@ import { useState, type ReactNode } from "react";
 import { errorMessage } from "../ipc-error";
 import { relativeTime } from "../session-labels";
 import { MailList } from "./MailList";
+import { MailSections } from "./MailSections";
 import { inboxOf, personLabel, STATUS_LABEL } from "./orchestra-model";
 import { COPIED_NOTE, ReplyBox } from "./ReplyBox";
 import { markMail } from "./use-attention";
-
-/** 우편의 문단. 남이 쓴 글이므로 마크다운으로 풀지 않고 글자 그대로 보인다. */
-export function MailSections({ sections }: { sections: AssistantMail["sections"] }) {
-  if (sections.length === 0) return null;
-  return (
-    <dl className="orchestra-sections">
-      {sections.map((section, index) => (
-        <div key={index}>
-          {section.heading ? <dt>{section.heading}</dt> : null}
-          {section.body ? <dd>{section.body}</dd> : null}
-        </div>
-      ))}
-    </dl>
-  );
-}
 
 export function Panel({ title, meta, onBack, onClose, footer, children }: {
   title: string;
@@ -107,15 +93,18 @@ interface MailDetailProps {
   answered: boolean;
   /** 이 우편 말고 내가 나설 다음 것. */
   next: AssistantMail | null;
+  /** 이 우편이 든 방의 번호. 방이 되지 않는 우편이면 null. */
+  room: string | null;
   links: AssistantReplyLinks;
   now: number;
   onBack(): void;
   onOpenMail(mail: AssistantMail): void;
+  onOpenRoom(room: string): void;
   onClose(): void;
 }
 
 /** 우편 하나. 본문은 비서가 쓴 자료라 마크다운으로 해석하지 않고 글자 그대로 보인다. */
-export function MailDetail({ mail, attention, answered, next, links, now, onBack, onOpenMail, onClose }: MailDetailProps) {
+export function MailDetail({ mail, attention, answered, next, room, links, now, onBack, onOpenMail, onOpenRoom, onClose }: MailDetailProps) {
   const [error, setError] = useState<string | null>(null);
   // 나에게 온 답장은 답하면 목록에서 바로 빠진다. 복사했다는 말과 되돌리기는 이 화면이 열린 동안만 보인다.
   const [copied, setCopied] = useState(false);
@@ -189,9 +178,16 @@ export function MailDetail({ mail, attention, answered, next, links, now, onBack
       footer={footer}
     >
       <MailSections sections={sectionsFor(mail, kind)} />
-      <button type="button" className="orchestra-quiet" onClick={openFile}>
-        파일 열기
-      </button>
+      <div className="orchestra-reply-actions">
+        {room === null ? null : (
+          <button type="button" className="orchestra-quiet" onClick={() => onOpenRoom(room)}>
+            방에서 보기
+          </button>
+        )}
+        <button type="button" className="orchestra-quiet" onClick={openFile}>
+          파일 열기
+        </button>
+      </div>
       {error ? <p role="alert">파일을 열지 못했습니다. {error}</p> : null}
     </Panel>
   );

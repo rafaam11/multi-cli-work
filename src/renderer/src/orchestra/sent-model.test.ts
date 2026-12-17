@@ -57,6 +57,18 @@ describe("sentGroups", () => {
     ]);
     expect(group.items.map(({ replies }) => replies.map(({ title }) => title))).toEqual([["late", "early"], []]);
   });
+
+  it("names the room a follow-up send belongs to", () => {
+    const groups = sentGroups([
+      sent("20261216-090000", "duet"),
+      sent("20261216-153012", "duet", { parentTask: "20261216-090000-duet" }),
+      sent("20261216-153012", "dots", { parentTask: "20261216-090000-duet" }),
+    ]);
+    expect(groups.map(({ group, room }) => [group, room])).toEqual([
+      ["20261216-153012", "20261216-090000"],
+      ["20261216-090000", null],
+    ]);
+  });
 });
 
 describe("sentState", () => {

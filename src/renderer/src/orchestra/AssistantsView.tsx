@@ -1,4 +1,5 @@
 import type { TerminalSessionView } from "@shared/api-types";
+import { recentMails, roomOfMail, roomsOf } from "@shared/assistant-rooms";
 import {
   ASSISTANTS,
   type AssistantId,
@@ -16,6 +17,7 @@ import { AssistantDetail, MailDetail } from "./AssistantDetail";
 import { AssistantStage, type ReplayElements } from "./AssistantStage";
 import { AttentionPanel } from "./AttentionPanel";
 import { ComposeMail } from "./ComposeMail";
+import { cannotWrite, chooseMailbox, connectionOf, copyPointer, sendMail } from "./mailbox-actions";
 import { MailList } from "./MailList";
 import { dialPoint, layoutStage } from "./orchestra-layout";
 import { buildStage, mailEvents, mailsFor, replayEvents, type MailEvent } from "./orchestra-model";
@@ -49,6 +51,8 @@ interface AssistantsViewProps {
   requestedFile: string | null;
   onRequestShown(): void;
   onOpenFlow(): void;
+  /** 우편이 든 방을 단톡방 보기에서 연다. */
+  onOpenRoom(room: string): void;
 }
 
 type Replay = { events: ReturnType<typeof replayEvents>; until: number };
@@ -62,6 +66,7 @@ export function AssistantsView({
   requestedFile,
   onRequestShown,
   onOpenFlow,
+  onOpenRoom,
 }: AssistantsViewProps) {
   const now = useNow();
   const [viewRef, width] = useElementWidth<HTMLDivElement>(DEFAULT_WIDTH);
@@ -82,9 +87,12 @@ export function AssistantsView({
   const still = !motionOn || reduceMotion || osReducedMotion;
 
   const { mails } = snapshot;
-  const connection = snapshot.state === "ready" ? "connected" : snapshot.checkedAt === null ? "loading" : "missing";
-  const model = useMemo(() => buildStage(mails, now), [mails, now]);
-  const lastDay = useMemo(() => replayEvents(mails, now), [mails, now]);
+  const connection = connectionOf(snapshot);
+  /** 보관한 지 오래된 내 우편은 "보낸 일"과 우편 상세에만 나온다. */
+  const recent = useMemo(() => recentMails(mails, now), [mails, now]);
+  const rooms = useMemo(() => roomsOf(mails), [mails]);
+  const model = useMemo(() => buildStage(recent, now), [recent, now]);
+  const lastDay = useMemo(() => replayEvents(recent, now), [recent, now]);
   const openMail = mails.find((mail) => mail.file === openFile) ?? null;
   const queue = useAttentionQueue(mails, now);
   const queueWanted = connection === "connected" && (queueChoice ?? queue.waiting.length + queue.answered.length > 0);
@@ -142,8 +150,9 @@ export function AssistantsView({
   const seen = useRef<AssistantSnapshot | null>(null);
   const quiet = still || paused;
   useEffect(() => {
-    const events = mailEvents(seen.current, snapshot);
-    seen.current = snapshot;
+    const shown = { ...snapshot, mails: recentMails(snapshot.mails, Date.now()) };
+    const events = mailEvents(seen.current, shown);
+    seen.current = shown;
     if (quiet) return;
     events.forEach((event, index) => (index === 0 ? launch(event) : later(index * 260, () => launch(event))));
   }, [snapshot, quiet, launch, later]);
@@ -186,19 +195,18 @@ export function AssistantsView({
     const until = Date.now();
     closeDock();
     replayElements.current.ticks = [];
-    setReplay({ events: replayEvents(mails, until), until });
+    setReplay({ events: replayEvents(recent, until), until });
   };
 
-  const cannotWrite =
-    connection !== "connected" ? "우편함을 연결하면 쓸 수 있습니다" : snapshot.writable ? null : "비서들의 우편함이 아닌 것 같습니다";
+  const problem = cannotWrite(snapshot);
   const tools = (
     <div className="orchestra-tools">
       <button
         type="button"
         className="text-button"
         aria-pressed={composing}
-        disabled={cannotWrite !== null}
-        title={cannotWrite ?? undefined}
+        disabled={problem !== null}
+        title={problem ?? undefined}
         onClick={() => {
           closeDock();
           setComposing(!composing);
@@ -257,7 +265,7 @@ export function AssistantsView({
     sentRef.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }, [composing, still]);
   const panel = composing ? (
-    <ComposeMail writable={cannotWrite === null} onSent={showSent} onClose={closeDock} />
+    <ComposeMail writable={problem === null} send={sendMail} onSent={showSent} onClose={closeDock} />
   ) : openMail ? (
     <MailDetail
       key={openMail.file}
@@ -265,6 +273,8 @@ export function AssistantsView({
       attention={[...queue.waiting, ...queue.answered].find((item) => item.mail.file === openMail.file) ?? null}
       answered={queue.answered.some((item) => item.mail.file === openMail.file)}
       next={queue.waiting.find((item) => item.mail.file !== openMail.file)?.mail ?? null}
+      room={roomOfMail(openMail, rooms)?.id ?? null}
+      onOpenRoom={onOpenRoom}
       links={links}
       now={now}
       onBack={stepBack}
@@ -333,7 +343,7 @@ export function AssistantsView({
               <b>비서 우편함이 이 PC에 연결되지 않았습니다</b>
               우편함 폴더를 이 PC의 Drive 계정에 편집자로 공유하고 바로가기를 만들면 일감이 나타납니다.
             </p>
-            <button type="button" className="orchestra-primary" onClick={() => void window.multiCliWork.assistants.chooseFolder().catch(() => undefined)}>
+            <button type="button" className="orchestra-primary" onClick={chooseMailbox}>
               폴더 고르기
             </button>
           </div>
@@ -343,7 +353,7 @@ export function AssistantsView({
         <section aria-label={selected ? `${ASSISTANTS[selected].name} 일감` : "오간 일감"}>
           <h2>{selected ? `${ASSISTANTS[selected].name} 일감` : "오간 일감"}</h2>
           <MailList
-            mails={mailsFor(mails, selected).slice(0, LIST_LENGTH)}
+            mails={mailsFor(recent, selected).slice(0, LIST_LENGTH)}
             now={now}
             empty={connection === "connected" ? "아직 오간 일감이 없습니다." : disconnected}
             onOpen={showMailFromList}
@@ -357,7 +367,9 @@ export function AssistantsView({
             links={links}
             now={now}
             empty={connection === "connected" ? "아직 보낸 일이 없습니다." : disconnected}
+            onCopy={copyPointer}
             onOpenMail={showMailFromList}
+            onOpenRoom={onOpenRoom}
           />
         </section>
       </div>

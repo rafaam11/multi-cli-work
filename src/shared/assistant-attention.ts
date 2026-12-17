@@ -1,3 +1,4 @@
+import { groupOf, roomIdOf } from "./assistant-compose";
 import { ASSISTANTS, isAssistantId, ME, type AssistantId, type AssistantMail } from "./assistant-types";
 
 /**
@@ -76,6 +77,14 @@ export function answersTo(mail: AssistantMail, mails: readonly AssistantMail[]):
     .sort((left, right) => movedAt(right).localeCompare(movedAt(left)));
 }
 
+/** 같은 방의 같은 비서에게 그 뒤로 또 말했는지. 묶음 번호는 시각이라 글자 순서가 곧 시간 순서다. */
+export function isFollowedUp(mail: AssistantMail, mails: readonly AssistantMail[]): boolean {
+  const room = roomIdOf(mail);
+  const group = groupOf(mail);
+  if (room === null || group === null) return false;
+  return mails.some((later) => later.to === mail.to && roomIdOf(later) === room && (groupOf(later) ?? "") > group);
+}
+
 /** 우편 하나만 본 판정. 답장이 왔는지까지 보려면 `attentionItems`를 쓴다. */
 export function attentionFor(mail: AssistantMail, now: number): MailAttention | null {
   const since = movedAt(mail);
@@ -104,13 +113,13 @@ export function attentionFor(mail: AssistantMail, now: number): MailAttention | 
   return kind ? { mail, kind, since } : null;
 }
 
-/** 목록 전체의 판정. 답장이 온 우편은 깨우거나 재촉할 일이 아니므로 뺀다. */
+/** 목록 전체의 판정. 답장이 왔거나 같은 방에서 이어 말한 우편은 깨우거나 재촉할 일이 아니므로 뺀다. */
 export function attentionItems(mails: readonly AssistantMail[], now: number): MailAttention[] {
   return mails.flatMap((mail) => {
     const item = attentionFor(mail, now);
     if (!item) return [];
     const chasing = item.kind === "wake" || item.kind === "stale";
-    return chasing && answersTo(mail, mails).length > 0 ? [] : [item];
+    return chasing && (answersTo(mail, mails).length > 0 || isFollowedUp(mail, mails)) ? [] : [item];
   });
 }
 

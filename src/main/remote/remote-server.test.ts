@@ -20,6 +20,7 @@ async function rendererDir(withBundle = true) {
     await mkdir(path.join(dir, "assets"));
     await writeFile(path.join(dir, "mobile.html"), "<!doctype html><title>mobile</title>");
     await writeFile(path.join(dir, "assets", "mobile-abc.js"), "console.log(1)");
+    await writeFile(path.join(dir, "assets", "muse.webp"), "webp");
   }
   return dir;
 }
@@ -55,6 +56,8 @@ describe("startRemoteServer", () => {
     const asset = await fetch(`${base}/mobile/assets/mobile-abc.js`);
     expect(asset.headers.get("content-type")).toContain("text/javascript");
     expect(asset.headers.get("cache-control")).toContain("immutable");
+    const portrait = await fetch(`${base}/mobile/assets/muse.webp`);
+    expect(portrait.headers.get("content-type")).toBe("image/webp");
     const root = await fetch(`${base}/`, { redirect: "manual" });
     expect(root.status).toBe(302);
     expect(root.headers.get("location")).toBe("/mobile/");

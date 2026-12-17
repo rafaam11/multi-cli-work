@@ -145,4 +145,103 @@ describe("MailboxWriter", () => {
     expect(line).toContain("1");
     expect(line).not.toMatch(/논문|\.md/);
   });
+
+  describe("speaking on in a room", () => {
+    const ROOM = "20261216-153012";
+    const NEXT = "20261216-160000";
+    const later = () => new Date(2026, 11, 16, 16, 0, 0);
+    const more: SendMailInput = { ...input, message: "둘째 장만 다시 봐 주세요.", room: ROOM };
+    const DUET_2 = DUET.replace(".md", "-2.md");
+    const DOTS_2 = DOTS.replace(".md", "-2.md");
+
+    const answer = async (from: "duet" | "dots", parent: string, topic: string) => {
+      const file = `2026-12-16-${from}-to-jinmin-${topic}.md`;
+      const head = ["---", `task_id: ${from}-${topic}`, `parent_task: ${parent}`, `from: ${from}`, "to: jinmin", "status: completed", "created: 2026-12-16", "---"];
+      await fs.writeFile(path.join(box, file), [...head, "", "# 요청 사항", "읽었습니다.", ""].join("\n"));
+      await reader.refresh();
+      return file;
+    };
+    const failingOn = (name: string) => vi.fn(async (target: string, body: string) => {
+      if (target.includes(name)) throw Object.assign(new Error("no space"), { code: "ENOSPC" });
+      await fs.writeFile(target, body, { encoding: "utf8", flag: "wx" });
+    });
+
+    it("names each assistant's own first mail and keeps the others' answers out", async () => {
+      await make().send(input);
+      const fromDuet = await answer("duet", `${ROOM}-duet`, "듀엣-의견");
+      const fromDots = await answer("dots", `${ROOM}-dots`, "닷츠-의견");
+
+      const outcome = await make({ now: later }).send(more);
+      expect(outcome).toEqual({
+        group: NEXT,
+        results: [{ to: "duet", file: DUET_2, error: null }, { to: "dots", file: DOTS_2, error: null }],
+      });
+      const [duet, dots] = [await text(DUET_2), await text(DOTS_2)];
+      expect(duet).toContain(`\ntask_id: ${NEXT}-duet\n`);
+      expect(duet).toContain(`\nparent_task: ${ROOM}-duet\n`);
+      expect(dots).toContain(`\ntask_id: ${NEXT}-dots\n`);
+      expect(dots).toContain(`\nparent_task: ${ROOM}-dots\n`);
+      expect(duet).toContain(`${DUET}\n${fromDuet}\n`);
+      expect(dots).toContain(`${DOTS}\n${fromDots}\n`);
+      expect(duet).not.toMatch(/dots|닷츠/);
+      expect(dots).not.toMatch(/duet|듀엣/);
+    });
+
+    it("gives an assistant new to the room the room number", async () => {
+      await make().send(input);
+      const { results } = await make({ now: later }).send({ ...more, to: ["muse"] });
+      expect(results[0].error).toBeNull();
+      const muse = await text(results[0].file!);
+      expect(muse).toContain(`\nparent_task: ${ROOM}-duet\n`);
+      expect(muse).not.toContain(DUET);
+    });
+
+    it("refuses a room it cannot see before writing anything", async () => {
+      await make().send(input);
+      const before = await mails();
+      const writeFile = vi.fn(async () => undefined);
+      const sending = make({ now: later, writeFile }).send({ ...more, room: "20261201-090000" });
+      await expect(sending).rejects.toThrow("이 방의 우편을 찾지 못했습니다. 새 방에서 쓰세요.");
+      expect(writeFile).not.toHaveBeenCalled();
+      expect(await mails()).toEqual(before);
+    });
+
+    it.each([
+      ["the mailbox is off", async () => { enabled = false; await reader.refresh(); }, /우편함이 연결되지 않았습니다/],
+      ["the rules are gone", () => fs.rm(path.join(box, RELAY_RULES_FILE)), /비서들의 우편함이 아닌 것 같습니다/],
+      ["the folder is gone", () => fs.rm(box, { recursive: true }), /우편함 폴더를 열 수 없습니다/],
+    ])("refuses before writing when %s", async (_what, breakIt, message) => {
+      await make().send(input);
+      await breakIt();
+      const writeFile = vi.fn(async () => undefined);
+      await expect(make({ now: later, writeFile }).send(more)).rejects.toThrow(message);
+      expect(writeFile).not.toHaveBeenCalled();
+    });
+
+    it("reports a failure after the first file as that assistant's error", async () => {
+      await make().send(input);
+      const { group, results } = await make({ now: later, writeFile: failingOn("-to-dots-") }).send(more);
+      expect(group).toBe(NEXT);
+      expect(results).toEqual([{ to: "duet", file: DUET_2, error: null }, { to: "dots", file: null, error: "failed" }]);
+    });
+
+    it("makes no second mail when an answer came before the retry", async () => {
+      await make().send(input);
+      await make({ now: later, writeFile: failingOn("-to-dots-") }).send(more);
+      const sent = await text(DUET_2);
+      await answer("duet", `${ROOM}-duet`, "늦은-답");
+
+      const { results } = await make({ now: later }).send({ ...more, group: NEXT });
+      expect(results).toEqual([{ to: "duet", file: DUET_2, error: null }, { to: "dots", file: DOTS_2, error: null }]);
+      expect(await text(DUET_2)).toBe(sent);
+      expect((await mails()).filter((file) => file.includes("-jinmin-to-duet-"))).toEqual([DUET_2, DUET]);
+    });
+
+    it("still tells another message under the same number apart", async () => {
+      await make().send(input);
+      await make({ now: later }).send({ ...more, to: ["duet"] });
+      const { results } = await make({ now: later }).send({ ...more, to: ["duet"], message: "다른 말", group: NEXT });
+      expect(results).toEqual([{ to: "duet", file: DUET_2, error: "conflict" }]);
+    });
+  });
 });

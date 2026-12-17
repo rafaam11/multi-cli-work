@@ -130,6 +130,10 @@ describe("mail written by me", () => {
     expect(read({ ...draft, ...patch })?.sections.map((item) => item.heading)).toEqual(FIXED);
   });
 
+  it("takes the time from the group number, not from the file", () => {
+    expect(read(draft)).toMatchObject({ sentAt: new Date(2026, 11, 16, 15, 30, 12).toISOString(), sentAtExact: true });
+  });
+
   it("leaves the assistants' mail as it was", () => {
     const parsed = mail("from: muse", "# 업무 목적\n왜\n# 요청 사항\n\\# 줄\n");
     expect(parsed?.title).toBe("deck press 로그인경로");

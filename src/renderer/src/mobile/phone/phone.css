@@ -1,14 +1,14 @@
 /*
  * 폰 앱(PhoneApp). 크롬은 아래 막대 하나(28px)뿐이고 위 막대는 없다 — 세로는 터미널 몫이다.
  * 좁은 화면(접은 폴드 475px)은 목록과 세션 화면을 오가고, 세션 안에서 ☰는 같은 목록을 서랍으로 연다.
- * 600px 이상(편 폴드 932px)은 목록이 왼쪽 레일(190px, 접으면 점 띠)로 늘 옆에 있다.
+ * 600px 이상(편 폴드 932px)은 목록이 왼쪽 레일(216px, 접으면 점 띠)로 늘 옆에 있다.
  * 자식 순서는 늘 목록(aside) → 본문(main)이고 배치는 grid 영역으로만 바꾼다 — 접고 펴도 터미널이 그대로다.
  * 시스템 막대·키보드 여백은 셸(SessionActivity)이 틀을 줄여 주고, env(safe-area-inset-*)는 브라우저용 여유다.
  * base.css의 전역 button은 손가락 크기(40px)라, 이 화면의 버튼은 클래스마다 높이를 다시 정한다.
  */
 :root {
   --phone-bar: 28px;
-  --phone-rail: 190px;
+  --phone-rail: 216px;
   --phone-rail-collapsed: 36px;
 }
 
@@ -104,7 +104,7 @@
 .p-waiting[aria-pressed="true"]:hover:not(:disabled),
 .p-bar-waiting:hover:not(:disabled) { background: color-mix(in srgb, var(--amber) 85%, var(--text)); }
 /*
- * 레일 머리줄(190px)은 호스트 이름 자리를 남긴다: 아이콘 24px, 틈 2px, "대기 N"은 숫자만(PhoneApp),
+ * 레일 머리줄(216px)은 호스트 이름 자리를 남긴다: 아이콘 24px, 틈 2px, "대기 N"은 숫자만(PhoneApp),
  * 연결 상태는 점과 title만(PhoneApp). 이름 몫은 "대기 N"이 있으면 72px, 없으면 92px이다(전에는 15px).
  */
 .p-app[data-layout="rail"]:not(.p-list-collapsed) .p-list-head { gap: 2px; padding-left: 8px; }

@@ -10,8 +10,11 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EMPTY_ASSISTANT_SNAPSHOT, type AssistantSnapshot } from "@shared/assistant-types";
 import { HOME_VIEW_KEY, HomeDashboard, LEGACY_HOME_VIEW_KEY, type ActivityEntry } from "./HomeDashboard";
+import { resetCompose } from "./orchestra/compose-store";
 import { mail, ready } from "./orchestra/mail-fixture";
+import { resetOpenRoom } from "./orchestra/room-selection";
 import { resetAssistantSnapshot } from "./orchestra/use-assistants";
+import { resetHandledMails } from "./orchestra/use-attention";
 import { node, readyMap } from "./system-map/map-fixture";
 import { resetSystemMap } from "./system-map/use-system-map";
 
@@ -19,6 +22,9 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   resetAssistantSnapshot();
+  resetCompose();
+  resetOpenRoom();
+  resetHandledMails();
   resetSystemMap();
 });
 
@@ -196,7 +202,7 @@ describe("HomeDashboard", () => {
       installAssistants(ready([mail("a")]));
       render(<HomeDashboard {...baseProps()} />);
       expect(await screen.findByRole("region", { name: "비서 무대" })).toBeInTheDocument();
-      expect(pressed()).toEqual([["비서", "true"], ["흐름", "false"], ["카드", "false"]]);
+      expect(pressed()).toEqual([["비서", "true"], ["단톡방", "false"], ["흐름", "false"], ["카드", "false"]]);
       expect(screen.queryByRole("region", { name: "관제 요약" })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "카드" }));
       expect(screen.getByRole("region", { name: "관제 요약" })).toBeInTheDocument();
@@ -207,7 +213,7 @@ describe("HomeDashboard", () => {
       localStorage.setItem(LEGACY_HOME_VIEW_KEY, "flow");
       installAssistants({ ...EMPTY_ASSISTANT_SNAPSHOT, state: "missing", checkedAt: "2026-12-15T00:00:00.000Z" });
       render(<HomeDashboard {...baseProps()} />);
-      await waitFor(() => expect(pressed()).toEqual([["비서", "false"], ["흐름", "true"], ["카드", "false"]]));
+      await waitFor(() => expect(pressed()).toEqual([["비서", "false"], ["단톡방", "false"], ["흐름", "true"], ["카드", "false"]]));
       fireEvent.click(screen.getByRole("button", { name: "비서" }));
       expect(screen.getByText("비서 우편함이 이 PC에 연결되지 않았습니다")).toBeInTheDocument();
     });
@@ -244,7 +250,80 @@ describe("HomeDashboard", () => {
 
       read.mockResolvedValue({ state: "missing", nodes: [] });
       render(<HomeDashboard {...baseProps()} />);
-      await waitFor(() => expect(pressed()).toEqual([["비서", "true"], ["흐름", "false"], ["카드", "false"]]));
+      await waitFor(() => expect(pressed()).toEqual([["비서", "true"], ["단톡방", "false"], ["흐름", "false"], ["카드", "false"]]));
+    });
+
+    describe("rooms", () => {
+      const room = "20261215-090000";
+      const asked = mail("발표 준비", {
+        from: "jinmin",
+        to: "duet",
+        taskId: `${room}-duet`,
+        sentAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
+        sections: [{ heading: "요청 사항", body: "흐름을 잡아 줘." }],
+      });
+      const answer = mail("발표 답", {
+        from: "duet",
+        to: "jinmin",
+        parentTask: `${room}-duet`,
+        sentAt: new Date(Date.now() - 3_600_000).toISOString(),
+        sections: [{ heading: "답", body: "세 부분으로 나누면 됩니다." }],
+      });
+      const thread = () => screen.getByRole("log", { name: "발표 준비 대화" });
+
+      it("shows them next to the assistants, in place of the control overview", async () => {
+        installAssistants(ready([asked, answer]));
+        render(<HomeDashboard {...baseProps()} />);
+        fireEvent.click(await screen.findByRole("button", { name: "단톡방" }));
+        expect(thread()).toHaveTextContent("세 부분으로 나누면 됩니다.");
+        expect(screen.queryByRole("region", { name: "관제 요약" })).not.toBeInTheDocument();
+        expect(pressed()).toEqual([["비서", "false"], ["단톡방", "true"], ["흐름", "false"], ["카드", "false"]]);
+        expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("rooms");
+      });
+
+      it("opens them first when they were the last choice", async () => {
+        localStorage.setItem(HOME_VIEW_KEY, "rooms");
+        installAssistants(ready([asked, answer]));
+        render(<HomeDashboard {...baseProps()} />);
+        expect(pressed()[1]).toEqual(["단톡방", "true"]);
+        await waitFor(() => expect(thread()).toBeInTheDocument());
+      });
+
+      it("has no rooms while the mailbox is turned off, even if they were the last choice", async () => {
+        localStorage.setItem(HOME_VIEW_KEY, "rooms");
+        installAssistants({ ...EMPTY_ASSISTANT_SNAPSHOT, checkedAt: "2026-12-15T00:00:00.000Z" });
+        render(<HomeDashboard {...baseProps()} />);
+        await waitFor(() => expect(pressed()).toEqual([["흐름", "false"], ["카드", "true"]]));
+      });
+
+      it("opens a mail of the room in the assistants view, and the room again from that mail", async () => {
+        localStorage.setItem(HOME_VIEW_KEY, "rooms");
+        installAssistants(ready([asked, answer]));
+        const onAssistantMailShown = vi.fn();
+        render(<HomeDashboard {...baseProps()} onAssistantMailShown={onAssistantMailShown} />);
+        const said = await screen.findByRole("article", { name: "Claude Duet의 답" });
+        fireEvent.click(within(said).getByRole("button", { name: "우편 열기" }));
+        const opened = await screen.findByRole("complementary", { name: "발표 답" });
+        expect(pressed()[0]).toEqual(["비서", "true"]);
+        // 알림이 부탁한 우편이 아니므로 알림 쪽에는 알리지 않고, 골라 둔 보기도 그대로다.
+        expect(onAssistantMailShown).not.toHaveBeenCalled();
+        expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("rooms");
+
+        fireEvent.click(within(opened).getByRole("button", { name: "방에서 보기" }));
+        expect(pressed()[1]).toEqual(["단톡방", "true"]);
+        expect(thread()).toBeInTheDocument();
+      });
+
+      it("opens the same mail again when I ask for it twice", async () => {
+        installAssistants(ready([asked, answer]));
+        render(<HomeDashboard {...baseProps()} />);
+        for (let round = 0; round < 2; round += 1) {
+          fireEvent.click(await screen.findByRole("button", { name: "단톡방" }));
+          const said = screen.getByRole("article", { name: "Claude Duet의 답" });
+          fireEvent.click(within(said).getByRole("button", { name: "우편 열기" }));
+          expect(await screen.findByRole("complementary", { name: "발표 답" })).toBeInTheDocument();
+        }
+      });
     });
 
     it("leads from the sessions box to the flow view", async () => {
