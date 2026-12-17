@@ -17,14 +17,13 @@ import { AssistantDetail, MailDetail } from "./AssistantDetail";
 import { AssistantStage, type ReplayElements } from "./AssistantStage";
 import { AttentionPanel } from "./AttentionPanel";
 import { ComposeMail } from "./ComposeMail";
-import type { SendMail } from "./compose-store";
-import { copyAndOpen } from "./copy-and-open";
+import { cannotWrite, chooseMailbox, connectionOf, copyPointer, sendMail } from "./mailbox-actions";
 import { MailList } from "./MailList";
 import { dialPoint, layoutStage } from "./orchestra-layout";
 import { buildStage, mailEvents, mailsFor, replayEvents, type MailEvent } from "./orchestra-model";
 import { SentMail } from "./SentMail";
 import { useNow, useWindowHidden } from "./use-assistants";
-import { markMail, useAttentionQueue } from "./use-attention";
+import { useAttentionQueue } from "./use-attention";
 
 export const ASSISTANTS_MOTION_KEY = "mcw.assistants.motion";
 const DAY_MS = 24 * 60 * 60_000;
@@ -38,14 +37,6 @@ const SIDE_DOCK_MIN_WIDTH = 820;
 /** orchestra.css의 .orchestra-dock-side 폭과 바깥 여백. */
 const SIDE_DOCK_WIDTH = 352;
 const LIST_LENGTH = 8;
-
-const sendMail: SendMail = (input) => window.multiCliWork.assistants.send(input);
-
-/** 깨우는 말을 복사하고 대화창을 연 뒤, 내가 볼 것에서 내린다. */
-const copyPointer = async (mail: AssistantMail, text: string, link: string | null) => {
-  await copyAndOpen(mail, text, link);
-  markMail(mail, "replied");
-};
 
 interface AssistantsViewProps {
   snapshot: AssistantSnapshot;
@@ -93,7 +84,7 @@ export function AssistantsView({
   const still = !motionOn || reduceMotion || osReducedMotion;
 
   const { mails } = snapshot;
-  const connection = snapshot.state === "ready" ? "connected" : snapshot.checkedAt === null ? "loading" : "missing";
+  const connection = connectionOf(snapshot);
   /** 보관한 지 오래된 내 우편은 "보낸 일"과 우편 상세에만 나온다. */
   const recent = useMemo(() => recentMails(mails, now), [mails, now]);
   const model = useMemo(() => buildStage(recent, now), [recent, now]);
@@ -203,16 +194,15 @@ export function AssistantsView({
     setReplay({ events: replayEvents(recent, until), until });
   };
 
-  const cannotWrite =
-    connection !== "connected" ? "우편함을 연결하면 쓸 수 있습니다" : snapshot.writable ? null : "비서들의 우편함이 아닌 것 같습니다";
+  const problem = cannotWrite(snapshot);
   const tools = (
     <div className="orchestra-tools">
       <button
         type="button"
         className="text-button"
         aria-pressed={composing}
-        disabled={cannotWrite !== null}
-        title={cannotWrite ?? undefined}
+        disabled={problem !== null}
+        title={problem ?? undefined}
         onClick={() => {
           closeDock();
           setComposing(!composing);
@@ -271,7 +261,7 @@ export function AssistantsView({
     sentRef.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }, [composing, still]);
   const panel = composing ? (
-    <ComposeMail writable={cannotWrite === null} send={sendMail} onSent={showSent} onClose={closeDock} />
+    <ComposeMail writable={problem === null} send={sendMail} onSent={showSent} onClose={closeDock} />
   ) : openMail ? (
     <MailDetail
       key={openMail.file}
@@ -347,7 +337,7 @@ export function AssistantsView({
               <b>비서 우편함이 이 PC에 연결되지 않았습니다</b>
               우편함 폴더를 이 PC의 Drive 계정에 편집자로 공유하고 바로가기를 만들면 일감이 나타납니다.
             </p>
-            <button type="button" className="orchestra-primary" onClick={() => void window.multiCliWork.assistants.chooseFolder().catch(() => undefined)}>
+            <button type="button" className="orchestra-primary" onClick={chooseMailbox}>
               폴더 고르기
             </button>
           </div>
