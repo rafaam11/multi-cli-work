@@ -194,6 +194,38 @@ describe("mail I wrote and the answers to it", () => {
     expect(attentionItems([{ ...sent, status: "blocked" }, reply], NOW).map((item) => item.kind)).toEqual(["blocked", "answer"]);
   });
 
+  describe("when I wrote again in the same room", () => {
+    const said = (group: string, to: string, room: string | null = null, patch: Partial<AssistantMail> = {}) =>
+      mail({ file: `${group}-${to}.md`, from: "jinmin", to, taskId: `${group}-${to}`, parentTask: room && `${room}-${to}`, ...patch });
+    const old = { sentAt: ago(50), updatedAt: ago(50) };
+    const ROOM = "20261213-090000";
+    const first = said(ROOM, "duet", null, old);
+    const second = said("20261214-090000", "duet", ROOM);
+    const kinds = (mails: AssistantMail[]) => attentionItems(mails, NOW).map((item) => `${item.kind}:${item.mail.file}`);
+
+    it("asks me to wake or chase only for the latest mail", () => {
+      expect(kinds([first, second])).toEqual(["wake:20261214-090000-duet.md"]);
+      const slow = said(ROOM, "dots", null, old);
+      expect(kinds([slow, said("20261214-090000", "dots", ROOM)])).toEqual([]);
+      // 듀엣에게만 이어 말했으면 닷츠 앞 우편과 다른 방의 듀엣 앞 우편은 그대로다.
+      const elsewhere = said("20261213-100000", "duet", null, old);
+      expect(kinds([first, slow, elsewhere, second])).toEqual([
+        "stale:20261213-090000-dots.md",
+        "wake:20261213-100000-duet.md",
+        "wake:20261214-090000-duet.md",
+      ]);
+    });
+
+    it("keeps what needs my decision and the answers", () => {
+      expect(kinds([{ ...first, status: "blocked" }, second])).toEqual(["blocked:20261213-090000-duet.md", "wake:20261214-090000-duet.md"]);
+      expect(kinds([{ ...first, status: "review" }, second])).toEqual(["approve:20261213-090000-duet.md", "wake:20261214-090000-duet.md"]);
+      const answer = { ...reply, parentTask: `${ROOM}-duet` };
+      expect(kinds([first, second, answer])).toEqual(["wake:20261214-090000-duet.md", "answer:reply.md"]);
+      const next = { ...answer, sections: approval("- 필요: 발행 전 승인") };
+      expect(kinds([first, second, next])).toEqual(["wake:20261214-090000-duet.md", "next-step:reply.md"]);
+    });
+  });
+
   it.each(["replied", "seen"] as const)("drops an answer for good once %s, until the mail changes", (how) => {
     const handled = { [reply.file]: { stamp: mailStamp(reply), at: ago(48), how } };
     expect(attentionQueue([reply], handled, NOW)).toEqual({ waiting: [], answered: [] });

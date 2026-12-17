@@ -113,13 +113,13 @@ export function attentionFor(mail: AssistantMail, now: number): MailAttention | 
   return kind ? { mail, kind, since } : null;
 }
 
-/** 목록 전체의 판정. 답장이 온 우편은 깨우거나 재촉할 일이 아니므로 뺀다. */
+/** 목록 전체의 판정. 답장이 왔거나 같은 방에서 이어 말한 우편은 깨우거나 재촉할 일이 아니므로 뺀다. */
 export function attentionItems(mails: readonly AssistantMail[], now: number): MailAttention[] {
   return mails.flatMap((mail) => {
     const item = attentionFor(mail, now);
     if (!item) return [];
     const chasing = item.kind === "wake" || item.kind === "stale";
-    return chasing && answersTo(mail, mails).length > 0 ? [] : [item];
+    return chasing && (answersTo(mail, mails).length > 0 || isFollowedUp(mail, mails)) ? [] : [item];
   });
 }
 

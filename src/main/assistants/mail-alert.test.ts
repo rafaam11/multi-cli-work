@@ -68,6 +68,12 @@ describe("mail to me and from me", () => {
     expect(files(ready([sent]), ready([{ ...sent, status: "review" }]))).toEqual(["approve:s"]);
     expect(files(ready([]), ready([{ ...sent, from: "muse" }]))).toEqual(["wake:s"]);
   });
+
+  it("stays quiet when I speak on in a room, and still tells me the first mail stopped", () => {
+    const more = mail("m", { from: "jinmin", to: "duet", taskId: "20261216-160000-duet", parentTask: "20261216-153012-duet" });
+    expect(files(ready([sent]), ready([sent, more]))).toEqual([]);
+    expect(files(ready([sent, more]), ready([{ ...sent, status: "blocked" }, more]))).toEqual(["blocked:s"]);
+  });
 });
 
 describe("mailAlertText", () => {
