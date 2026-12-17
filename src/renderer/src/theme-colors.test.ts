@@ -146,6 +146,12 @@ describe("stylesheets", () => {
     expect([...undefinedReads]).toEqual([]);
   });
 
+  it("gives every place that shows mail its state colours and the white paper the logos need", () => {
+    // Declared somewhere is not enough: outside these roots the colours fall back to plain text and a black logo disappears.
+    const roots = /([^{}]+)\{[^}]*--orchestra-logo-paper:/.exec(themeCss.replace(/\/\*[\s\S]*?\*\//g, ""))?.[1];
+    expect(roots?.split(",").map((selector) => selector.trim())).toEqual([".orchestra", ".orchestra-rooms", ".ma-screen"]);
+  });
+
   it("paints xterm's viewport with the page background on both the desktop and the remote screen", () => {
     // xterm.css paints it black; below the last whole row it shows through as a band.
     for (const css of [indexCss, readFileSync(join(SOURCE, "mobile/core/terminal-view.css"), "utf8")]) {

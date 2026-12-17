@@ -205,7 +205,8 @@
 }
 
 /* 흰 로고가 밝은 테마의 흰 바탕에 묻히지 않게. */
-.orchestra-lists .orchestra-logo {
+.orchestra-lists .orchestra-logo,
+.orchestra-rooms .orchestra-logo {
   box-shadow: 0 0 0 1px var(--line);
 }
 
@@ -1346,4 +1347,376 @@
 .orchestra-broken {
   margin-top: 8px;
   color: var(--warning-text);
+}
+
+/* ── 단톡방 ────────────────────────────────────────────────────────────────── */
+
+/* 무대 밖에서도 같은 부품을 쓴다. 무대는 늘 어둡지만 여기는 앱 테마를 따르므로 색만 바꿔 잇는다. */
+.orchestra-rooms,
+.orchestra-sent {
+  --orchestra-night: var(--surface-raised);
+  --orchestra-text: var(--text);
+  --orchestra-muted: var(--muted);
+  --orchestra-panel-line: var(--line);
+  --orchestra-hover: var(--surface-hover);
+  --orchestra-focus: var(--accent);
+  --orchestra-ink: var(--on-accent);
+}
+
+/* 방 목록과 대화가 저마다 스크롤되게 홈에 남은 높이를 모두 쓴다. */
+.home-dashboard:has(> .orchestra-rooms) {
+  display: flex;
+  flex-direction: column;
+}
+
+.home-dashboard:has(> .orchestra-rooms) > .home-view-bar {
+  box-sizing: border-box;
+  width: 100%;
+  flex: none;
+}
+
+.orchestra-rooms {
+  display: grid;
+  width: 100%;
+  max-width: 1120px;
+  min-height: 440px;
+  box-sizing: border-box;
+  flex: 1 1 0;
+  grid-template-columns: minmax(190px, 26%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  margin: 0 auto;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: var(--type-ui);
+}
+
+.orchestra-rooms.is-empty {
+  display: flex;
+  min-height: 0;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+:is(.orchestra-rooms, .orchestra-sent) :is(.orchestra-quiet, .orchestra-primary) {
+  flex: none;
+  min-height: 28px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: var(--type-secondary-semibold);
+}
+
+:is(.orchestra-rooms, .orchestra-sent) .orchestra-quiet:hover {
+  background: var(--surface-hover);
+}
+
+.orchestra-rooms .orchestra-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.orchestra-rooms .orchestra-primary:disabled {
+  opacity: 0.45;
+}
+
+.orchestra-sent-open > .orchestra-quiet {
+  justify-self: start;
+}
+
+.orchestra-rooms-list {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+}
+
+.orchestra-rooms-list .orchestra-rows {
+  margin: 0;
+}
+
+.orchestra-rooms-list .orchestra-empty {
+  padding: 4px 8px;
+}
+
+.orchestra-rooms-list > .text-button {
+  align-self: start;
+}
+
+/* 로고가 넷까지 놓이므로 제목을 그 아래에 둔다. 옆에 두면 좁은 목록에서 제목이 사라진다. */
+.orchestra-rooms-list .orchestra-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+}
+
+.orchestra-rooms-list .orchestra-pair,
+.orchestra-rooms-list .orchestra-row-copy {
+  grid-column: 1;
+}
+
+.orchestra-room-dot {
+  width: 8px;
+  height: 8px;
+  grid-row: 1 / span 2;
+  grid-column: 2;
+  border-radius: 50%;
+  background: var(--mail-review);
+}
+
+.orchestra-room-new {
+  display: flex;
+  min-height: 34px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-raised);
+  color: var(--text);
+  font: var(--type-ui-semibold);
+}
+
+.orchestra-room-new:hover {
+  background: var(--surface-hover);
+}
+
+.orchestra-room-new[aria-current="true"],
+.orchestra-rooms-list .orchestra-row[aria-current="true"] {
+  background: color-mix(in srgb, var(--accent) calc(16% * var(--tint-scale)), var(--surface-raised));
+}
+
+.orchestra-room-panel {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+.orchestra-room-header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.orchestra-room-header h2 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font: var(--type-panel-title);
+}
+
+.orchestra-room-header p {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-room-panel > .orchestra-empty {
+  padding: 16px;
+}
+
+.orchestra-thread {
+  display: flex;
+  min-height: 140px;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.orchestra-thread:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.orchestra-thread-cut {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-align: center;
+}
+
+.orchestra-bubble {
+  display: grid;
+  width: fit-content;
+  min-width: min(260px, 100%);
+  max-width: min(620px, 86%);
+  box-sizing: border-box;
+  flex: none;
+  align-self: start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 12px 4px;
+  background: var(--surface-raised);
+}
+
+.orchestra-bubble.is-mine {
+  align-self: end;
+  border-radius: 12px 12px 4px;
+  background: color-mix(in srgb, var(--accent) calc(16% * var(--tint-scale)), var(--surface-raised));
+}
+
+.orchestra-bubble p {
+  margin: 0;
+}
+
+/* 칸이 좁으면 이름이나 시각이 글자 중간에서 꺾이지 않고 시각이 아랫줄로 간다. */
+.orchestra-bubble > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  font: var(--type-ui-semibold);
+  white-space: nowrap;
+}
+
+.orchestra-bubble > header time {
+  margin-left: auto;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-bubble > footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.orchestra-bubble [role="status"] {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+.orchestra-bubble-urgent {
+  color: var(--danger-text);
+  font: var(--type-secondary-semibold);
+}
+
+.orchestra-bubble-words {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.orchestra-bubble-quote {
+  overflow: hidden;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font: var(--type-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.orchestra-bubble-quote.is-missing {
+  white-space: normal;
+}
+
+.orchestra-bubble-need {
+  color: var(--mail-review);
+  font: var(--type-secondary-semibold);
+}
+
+.orchestra-bubble-need.is-blocked {
+  color: var(--mail-blocked);
+}
+
+.orchestra-bubble .orchestra-sections dt {
+  margin-top: 8px;
+}
+
+.orchestra-bubble .orchestra-sections > :first-child {
+  margin-top: 0;
+}
+
+.orchestra-deliveries {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.orchestra-delivery {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+}
+
+.orchestra-room-compose {
+  display: grid;
+  flex: none;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.orchestra-room-compose p {
+  margin: 0;
+}
+
+.orchestra-room-compose [role="alert"] {
+  color: var(--danger-text);
+  font: var(--type-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* 이어 말할 때는 대화가 먼저다. 받는 비서를 한 줄에 놓고 맡은 일은 새 방에서만 보인다. */
+.orchestra-thread + .orchestra-room-compose {
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--line);
+}
+
+.orchestra-thread + .orchestra-room-compose .orchestra-compose {
+  gap: 4px;
+}
+
+.orchestra-thread + .orchestra-room-compose fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
+}
+
+.orchestra-thread + .orchestra-room-compose fieldset .orchestra-check span {
+  display: none;
+}
+
+.orchestra-thread + .orchestra-room-compose textarea {
+  height: 64px;
+}
+
+/* 안내와 단추를 한 줄에 놓아 그만큼 대화를 더 보인다. 좁으면 단추가 아랫줄로 간다. */
+.orchestra-thread + .orchestra-room-compose > .orchestra-reply:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.orchestra-thread + .orchestra-room-compose > .orchestra-reply:last-child > .orchestra-reply-note {
+  flex: 1 1 220px;
+}
+
+.orchestra-thread + .orchestra-room-compose [role="alert"] {
+  flex: 1 1 100%;
 }
