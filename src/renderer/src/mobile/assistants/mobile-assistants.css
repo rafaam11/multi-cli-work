@@ -174,3 +174,62 @@
   font-weight: 600;
 }
 .ma-screen [role="alert"] { color: var(--danger-text); overflow-wrap: anywhere; }
+.ma-screen .orchestra-quiet { justify-self: start; min-height: 44px; padding: 0 14px; }
+
+/* 단톡방. 로고가 넷까지 놓이므로 제목을 그 아래에 둔다. */
+.ma-screen .ma-rooms .orchestra-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+.ma-screen .ma-room-who { color: var(--muted); font-size: 13px; }
+.ma-screen .orchestra-thread { display: flex; flex-direction: column; gap: 12px; }
+.ma-screen .orchestra-thread-cut { color: var(--muted); font-size: 13px; text-align: center; }
+.ma-screen .orchestra-bubble {
+  display: grid;
+  align-self: start;
+  gap: 8px;
+  width: fit-content;
+  min-width: min(240px, 100%);
+  max-width: 92%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 12px 4px;
+  background: var(--surface-raised);
+}
+.ma-screen .orchestra-bubble > * { min-width: 0; }
+.ma-screen .orchestra-bubble.is-mine {
+  align-self: end;
+  border-radius: 12px 12px 4px;
+  background: color-mix(in srgb, var(--accent) calc(16% * var(--tint-scale)), var(--surface-raised));
+}
+.ma-screen .orchestra-bubble > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ma-screen .orchestra-bubble > header time { margin-left: auto; color: var(--muted); font-size: 13px; font-weight: 400; }
+.ma-screen .orchestra-bubble > footer { display: flex; flex-wrap: wrap; gap: 8px; }
+.ma-screen .orchestra-bubble [role="status"] { color: var(--muted); font-size: 13px; }
+.ma-screen .orchestra-bubble-urgent { color: var(--danger-text); font-size: 13px; }
+.ma-screen .orchestra-bubble-words { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ma-screen .orchestra-bubble-quote {
+  overflow: hidden;
+  padding-left: 8px;
+  border-left: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ma-screen .orchestra-bubble-quote.is-missing { white-space: normal; }
+.ma-screen .orchestra-bubble-need { color: var(--mail-review); font-size: 13px; font-weight: 600; }
+.ma-screen .orchestra-bubble-need.is-blocked { color: var(--mail-blocked); }
+.ma-screen .orchestra-bubble .orchestra-sections > :first-child { margin-top: 0; }
+.ma-screen .orchestra-deliveries { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.ma-screen .orchestra-delivery { display: grid; justify-items: start; gap: 6px; }
+.ma-screen .orchestra-room-compose { display: grid; gap: 12px; }
+/* 이어 말할 때는 대화가 먼저다. 받는 비서를 한 줄에 놓고 맡은 일은 새 방에서만 보인다. */
+.ma-screen .orchestra-thread ~ .orchestra-room-compose { padding-top: 12px; border-top: 1px solid var(--line); }
+.ma-screen .orchestra-thread ~ .orchestra-room-compose fieldset { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.ma-screen .orchestra-thread ~ .orchestra-room-compose fieldset .orchestra-check span { display: none; }

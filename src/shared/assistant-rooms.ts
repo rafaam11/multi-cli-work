@@ -103,7 +103,8 @@ function sayingsOf(sent: readonly AssistantMail[], mails: readonly AssistantMail
       return {
         kind: "mine",
         group,
-        message: first.sections.find((section) => section.heading === REQUEST_HEADING)?.body ?? "",
+        // 폰에는 본문 대신 안내 한 문단만 오기도 한다. 그때는 그 안내를 보인다.
+        message: (first.sections.find((section) => section.heading === REQUEST_HEADING) ?? first.sections[0])?.body ?? "",
         urgent: deliveries.some(({ mail }) => mail.priority === "high"),
         sentAt: first.sentAt,
         deliveries,

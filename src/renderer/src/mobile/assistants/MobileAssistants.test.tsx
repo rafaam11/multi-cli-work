@@ -30,10 +30,36 @@ function snapshot(mails: AssistantMail[], patch: Partial<RemoteAssistantSnapshot
 
 type Props = ComponentProps<typeof MobileAssistants>;
 
-const handlers = { send: vi.fn(), onCompose: vi.fn(), onOpenMail: vi.fn(), onBack: vi.fn() };
+/** SENT가 연 방과, 그 우편에 온 답. */
+const ROOM = "20261216-153012";
+const ANSWER = mail("답", {
+  from: "duet",
+  to: "jinmin",
+  taskId: "20261216-154500-duet",
+  parentTask: TASK,
+  title: "논문 초안 답",
+  status: "completed",
+  sentAt: "2026-12-16T06:45:00.000Z",
+  updatedAt: "2026-12-16T06:45:00.000Z",
+  sections: [{ heading: "본문", body: "서론을 고쳤습니다." }],
+});
+
+const handlers = { onCompose: vi.fn(), onOpenRoom: vi.fn(), onOpenMail: vi.fn(), onBack: vi.fn() };
+const send = vi.fn();
 
 function props(patch: Partial<Props> = {}): Props {
-  return { snapshot: snapshot([SENT]), ready: true, reconnecting: false, now: NOW, page: "list", notice: null, ...handlers, ...patch };
+  return {
+    snapshot: snapshot([SENT]),
+    ready: true,
+    reconnecting: false,
+    now: NOW,
+    page: "list",
+    room: null,
+    send: () => send,
+    noticeOf: () => null,
+    ...handlers,
+    ...patch,
+  };
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
@@ -195,7 +221,7 @@ describe("MobileAssistants", () => {
   });
 
   it("puts nothing in without a tap on the button", async () => {
-    handlers.send.mockResolvedValue({ group: "20261216-160000", results: [{ to: "duet", file: "a.md", error: null }] });
+    send.mockResolvedValue({ group: "20261216-160000", results: [{ to: "duet", file: "a.md", error: null }] });
     editDraft({ to: ["duet"], title: "제목", message: "할 말" });
     render(<MobileAssistants {...props({ page: "compose" })} />);
     const title = screen.getByRole("textbox", { name: "제목" });
@@ -203,17 +229,17 @@ describe("MobileAssistants", () => {
     fireEvent.keyPress(title, { key: "Enter", charCode: 13 });
     fireEvent.keyUp(title, { key: "Enter" });
     expect(title.closest("form")).toBeNull();
-    expect(handlers.send).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
 
     await act(async () => fireEvent.click(button("우편 넣기")));
-    expect(handlers.send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(1);
     // 들어간 뒤에는 방금 보낸 일이 있는 목록으로 돌아간다.
     expect(handlers.onBack).toHaveBeenCalledTimes(1);
   });
 
   it("does not move a reader who left the letter before it went in", async () => {
     let arrive!: (outcome: SendMailOutcome) => void;
-    handlers.send.mockReturnValue(new Promise<SendMailOutcome>((resolve) => (arrive = resolve)));
+    send.mockReturnValue(new Promise<SendMailOutcome>((resolve) => (arrive = resolve)));
     editDraft({ to: ["duet"], title: "제목", message: "할 말" });
     const view = render(<MobileAssistants {...props({ page: "compose" })} />);
     fireEvent.click(button("우편 넣기"));
@@ -234,5 +260,125 @@ describe("MobileAssistants", () => {
     view.rerender(<MobileAssistants {...props({ page: "compose" })} />);
     view.rerender(<MobileAssistants {...props()} />);
     expect(body.scrollTop).toBe(0);
+  });
+});
+
+describe("MobileAssistants rooms", () => {
+  const thread = () => screen.getByRole("log", { name: "논문 초안 대화" });
+  const inRoom = (patch: Partial<Props> = {}) => props({ snapshot: snapshot([SENT, ANSWER]), page: "room", room: ROOM, ...patch });
+  /** jsdom은 높이를 모르므로 스크롤 상자의 크기를 정해 준다. */
+  function sized(body: Element, scrollHeight: number): HTMLElement {
+    Object.defineProperty(body, "scrollHeight", { configurable: true, value: scrollHeight });
+    Object.defineProperty(body, "clientHeight", { configurable: true, value: 400 });
+    return body as HTMLElement;
+  }
+
+  it("lists the rooms above what I sent and what went around", () => {
+    render(<MobileAssistants {...props()} />);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent)).toEqual(["단톡방", "보낸 일", "오간 일감"]);
+    fireEvent.click(within(region("단톡방")).getByRole("button", { name: /논문 초안/ }));
+    expect(handlers.onOpenRoom).toHaveBeenCalledExactlyOnceWith(ROOM);
+  });
+
+  it("shows eight rooms first and never a dot", () => {
+    const mails = Array.from({ length: 9 }, (_, index) => {
+      const taskId = `20261216-15000${index}-duet`;
+      return mail(taskId, { from: "jinmin", to: "duet", taskId, title: `방 ${index}`, sentAt: `2026-12-16T06:00:0${index}.000Z` });
+    });
+    const view = render(<MobileAssistants {...props({ snapshot: snapshot([...mails, SENT, ANSWER]) })} />);
+    const rooms = () => within(region("단톡방")).getAllByRole("button", { name: /방 \d|논문 초안/ });
+    expect(rooms()).toHaveLength(8);
+    fireEvent.click(within(region("단톡방")).getByRole("button", { name: /더 보기/ }));
+    expect(rooms()).toHaveLength(10);
+    expect(view.container.querySelector(".orchestra-room-dot")).toBeNull();
+  });
+
+  it("says how a room begins when there is none", () => {
+    render(<MobileAssistants {...props({ snapshot: snapshot([]) })} />);
+    expect(within(region("단톡방")).getByText("아직 방이 없습니다. 우편을 쓰면 방이 생깁니다.")).toBeInTheDocument();
+  });
+
+  it("reads a room and goes on in it", async () => {
+    send.mockResolvedValue({ group: "20261216-160000", results: [{ to: "duet", file: "b.md", error: null }] });
+    const sendIn = vi.fn(() => send);
+    render(<MobileAssistants {...inRoom({ send: sendIn })} />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("논문 초안");
+    expect(within(thread()).getByText("서론을 고쳤습니다.")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox", { name: "제목" })).toBeNull();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "할 말" }), { target: { value: "2절도 봐 주세요." } });
+    await act(async () => fireEvent.click(button("우편 넣기")));
+    expect(sendIn).toHaveBeenCalledWith(ROOM);
+    expect(send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ to: ["duet"], title: "논문 초안", message: "2절도 봐 주세요.", room: ROOM }),
+    );
+    // 보낸 뒤에도 방에 남는다.
+    expect(handlers.onBack).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", { name: "할 말" })).toHaveValue("");
+  });
+
+  it("warns and holds the send button in the room too", () => {
+    editDraft({ message: "2절도 봐 주세요." }, ROOM);
+    const noticeOf = (key: string) => (key === ROOM ? "들어갔는지 모릅니다." : null);
+    const view = render(<MobileAssistants {...inRoom({ noticeOf })} />);
+    expect(screen.getByText("들어갔는지 모릅니다.")).toBeInTheDocument();
+    view.rerender(<MobileAssistants {...inRoom({ ready: false, reconnecting: true })} />);
+    expect(screen.getByText("PC와 다시 연결하는 중")).toBeInTheDocument();
+    expect(button("우편 넣기")).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "할 말" })).toHaveValue("2절도 봐 주세요.");
+  });
+
+  it("says where to read the bodies that stayed on the PC", () => {
+    const sections = [{ heading: "본문", body: "본문은 PC에서 볼 수 있습니다." }];
+    render(<MobileAssistants {...inRoom({ snapshot: snapshot([{ ...SENT, sections }, { ...ANSWER, sections }]) })} />);
+    const bubbles = within(thread()).getAllByRole("article");
+    expect(bubbles).toHaveLength(2);
+    for (const bubble of bubbles) expect(bubble).toHaveTextContent("본문은 PC에서 볼 수 있습니다.");
+  });
+
+  it("keeps the words written for a room that is gone", () => {
+    editDraft({ message: "쓰던 글" }, ROOM);
+    const view = render(<MobileAssistants {...inRoom({ snapshot: snapshot([]) })} />);
+    expect(screen.getByText("이 방의 우편이 더는 보이지 않습니다.")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "할 말" })).toHaveValue("쓰던 글");
+    expect(button("우편 넣기")).toBeDisabled();
+    view.rerender(<MobileAssistants {...inRoom({ snapshot: null, ready: false })} />);
+    expect(screen.getByText("불러오는 중")).toBeInTheDocument();
+    expect(screen.queryByText("이 방의 우편이 더는 보이지 않습니다.")).toBeNull();
+  });
+
+  it("opens a room at its end and returns to the same place on every page", () => {
+    const view = render(<MobileAssistants {...props()} />);
+    const body = sized(region("보낸 일").parentElement!, 900);
+    body.scrollTop = 120;
+    fireEvent.click(within(region("단톡방")).getByRole("button", { name: /논문 초안/ }));
+    view.rerender(<MobileAssistants {...inRoom()} />);
+    expect(body.scrollTop).toBe(900);
+
+    body.scrollTop = 200;
+    fireEvent.click(within(thread()).getAllByRole("button", { name: "우편 열기" })[0]!);
+    expect(handlers.onOpenMail).toHaveBeenCalledTimes(1);
+    view.rerender(<MobileAssistants {...inRoom({ page: "mail" })} />);
+    expect(body.scrollTop).toBe(0);
+    view.rerender(<MobileAssistants {...inRoom()} />);
+    expect(body.scrollTop).toBe(200);
+    view.rerender(<MobileAssistants {...props()} />);
+    expect(body.scrollTop).toBe(120);
+  });
+
+  it("follows a new answer only from the end of the room", () => {
+    const view = render(<MobileAssistants {...inRoom({ snapshot: snapshot([SENT]) })} />);
+    const body = sized(view.container.querySelector(".ma-body")!, 900);
+    body.scrollTop = 500;
+    fireEvent.scroll(body);
+    sized(body, 1100);
+    view.rerender(<MobileAssistants {...inRoom()} />);
+    expect(body.scrollTop).toBe(1100);
+
+    body.scrollTop = 100;
+    fireEvent.scroll(body);
+    const another = { ...ANSWER, file: "답2.md", taskId: "20261216-155000-duet", sentAt: "2026-12-16T06:50:00.000Z" };
+    view.rerender(<MobileAssistants {...inRoom({ snapshot: snapshot([SENT, ANSWER, another]) })} />);
+    expect(body.scrollTop).toBe(100);
   });
 });

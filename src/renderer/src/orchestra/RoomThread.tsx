@@ -2,7 +2,7 @@ import { attentionFor } from "@shared/assistant-attention";
 import { groupOfTask } from "@shared/assistant-compose";
 import type { Room, RoomAnswer, RoomDelivery, RoomSaying } from "@shared/assistant-rooms";
 import { ASSISTANTS, type AssistantMail, type AssistantReplyLinks } from "@shared/assistant-types";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { flushSync } from "react-dom";
 import { answerPreview } from "./answer-preview";
 import { AssistantLogo } from "./AssistantLogo";
@@ -25,6 +25,8 @@ export interface RoomThreadProps {
   onSeen?(mail: AssistantMail): void;
   /** 방금 모두 들어간 묶음. */
   justSent: string | null;
+  /** 대화를 담아 스크롤하는 상자. 폰은 화면 전체가 한 상자로 움직인다. 없으면 대화 칸이 스스로 스크롤한다. */
+  scroller?: RefObject<HTMLElement>;
 }
 
 interface DeliveryProps extends Pick<RoomThreadProps, "onCopy"> {
@@ -140,31 +142,38 @@ function Answer({ answer, room, now, onOpenMail, onSeen, onFold }: AnswerProps) 
 const keyOf = (entry: RoomSaying | RoomAnswer) => (entry.kind === "mine" ? entry.group : entry.mail.file);
 
 /** 방 하나의 대화. 내 말은 오른쪽, 비서의 답은 왼쪽에 시간순으로 놓인다. */
-export function RoomThread({ room, now, links, onCopy, onOpenMail, onSeen, justSent }: RoomThreadProps) {
+export function RoomThread({ room, now, links, onCopy, onOpenMail, onSeen, justSent, scroller }: RoomThreadProps) {
   const log = useRef<HTMLDivElement>(null);
+  const scrolling = scroller ?? log;
   const atBottom = useRef(true);
   const followed = useRef<string | null>(null);
 
-  const measure = () => {
-    const box = log.current;
+  const measure = useCallback(() => {
+    const box = scrolling.current;
     if (box) atBottom.current = box.scrollHeight - box.clientHeight - box.scrollTop <= BOTTOM_GAP;
-  };
+  }, [scrolling]);
+
+  useEffect(() => {
+    const box = scrolling.current;
+    box?.addEventListener("scroll", measure, { passive: true });
+    return () => box?.removeEventListener("scroll", measure);
+  }, [measure, scrolling]);
 
   const shown = room.entries.map(keyOf).join("\n");
   const arrived = justSent !== null && room.entries.some((entry) => entry.kind === "mine" && entry.group === justSent);
   // 읽던 자리는 그대로 두고, 맨 아래를 보고 있었거나 내가 방금 넣은 말이 나타났을 때만 내려간다.
   useLayoutEffect(() => {
-    const box = log.current;
+    const box = scrolling.current;
     if (!box) return;
     const mineJustArrived = arrived && followed.current !== justSent;
     if (arrived) followed.current = justSent;
     if (!atBottom.current && !mineJustArrived) return;
     box.scrollTop = box.scrollHeight;
     atBottom.current = true;
-  }, [shown, arrived, justSent]);
+  }, [shown, arrived, justSent, scrolling]);
 
   return (
-    <div ref={log} className="orchestra-thread" role="log" aria-label={`${room.title} 대화`} tabIndex={0} onScroll={measure}>
+    <div ref={log} className="orchestra-thread" role="log" aria-label={`${room.title} 대화`} tabIndex={scroller ? undefined : 0}>
       {room.cut ? <p className="orchestra-thread-cut">앞부분은 30일이 지나 보이지 않습니다.</p> : null}
       {room.entries.map((entry) =>
         entry.kind === "mine" ? (

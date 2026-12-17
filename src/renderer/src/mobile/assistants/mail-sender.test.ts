@@ -288,6 +288,11 @@ describe("MailSender across rooms", () => {
     expect(phone.requests()[2].requestId).toBe(phone.requests()[0].requestId);
   });
 
+  it("never takes the same words in another room for the same mail", () => {
+    for (const key of [A, B]) editDraft({ to: ["duet"], title: "논문", message: "이어서" }, key);
+    expect(inputKey(draftInput(A))).not.toBe(inputKey(draftInput(B)));
+  });
+
   it("warns only in the room that lost its mail", async () => {
     const phone = await loseInA();
     expect(noticeIn(phone, A)).toBe(LOST);

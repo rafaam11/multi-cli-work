@@ -1,7 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssistantMail } from "@shared/assistant-types";
 import type { RemoteSessionSummary } from "@shared/remote-types";
 import { editDraft, resetCompose } from "../../orchestra/compose-store";
+import { mail } from "../../orchestra/mail-fixture";
 import { answerReconnect, fitHarness, resetFakes, terminals } from "../core/test-fakes";
 import PhoneApp from "./PhoneApp";
 
@@ -870,10 +872,10 @@ describe("PhoneApp", () => {
   });
 
   const ASSISTANTS_WELCOME = { ...WELCOME, capabilities: ["assistants-v1"] };
-  const assistantsList = () =>
+  const assistantsList = (mails: AssistantMail[] = []) =>
     receive({
       type: "assistants",
-      assistants: { state: "ready", writable: true, checkedAt: "2026-12-15T01:00:00.000Z", mails: [], broken: 0, run: "r1" },
+      assistants: { state: "ready", writable: true, checkedAt: "2026-12-15T01:00:00.000Z", mails, broken: 0, run: "r1" },
     });
   const assistants = () => screen.queryByRole("dialog", { name: "비서" });
   function openAssistants() {
@@ -950,6 +952,94 @@ describe("PhoneApp", () => {
     await act(async () => socket().receive({ type: "assistants-sent", requestId: sent!.requestId, result: { ok: true, outcome } }));
     expect(await screen.findByRole("region", { name: "보낸 일" })).toBeInTheDocument();
     expect(window.history.state).toEqual({ mcw: "assistants" });
+  });
+
+  /** 듀엣에게 보낸 우편 한 통. 번호의 앞부분이 방 번호다. */
+  const sentMail = (group: string) =>
+    mail(`${group}-duet`, {
+      from: "jinmin",
+      to: "duet",
+      taskId: `${group}-duet`,
+      title: "논문 초안",
+      sections: [{ heading: "요청 사항", body: "서론을 봐 주세요." }],
+    });
+  const answerMail = (group: string) =>
+    mail(`${group}-answer`, {
+      from: "duet",
+      to: "jinmin",
+      parentTask: `${group}-duet`,
+      status: "completed",
+      title: "논문 초안",
+      sentAt: "2026-12-15T00:30:00.000Z",
+      sections: [{ heading: "결과", body: "서론을 고쳤습니다." }],
+    });
+  const rooms = () => screen.findByRole("region", { name: "단톡방" });
+  const thread = () => screen.findByRole("log", { name: "논문 초안 대화" });
+  async function openRoom(group: string) {
+    openAssistants();
+    assistantsList([sentMail(group), answerMail(group)]);
+    fireEvent.click(within(await rooms()).getByRole("button", { name: /논문 초안/ }));
+    await thread();
+  }
+
+  it("goes back from a mail to its room, the assistants and the sessions", async () => {
+    start();
+    await openRoom("20261214-100000");
+    expect(window.history.state).toEqual({ mcw: "assistants-room" });
+    fireEvent.click(screen.getByRole("button", { name: "우편 열기" }));
+    expect(window.history.state).toEqual({ mcw: "assistants-mail" });
+    expect(screen.queryByRole("log")).toBeNull();
+    act(() => window.history.back());
+    await thread();
+    act(() => window.history.back());
+    await rooms();
+    expect(screen.queryByRole("log")).toBeNull();
+    act(() => window.history.back());
+    await waitFor(() => expect(assistants()).toBeNull());
+    expect(window.history.state).toBeNull();
+    expect(list()).toBeInTheDocument();
+  });
+
+  it("sends the number of the room and stays in it", async () => {
+    start();
+    await openRoom("20261214-100000");
+    fireEvent.change(screen.getByRole("textbox", { name: "할 말" }), { target: { value: "2절도 봐 주세요." } });
+    fireEvent.click(screen.getByRole("button", { name: "우편 넣기" }));
+    const [sent] = sentOf("assistants-send");
+    expect(sent!.mail).toMatchObject({ to: ["duet"], title: "논문 초안", message: "2절도 봐 주세요.", room: "20261214-100000" });
+    const outcome = { group: "20261216-153012", results: [{ to: "duet", file: "a.md", error: null }] };
+    await act(async () => socket().receive({ type: "assistants-sent", requestId: sent!.requestId, result: { ok: true, outcome } }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "할 말" })).toHaveValue(""));
+    expect(window.history.state).toEqual({ mcw: "assistants-room" });
+  });
+
+  it("leads from the mail that just went in to its new room", async () => {
+    start();
+    openAssistants();
+    fireEvent.click(screen.getByRole("button", { name: "우편 쓰기" }));
+    act(() => editDraft({ to: ["duet"], title: "논문 초안", message: "서론을 봐 주세요." }));
+    fireEvent.click(screen.getByRole("button", { name: "우편 넣기" }));
+    const [sent] = sentOf("assistants-send");
+    const outcome = { group: "20261216-153012", results: [{ to: "duet", file: "a.md", error: null }] };
+    await act(async () => socket().receive({ type: "assistants-sent", requestId: sent!.requestId, result: { ok: true, outcome } }));
+    await rooms();
+    assistantsList([sentMail("20261216-153012")]);
+    fireEvent.click(await screen.findByRole("button", { name: "방에서 보기" }));
+    await thread();
+    expect(window.history.state).toEqual({ mcw: "assistants-room" });
+  });
+
+  it("leaves a mail opened from a room when another session opens", async () => {
+    start();
+    await openRoom("20261214-100000");
+    fireEvent.click(screen.getByRole("button", { name: "우편 열기" }));
+    receive({ type: "started", sessionId: "s2" });
+    await waitFor(() => expect(window.history.state).toEqual({ mcw: "session" }));
+    expect(assistants()).toBeNull();
+    act(() => window.history.back());
+    await waitFor(() => expect(window.history.state).toBeNull());
+    expect(assistants()).toBeNull();
+    expect(list()).toBeInTheDocument();
   });
 
   it("keeps the draft when the fold opens or closes", () => {

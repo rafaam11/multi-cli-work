@@ -1,18 +1,20 @@
 import { ArrowLeft } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { movedAt, replyDraft } from "@shared/assistant-attention";
-import { recentMails } from "@shared/assistant-rooms";
+import { recentMails, roomsOf } from "@shared/assistant-rooms";
 import type { AssistantMail, AssistantReplyLinks } from "@shared/assistant-types";
 import type { RemoteAssistantSnapshot } from "@shared/remote-assistant-types";
 import { ComposeActions, ComposeFields } from "../../orchestra/ComposeForm";
-import type { SendMail } from "../../orchestra/compose-store";
+import { NEW_ROOM, type DraftKey, type SendMail } from "../../orchestra/compose-store";
 import { MailList } from "../../orchestra/MailList";
 import { MailSections } from "../../orchestra/MailSections";
 import { mailsFor, personLabel, STATUS_LABEL } from "../../orchestra/orchestra-model";
+import { RoomList } from "../../orchestra/RoomList";
 import { SentMail } from "../../orchestra/SentMail";
 import { relativeTime } from "../../session-labels";
 import { copyText } from "../copy-text";
 import { useModalFocus } from "../use-modal-focus";
+import { MobileRoom } from "./MobileRoom";
 import type { AssistantPage } from "./use-assistant-pages";
 import "./mobile-assistants.css";
 
@@ -21,7 +23,15 @@ const LIST_LENGTH = 8;
 /** 폰에서는 비서의 대화창을 열지 않는다. 문구만 복사한다. */
 const NO_LINKS: AssistantReplyLinks = { pickle: null, muse: null, duet: null, dots: null };
 
-const PAGE_TITLE: Record<AssistantPage, string> = { list: "비서", compose: "우편 쓰기", mail: "우편" };
+/** 본 답은 PC에서만 기록하므로 폰의 방 목록에는 점을 찍지 않는다. */
+const NO_MARKS: ReadonlySet<string> = new Set();
+
+const PAGE_TITLE: Record<AssistantPage, string> = {
+  list: "비서",
+  compose: "우편 쓰기",
+  room: "단톡방",
+  mail: "우편",
+};
 
 interface MobileAssistantsProps {
   /** 마지막으로 받은 목록. 아직 없으면 null. */
@@ -31,9 +41,13 @@ interface MobileAssistantsProps {
   reconnecting: boolean;
   now: number;
   page: AssistantPage;
-  send: SendMail;
-  notice: string | null;
+  /** 열어 둔 방의 번호. */
+  room: string | null;
+  /** 방마다 쓰던 글이 따로라 보내기도 방마다 다르다. 방을 말하지 않으면 새 방이다. */
+  send(key?: DraftKey): SendMail;
+  noticeOf(key: DraftKey): string | null;
   onCompose(): void;
+  onOpenRoom(id: string): void;
   onOpenMail(): void;
   onBack(): void;
 }
@@ -47,17 +61,18 @@ function mailboxProblem(snapshot: RemoteAssistantSnapshot | null): string | null
 }
 
 /**
- * 폰의 비서 보기. 한 상자 안에서 목록, 우편 쓰기, 우편 읽기 중 한 쪽만 보인다.
+ * 폰의 비서 보기. 한 상자 안에서 목록, 우편 쓰기, 방, 우편 읽기 중 한 쪽만 보인다.
  * 승인 단추, 답장 칸, 폴더 경로는 없다. 쓰던 글은 compose-store에 있어 쪽을 오가도 남는다.
  */
 export function MobileAssistants(props: MobileAssistantsProps) {
-  const { snapshot, ready, reconnecting, now, page, send, notice, onCompose, onOpenMail, onBack } = props;
+  const { snapshot, ready, reconnecting, now, page, room: roomId, send, noticeOf } = props;
+  const { onCompose, onOpenRoom, onOpenMail, onBack } = props;
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const previousPage = useRef(page);
-  /** 우편을 열 때 목록이 내려가 있던 자리. */
-  const listTop = useRef(0);
+  /** 목록과 방이 내려가 있던 자리. 그 위에 열린 쪽이 닫히면 그 자리로 돌아온다. */
+  const tops = useRef({ list: 0, room: 0 });
   const shownPage = useRef(page);
   shownPage.current = page;
 
@@ -68,18 +83,37 @@ export function MobileAssistants(props: MobileAssistantsProps) {
 
   useModalFocus(panel, onBack);
 
-  // 우편을 읽고 돌아오면 보던 자리로, 그 밖에는 맨 위(방금 보낸 일)로 간다.
+  // 방은 맨 아래(마지막 말)부터 보이고, 그 위에 연 쪽을 닫으면 보던 자리로 돌아온다. 그 밖에는 맨 위로 간다.
   useLayoutEffect(() => {
-    if (body.current) body.current.scrollTop = page === "list" && previousPage.current === "mail" ? listTop.current : 0;
+    const from = previousPage.current;
     previousPage.current = page;
+    const box = body.current;
+    if (!box) return;
+    if (page === "room" && from !== "mail") box.scrollTop = box.scrollHeight;
+    else if ((page === "list" || page === "room") && (from === "mail" || from === "room"))
+      box.scrollTop = tops.current[page];
+    else box.scrollTop = 0;
   }, [page]);
   useEffect(() => back.current?.focus(), [page]);
 
   const problem = mailboxProblem(snapshot);
   const status = reconnecting ? "PC와 다시 연결하는 중" : problem;
+  const waiting = status ?? (ready ? null : "불러오는 중");
+  const writable = waiting === null;
 
+  const mails = snapshot?.mails;
+  const rooms = useMemo(() => roomsOf(mails ?? []), [mails]);
+  const room = rooms.find(({ id }) => id === roomId) ?? null;
+
+  const keepPlace = () => {
+    if (page === "list" || page === "room") tops.current[page] = body.current?.scrollTop ?? 0;
+  };
+  const openRoom = (id: string) => {
+    keepPlace();
+    onOpenRoom(id);
+  };
   const openMail = (mail: AssistantMail) => {
-    listTop.current = body.current?.scrollTop ?? 0;
+    keepPlace();
     setReading(mail);
     onOpenMail();
   };
@@ -93,7 +127,7 @@ export function MobileAssistants(props: MobileAssistantsProps) {
         <button type="button" className="ma-back" aria-label="뒤로" onClick={onBack} ref={back}>
           <ArrowLeft size={18} aria-hidden="true" />
         </button>
-        <h1>{PAGE_TITLE[page]}</h1>
+        <h1>{page === "room" && room ? room.title : PAGE_TITLE[page]}</h1>
         {page === "list" ? (
           <button type="button" className="ma-compose" disabled={problem !== null} onClick={onCompose}>
             우편 쓰기
@@ -107,6 +141,21 @@ export function MobileAssistants(props: MobileAssistantsProps) {
             {snapshot?.state === "ready" ? (
               <>
                 {snapshot.broken > 0 ? <p className="orchestra-broken">읽지 못한 파일 {snapshot.broken}개</p> : null}
+                <section aria-label="단톡방" className="ma-rooms">
+                  <h2>단톡방</h2>
+                  {rooms.length === 0 ? (
+                    <p className="orchestra-empty">아직 방이 없습니다. 우편을 쓰면 방이 생깁니다.</p>
+                  ) : (
+                    <RoomList
+                      rooms={rooms}
+                      current={null}
+                      now={now}
+                      marked={NO_MARKS}
+                      limit={LIST_LENGTH}
+                      onOpen={openRoom}
+                    />
+                  )}
+                </section>
                 <section aria-label="보낸 일">
                   <h2>보낸 일</h2>
                   <SentMail
@@ -116,6 +165,7 @@ export function MobileAssistants(props: MobileAssistantsProps) {
                     empty="아직 보낸 일이 없습니다."
                     onCopy={copy}
                     onOpenMail={openMail}
+                    onOpenRoom={openRoom}
                   />
                 </section>
                 <section aria-label="오간 일감">
@@ -134,17 +184,33 @@ export function MobileAssistants(props: MobileAssistantsProps) {
         {page === "compose" ? (
           <>
             <ComposeFields />
-            {status || !ready ? <p className="ma-status">{status ?? "불러오는 중"}</p> : null}
+            {waiting ? <p className="ma-status">{waiting}</p> : null}
             <ComposeActions
-              writable={problem === null && ready && !reconnecting}
-              send={send}
-              notice={notice}
+              writable={writable}
+              send={send()}
+              notice={noticeOf(NEW_ROOM)}
               // 넣는 동안 뒤로 나갔으면 보고 있는 쪽을 옮기지 않는다.
               onSent={() => {
                 if (shownPage.current === "compose") onBack();
               }}
             />
           </>
+        ) : null}
+        {page === "room" && roomId !== null ? (
+          <MobileRoom
+            key={roomId}
+            id={roomId}
+            room={room}
+            now={now}
+            links={NO_LINKS}
+            status={waiting}
+            writable={writable}
+            send={send(roomId)}
+            notice={noticeOf(roomId)}
+            scroller={body}
+            onCopy={copy}
+            onOpenMail={openMail}
+          />
         ) : null}
         {page === "mail" && reading ? (
           <article className="ma-mail">

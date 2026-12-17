@@ -10,6 +10,7 @@ export type OverlayName =
   | "flow"
   | "assistants"
   | "assistants-compose"
+  | "assistants-room"
   | "assistants-mail";
 
 const isEntry = (name: OverlayName) => window.history.state?.mcw === name;

@@ -98,6 +98,12 @@ describe("roomsOf", () => {
     expect(files(room)).toEqual([G2, G3]);
   });
 
+  it("shows the note left in place of words that were too long to send along", () => {
+    const sections = [{ heading: "본문", body: "본문은 PC에서 볼 수 있습니다." }];
+    const [room] = roomsOf([mail("a.md", { taskId: "20261215-120000-duet", sections })]);
+    expect(room!.entries[0]).toMatchObject({ kind: "mine", message: "본문은 PC에서 볼 수 있습니다." });
+  });
+
   it("makes no room of mail I wrote by hand or mail an assistant started", () => {
     expect(roomsOf([mail("2026-12-15-jinmin-to-duet-a.md"), mail("2026-12-15-muse-to-jinmin-b.md", { from: "muse", to: "jinmin" })])).toEqual([]);
   });

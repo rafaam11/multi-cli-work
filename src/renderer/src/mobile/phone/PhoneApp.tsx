@@ -151,7 +151,7 @@ function Phone({ connection }: { connection: RemoteConnection }) {
    * 세션 항목을 바꾸거나 떠나기 전에 그 위에 쌓인 오버레이 항목부터 걷는다 — 남겨 두면 해시가 위 항목에만
    * 바뀌어, 다음 뒤로가기가 앞(지워진) 세션으로 돌아간다. 맨 위부터 닫는다: 맨 위가 아닌 항목의 close는
    * 숨기기만 하고 뒤로 가지 않기 때문이다. 쌓이는 순서는 세션 → 서랍 또는 입력 패널 → 시트(세션 메뉴·
-   * 호스트 메뉴·새 세션·흐름·비서 보기 중 하나)다. 비서 보기는 쓰기나 읽기 한 쪽을 그 위에 더 쌓는다. 서랍 위에는 아무것도 서지 않고(목록 머리 단추는 서랍부터 닫는다),
+   * 호스트 메뉴·새 세션·흐름·비서 보기 중 하나)다. 비서 보기는 쓰기나 방이나 읽기를 그 위에 더 쌓고, 읽기는 방 위에도 선다. 서랍 위에는 아무것도 서지 않고(목록 머리 단추는 서랍부터 닫는다),
    * 서랍과 입력 패널은 함께 서지 않는다(☰는 패널부터 닫는다).
    */
   const afterOverlays = (next: () => void) =>
@@ -442,9 +442,11 @@ function Phone({ connection }: { connection: RemoteConnection }) {
           reconnecting={!online}
           now={now}
           page={pages.page}
-          send={mailSender.send()}
-          notice={mailSender.noticeOf(NEW_ROOM)}
+          room={pages.room}
+          send={mailSender.send}
+          noticeOf={mailSender.noticeOf}
           onCompose={pages.openCompose}
+          onOpenRoom={pages.openRoom}
           onOpenMail={pages.openMail}
           onBack={pages.back}
         />
