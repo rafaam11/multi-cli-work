@@ -438,10 +438,28 @@ process.stdin.on("data", (data) => {
     await phone.goBack();
     await expect(sent).toBeVisible();
     expect(await overflow()).toBe(0);
+
+    // 같은 일이 단톡방에도 있다. 방에서 이어 말하면 한 통이 늘고 방 번호를 단다.
+    await assistants.getByRole("region", { name: "단톡방" }).getByRole("button", { name: /폰에서 부탁/ }).click();
+    const talk = assistants.getByRole("log", { name: "폰에서 부탁 대화" });
+    await expect(talk.getByRole("article", { name: "Claude Duet의 답" })).toContainText("폰으로 읽을 답입니다");
+    await assistants.getByRole("checkbox", { name: /GPT DOTS/ }).uncheck();
+    await message.fill("폰에서 이어 말하기");
+    await assistants.getByRole("button", { name: "우편 넣기" }).click();
+    await expect(talk.getByRole("article", { name: "나" })).toHaveCount(2);
+    expect(await overflow()).toBe(0);
+    const followUps = (await added()).filter((name) => name.includes("-jinmin-to-") && !mine.includes(name));
+    expect(followUps).toEqual([expect.stringMatching(/^\d{4}-\d{2}-\d{2}-jinmin-to-duet-폰에서-부탁.*\.md$/)]);
+    const followUp = await fs.readFile(path.join(mailbox, followUps[0]), "utf8");
+    expect(followUp).toContain(`\nparent_task: ${task}\n`);
+    expect(followUp).toContain("폰에서 이어 말하기");
+    await phone.goBack();
+    await expect(sent.getByRole("button", { name: /이어 말함/ })).toBeVisible();
+
     await phone.goBack();
     await expect(assistants).toHaveCount(0);
     await expect(sessions).toBeVisible();
-    expect(await added()).toHaveLength(3);
+    expect(await added()).toHaveLength(4);
     expect(errors).toEqual([]);
     await phone.close();
   });
