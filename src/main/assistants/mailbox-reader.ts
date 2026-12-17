@@ -1,14 +1,13 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { RELAY_RULES_FILE } from "../../shared/assistant-compose";
-import { EMPTY_ASSISTANT_SNAPSHOT,type AssistantMail, type AssistantSnapshot } from "../../shared/assistant-types";
+import { keepsArchived, RECENT_DAYS, ROOM_DAYS } from "../../shared/assistant-rooms";
+import { EMPTY_ASSISTANT_SNAPSHOT, ME, type AssistantMail, type AssistantSnapshot } from "../../shared/assistant-types";
 import { parseMail, parseMailName } from "./mail-parse";
 
 /** 끝난 우편이 옮겨지는 하위 폴더. */
 export const ARCHIVE_FOLDER = "아카이브";
 export const MAILBOX_INTERVAL_MS = 60_000;
-/** 보관한 우편은 이 기간만 연다. 선 굵기(7일)와 24시간 다시 보기에 넉넉한 길이다. */
-const ARCHIVE_DAYS = 8;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_FILES = 300;
 
@@ -159,7 +158,7 @@ export class MailboxReader {
 
   /** 우편 이름의 파일만. 폴더를 열 수 없으면 null. 같은 이름이 보관 폴더에도 있으면 옮겨진 것으로 본다. */
   private async list(folder: string): Promise<{ items: Listed[]; writable: boolean } | null> {
-    const oldest = this.now().getTime() - ARCHIVE_DAYS * 24 * 60 * 60_000;
+    const now = this.now().getTime();
     let inbox: string[];
     try {
       inbox = await fs.readdir(folder);
@@ -174,7 +173,8 @@ export class MailboxReader {
     for (const file of archive) {
       const name = parseMailName(file);
       if (!name) continue;
-      if (new Date(`${name.date}T23:59:59`).getTime() < oldest) found.delete(file);
+      const mine = name.from === ME || name.to === ME;
+      if (!keepsArchived(file, mine ? ROOM_DAYS : RECENT_DAYS, now)) found.delete(file);
       else found.set(file, { file, archived: true, target: path.join(folder, ARCHIVE_FOLDER, file) });
     }
     const items = [...found.values()].sort((a, b) => b.file.localeCompare(a.file)).slice(0, MAX_FILES);

@@ -1,6 +1,7 @@
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { movedAt, replyDraft } from "@shared/assistant-attention";
+import { recentMails } from "@shared/assistant-rooms";
 import type { AssistantMail, AssistantReplyLinks } from "@shared/assistant-types";
 import type { RemoteAssistantSnapshot } from "@shared/remote-assistant-types";
 import { ComposeActions, ComposeFields } from "../../orchestra/ComposeForm";
@@ -120,7 +121,7 @@ export function MobileAssistants(props: MobileAssistantsProps) {
                 <section aria-label="오간 일감">
                   <h2>오간 일감</h2>
                   <MailList
-                    mails={mailsFor(snapshot.mails, null).slice(0, LIST_LENGTH)}
+                    mails={mailsFor(recentMails(snapshot.mails, now), null).slice(0, LIST_LENGTH)}
                     now={now}
                     empty="아직 오간 일감이 없습니다."
                     onOpen={openMail}

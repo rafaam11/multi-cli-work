@@ -1,4 +1,5 @@
 import type { TerminalSessionView } from "@shared/api-types";
+import { recentMails } from "@shared/assistant-rooms";
 import {
   ASSISTANTS,
   type AssistantId,
@@ -93,8 +94,10 @@ export function AssistantsView({
 
   const { mails } = snapshot;
   const connection = snapshot.state === "ready" ? "connected" : snapshot.checkedAt === null ? "loading" : "missing";
-  const model = useMemo(() => buildStage(mails, now), [mails, now]);
-  const lastDay = useMemo(() => replayEvents(mails, now), [mails, now]);
+  /** 보관한 지 오래된 내 우편은 "보낸 일"과 우편 상세에만 나온다. */
+  const recent = useMemo(() => recentMails(mails, now), [mails, now]);
+  const model = useMemo(() => buildStage(recent, now), [recent, now]);
+  const lastDay = useMemo(() => replayEvents(recent, now), [recent, now]);
   const openMail = mails.find((mail) => mail.file === openFile) ?? null;
   const queue = useAttentionQueue(mails, now);
   const queueWanted = connection === "connected" && (queueChoice ?? queue.waiting.length + queue.answered.length > 0);
@@ -152,8 +155,9 @@ export function AssistantsView({
   const seen = useRef<AssistantSnapshot | null>(null);
   const quiet = still || paused;
   useEffect(() => {
-    const events = mailEvents(seen.current, snapshot);
-    seen.current = snapshot;
+    const shown = { ...snapshot, mails: recentMails(snapshot.mails, Date.now()) };
+    const events = mailEvents(seen.current, shown);
+    seen.current = shown;
     if (quiet) return;
     events.forEach((event, index) => (index === 0 ? launch(event) : later(index * 260, () => launch(event))));
   }, [snapshot, quiet, launch, later]);
@@ -196,7 +200,7 @@ export function AssistantsView({
     const until = Date.now();
     closeDock();
     replayElements.current.ticks = [];
-    setReplay({ events: replayEvents(mails, until), until });
+    setReplay({ events: replayEvents(recent, until), until });
   };
 
   const cannotWrite =
@@ -353,7 +357,7 @@ export function AssistantsView({
         <section aria-label={selected ? `${ASSISTANTS[selected].name} 일감` : "오간 일감"}>
           <h2>{selected ? `${ASSISTANTS[selected].name} 일감` : "오간 일감"}</h2>
           <MailList
-            mails={mailsFor(mails, selected).slice(0, LIST_LENGTH)}
+            mails={mailsFor(recent, selected).slice(0, LIST_LENGTH)}
             now={now}
             empty={connection === "connected" ? "아직 오간 일감이 없습니다." : disconnected}
             onOpen={showMailFromList}

@@ -291,6 +291,22 @@ describe("AssistantsView", () => {
     expect(queue()).toBeInTheDocument();
   });
 
+  it("keeps my archived mail of the past weeks to the sent list", () => {
+    const old = mail("20261125-100000-duet", {
+      file: "2026-11-25-jinmin-to-duet-old.md",
+      from: "jinmin",
+      to: "duet",
+      taskId: "20261125-100000-duet",
+      title: "지난달 부탁",
+      sentAt: ago(20 * 24),
+    });
+    const { container, update } = show(ready([old]));
+    act(() => update(ready([{ ...old, archived: true, status: "completed" }])));
+    expect(within(screen.getByRole("region", { name: "보낸 일" })).getByText("지난달 부탁")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "오간 일감" })).queryByText("지난달 부탁")).toBeNull();
+    expect(container.querySelector(".orchestra-flight")).toBeNull();
+  });
+
   it("flies a letter for new mail, not for the list it started with", () => {
     const { container, update } = show(ready(mails));
     expect(container.querySelector(".orchestra-flight")).toBeNull();

@@ -117,6 +117,20 @@ describe("MobileAssistants", () => {
     expect(within(region("보낸 일")).getByText("아직 보낸 일이 없습니다.")).toBeInTheDocument();
   });
 
+  it("keeps my archived mail of the past weeks to the sent list", () => {
+    const old = {
+      ...SENT,
+      file: "2026-11-26-jinmin-to-duet-old.md",
+      taskId: "20261126-100000-duet",
+      title: "지난달 부탁",
+      archived: true,
+      status: "completed" as const,
+    };
+    render(<MobileAssistants {...props({ snapshot: snapshot([old]) })} />);
+    expect(within(region("보낸 일")).getByText("지난달 부탁")).toBeInTheDocument();
+    expect(within(region("오간 일감")).getByText("아직 오간 일감이 없습니다.")).toBeInTheDocument();
+  });
+
   it("copies the note without marking the mail", async () => {
     render(<MobileAssistants {...props()} />);
     fireEvent.click(within(region("보낸 일")).getByRole("button", { name: /논문 초안/ }));
