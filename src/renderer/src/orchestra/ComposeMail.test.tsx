@@ -3,7 +3,8 @@ import { DEFAULT_REPLY_LINKS, EMPTY_ASSISTANT_SNAPSHOT, type AssistantId, type A
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AssistantsView } from "./AssistantsView";
-import { resetCompose, sendDraft, toggleGroup, useCompose } from "./compose-store";
+import { ComposeActions } from "./ComposeForm";
+import { applyFailure, editDraft, resetCompose, sendDraft, toggleGroup, useCompose, type SendMail } from "./compose-store";
 import { mail, ready } from "./mail-fixture";
 import { resetHandledMails } from "./use-attention";
 
@@ -298,7 +299,7 @@ describe("우편 쓰기", () => {
         fireEvent.click(button);
         fireEvent.click(button);
       });
-      void sendDraft();
+      void sendDraft(send);
       expect(send).toHaveBeenCalledOnce();
       for (const field of [person("Claude Duet"), person("피클"), title(), message(), urgent()]) expect(field).toBeDisabled();
 
@@ -401,5 +402,36 @@ describe("우편 쓰기", () => {
     expect(result.current).toMatchObject({ openGroup: null, justSent: null });
     act(() => toggleGroup("20261215-090000"));
     expect(result.current.openGroup).toBe("20261215-090000");
+  });
+});
+
+describe("우편 넣는 길", () => {
+  const draft = { to: ["duet" as const], title: "제목", message: "할 말" };
+
+  it("sends through the function it is given", async () => {
+    const other = vi.fn<SendMail>().mockResolvedValue({ group: GROUP, results: [put("duet")] });
+    editDraft(draft);
+    expect(await sendDraft(other)).toBe(true);
+    expect(other).toHaveBeenCalledExactlyOnceWith({ ...draft, urgent: false });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("shows the notice instead of the last error", () => {
+    applyFailure(new Error("앞 이유"));
+    const { rerender } = render(<ComposeActions writable send={send} onSent={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/^앞 이유$/);
+    rerender(<ComposeActions writable send={send} notice="알림" onSent={vi.fn()} />);
+    expect(screen.getByRole("alert")).toHaveTextContent(/^알림$/);
+  });
+
+  it("says nothing old while a mail is going in", async () => {
+    const onSent = vi.fn();
+    const other = vi.fn<SendMail>().mockReturnValue(new Promise(() => undefined));
+    editDraft(draft);
+    render(<ComposeActions writable send={other} notice="알림" onSent={onSent} />);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "우편 넣기" })));
+    expect(screen.getByRole("button", { name: "넣는 중" })).toBeDisabled();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(onSent).not.toHaveBeenCalled();
   });
 });

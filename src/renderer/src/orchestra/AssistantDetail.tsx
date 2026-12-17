@@ -5,24 +5,10 @@ import { useState, type ReactNode } from "react";
 import { errorMessage } from "../ipc-error";
 import { relativeTime } from "../session-labels";
 import { MailList } from "./MailList";
+import { MailSections } from "./MailSections";
 import { inboxOf, personLabel, STATUS_LABEL } from "./orchestra-model";
 import { COPIED_NOTE, ReplyBox } from "./ReplyBox";
 import { markMail } from "./use-attention";
-
-/** 우편의 문단. 남이 쓴 글이므로 마크다운으로 풀지 않고 글자 그대로 보인다. */
-export function MailSections({ sections }: { sections: AssistantMail["sections"] }) {
-  if (sections.length === 0) return null;
-  return (
-    <dl className="orchestra-sections">
-      {sections.map((section, index) => (
-        <div key={index}>
-          {section.heading ? <dt>{section.heading}</dt> : null}
-          {section.body ? <dd>{section.body}</dd> : null}
-        </div>
-      ))}
-    </dl>
-  );
-}
 
 export function Panel({ title, meta, onBack, onClose, footer, children }: {
   title: string;

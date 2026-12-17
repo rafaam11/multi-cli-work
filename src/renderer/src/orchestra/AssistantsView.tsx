@@ -16,12 +16,14 @@ import { AssistantDetail, MailDetail } from "./AssistantDetail";
 import { AssistantStage, type ReplayElements } from "./AssistantStage";
 import { AttentionPanel } from "./AttentionPanel";
 import { ComposeMail } from "./ComposeMail";
+import type { SendMail } from "./compose-store";
+import { copyAndOpen } from "./copy-and-open";
 import { MailList } from "./MailList";
 import { dialPoint, layoutStage } from "./orchestra-layout";
 import { buildStage, mailEvents, mailsFor, replayEvents, type MailEvent } from "./orchestra-model";
 import { SentMail } from "./SentMail";
 import { useNow, useWindowHidden } from "./use-assistants";
-import { useAttentionQueue } from "./use-attention";
+import { markMail, useAttentionQueue } from "./use-attention";
 
 export const ASSISTANTS_MOTION_KEY = "mcw.assistants.motion";
 const DAY_MS = 24 * 60 * 60_000;
@@ -35,6 +37,14 @@ const SIDE_DOCK_MIN_WIDTH = 820;
 /** orchestra.css의 .orchestra-dock-side 폭과 바깥 여백. */
 const SIDE_DOCK_WIDTH = 352;
 const LIST_LENGTH = 8;
+
+const sendMail: SendMail = (input) => window.multiCliWork.assistants.send(input);
+
+/** 깨우는 말을 복사하고 대화창을 연 뒤, 내가 볼 것에서 내린다. */
+const copyPointer = async (mail: AssistantMail, text: string, link: string | null) => {
+  await copyAndOpen(mail, text, link);
+  markMail(mail, "replied");
+};
 
 interface AssistantsViewProps {
   snapshot: AssistantSnapshot;
@@ -257,7 +267,7 @@ export function AssistantsView({
     sentRef.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
   }, [composing, still]);
   const panel = composing ? (
-    <ComposeMail writable={cannotWrite === null} onSent={showSent} onClose={closeDock} />
+    <ComposeMail writable={cannotWrite === null} send={sendMail} onSent={showSent} onClose={closeDock} />
   ) : openMail ? (
     <MailDetail
       key={openMail.file}
@@ -357,6 +367,7 @@ export function AssistantsView({
             links={links}
             now={now}
             empty={connection === "connected" ? "아직 보낸 일이 없습니다." : disconnected}
+            onCopy={copyPointer}
             onOpenMail={showMailFromList}
           />
         </section>
