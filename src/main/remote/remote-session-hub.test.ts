@@ -13,9 +13,10 @@ import {
   type RemoteMirror,
   type RemoteServerMessage,
 } from "../../shared/remote-types";
-import { RemoteSessionHub, type RemoteHubFlowSource } from "./remote-session-hub";
+import { RemoteSessionHub, type RemoteHubFlowSource, type RemoteHubOptions } from "./remote-session-hub";
 import type { RemoteFlowListener } from "./remote-flow-feed";
 import type { RemoteFlowSnapshot } from "../../shared/remote-flow-types";
+import type { RemoteAssistantSnapshot, RemoteSendResult } from "../../shared/remote-assistant-types";
 import { TerminalSizeArbiter } from "./size-arbiter";
 
 const view = (id: string, overrides: Partial<TerminalSessionView> = {}): TerminalSessionView => ({
@@ -38,7 +39,7 @@ const view = (id: string, overrides: Partial<TerminalSessionView> = {}): Termina
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup(attention?: MobileAttentionStore, flow?: RemoteHubFlowSource) {
+function setup(attention?: MobileAttentionStore, flow?: RemoteHubFlowSource, assistants?: RemoteHubOptions["assistants"]) {
   const listeners = new Set<(event: TerminalEvent) => void>();
   let resolveAttach: ((value: { session: TerminalSessionView; replay: string; sequence: number }) => void) | null = null;
   const gateway = {
@@ -77,7 +78,7 @@ function setup(attention?: MobileAttentionStore, flow?: RemoteHubFlowSource) {
   };
   const resize = vi.fn(async () => undefined);
   const sizes = new TerminalSizeArbiter(resize);
-  const hub = new RemoteSessionHub({ gateway, devices, sizes, attention, flow, hostId: async () => "host-1", hostName: "PC", helloTimeoutMs: 50, shellLatest: () => ({ versionCode: 2, versionName: "0.2.0", sha256: "c".repeat(64) }) });
+  const hub = new RemoteSessionHub({ gateway, devices, sizes, attention, flow, assistants, hostId: async () => "host-1", hostName: "PC", helloTimeoutMs: 50, shellLatest: () => ({ versionCode: 2, versionName: "0.2.0", sha256: "c".repeat(64) }) });
   const sent: RemoteServerMessage[] = [];
   const close = vi.fn();
   const handle = hub.open({ send: (message) => sent.push(message), close });
@@ -870,5 +871,134 @@ describe("RemoteSessionHub size ownership across connections", () => {
     expect(sent.find((message) => message.type === "welcome")).not.toHaveProperty("capabilities");
     handle.receive('{"type":"flow-subscribe"}');
     await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "error" }));
+  });
+});
+
+describe("비서 보기", () => {
+  const ID = "request-0001";
+  const mail = { to: ["duet"], title: "제목", message: "할 말", urgent: false };
+  const outcome = { group: "20261217-090000", results: [{ to: "duet" as const, file: "a.md", error: null }] };
+  const list = (run = "r1") =>
+    ({ state: "ready", writable: true, checkedAt: null, mails: [], broken: 0, run }) as RemoteAssistantSnapshot;
+
+  function source(enabled = true) {
+    const listeners = new Set<(snapshot: RemoteAssistantSnapshot) => void>();
+    const unsubscribe = vi.fn();
+    const assistants = {
+      enabled: vi.fn(() => enabled),
+      subscribe: vi.fn((listener: (snapshot: RemoteAssistantSnapshot) => void) => {
+        listeners.add(listener);
+        listener(list());
+        return () => {
+          unsubscribe();
+          listeners.delete(listener);
+        };
+      }),
+      send: vi.fn(async (): Promise<RemoteSendResult> => ({ ok: true, outcome })),
+    };
+    return { assistants, unsubscribe, publish: (snapshot: RemoteAssistantSnapshot) => listeners.forEach((listener) => listener(snapshot)) };
+  }
+
+  async function connected(assistants?: ReturnType<typeof source>["assistants"]) {
+    const context = setup(undefined, undefined, assistants);
+    await context.hello();
+    await vi.waitFor(() => expect(context.sent.some((message) => message.type === "sessions")).toBe(true));
+    return context;
+  }
+
+  it("announces assistants-v1 only while the mailbox is on", async () => {
+    const on = await connected(source().assistants);
+    expect(on.sent.find((message) => message.type === "welcome")).toMatchObject({ capabilities: ["assistants-v1"] });
+    const off = await connected(source(false).assistants);
+    expect(off.sent.find((message) => message.type === "welcome")).not.toHaveProperty("capabilities");
+    off.handle.receive('{"type":"assistants-subscribe"}');
+    await vi.waitFor(() => expect(off.sent.at(-1)).toMatchObject({ type: "error", message: "이 호스트는 비서 보기를 지원하지 않습니다" }));
+  });
+
+  it("streams the assistants only while subscribed", async () => {
+    const { assistants, unsubscribe, publish } = source();
+    const { sent, handle } = await connected(assistants);
+    handle.receive('{"type":"assistants-subscribe"}');
+    handle.receive('{"type":"assistants-subscribe"}');
+    await flush();
+    expect(assistants.subscribe).toHaveBeenCalledTimes(1);
+    expect(sent.at(-1)).toEqual({ type: "assistants", assistants: list() });
+    publish(list("r2"));
+    expect(sent.at(-1)).toEqual({ type: "assistants", assistants: list("r2") });
+    handle.receive('{"type":"assistants-unsubscribe"}');
+    await flush();
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    const before = sent.length;
+    publish(list("r3"));
+    expect(sent).toHaveLength(before);
+  });
+
+  it("stops the assistant stream on close, device removal and dispose", async () => {
+    const endings: Array<(context: Awaited<ReturnType<typeof connected>>) => void> = [
+      ({ handle }) => handle.closed(),
+      ({ hub }) => hub.disconnectDevice("phone"),
+      ({ hub }) => hub.dispose(),
+    ];
+    for (const end of endings) {
+      const { assistants, unsubscribe } = source();
+      const context = await connected(assistants);
+      context.handle.receive('{"type":"assistants-subscribe"}');
+      await vi.waitFor(() => expect(assistants.subscribe).toHaveBeenCalledTimes(1));
+      end(context);
+      await vi.waitFor(() => expect(unsubscribe).toHaveBeenCalledTimes(1));
+    }
+  });
+
+  const sendMessage = JSON.stringify({ type: "assistants-send", requestId: ID, run: "r1", mail });
+
+  it("answers a send with its request id", async () => {
+    const { assistants } = source();
+    const { sent, handle } = await connected(assistants);
+    handle.receive(sendMessage);
+    await vi.waitFor(() =>
+      expect(sent.at(-1)).toEqual({ type: "assistants-sent", requestId: ID, result: { ok: true, outcome } }),
+    );
+    expect(assistants.send).toHaveBeenCalledWith("phone", ID, "r1", mail);
+  });
+
+  it("handles later messages while a send is running", async () => {
+    const { assistants } = source();
+    assistants.send.mockReturnValueOnce(new Promise(() => undefined));
+    const { sent, handle } = await connected(assistants);
+    const lists = () => sent.filter((message) => message.type === "sessions").length;
+    const before = lists();
+    handle.receive(sendMessage);
+    handle.receive('{"type":"list"}');
+    await vi.waitFor(() => expect(lists()).toBe(before + 1));
+  });
+
+  it("drops the answer of a closed connection", async () => {
+    const { assistants } = source();
+    let finish = (_result: RemoteSendResult): void => undefined;
+    assistants.send.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    const { sent, handle } = await connected(assistants);
+    handle.receive(sendMessage);
+    await vi.waitFor(() => expect(assistants.send).toHaveBeenCalledTimes(1));
+    handle.closed();
+    await flush();
+    const before = sent.length;
+    finish({ ok: true, outcome });
+    await flush();
+    expect(sent).toHaveLength(before);
+  });
+
+  it("fails a send when the host has no assistants", async () => {
+    for (const assistants of [undefined, source(false).assistants]) {
+      const { sent, handle } = await connected(assistants);
+      handle.receive(sendMessage);
+      await vi.waitFor(() =>
+        expect(sent.at(-1)).toEqual({
+          type: "assistants-sent",
+          requestId: ID,
+          result: { ok: false, message: "이 PC에서는 우편을 넣을 수 없습니다." },
+        }),
+      );
+      if (assistants) expect(assistants.send).not.toHaveBeenCalled();
+    }
   });
 });

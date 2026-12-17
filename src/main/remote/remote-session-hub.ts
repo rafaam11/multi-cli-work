@@ -17,7 +17,9 @@ import {
 import type { RemoteDevice } from "./device-store";
 import type { SizeState, TerminalSizeArbiter } from "./size-arbiter";
 import type { MobileAttentionStore } from "./mobile-attention-store";
+import { REMOTE_ASSISTANTS_CAPABILITY, type RemoteSendResult } from "../../shared/remote-assistant-types";
 import { REMOTE_FLOW_CAPABILITY } from "../../shared/remote-flow-types";
+import type { RemoteAssistantFeed } from "./remote-assistant-feed";
 import type { RemoteFlowListener } from "./remote-flow-feed";
 
 /** 흐름 보기 피드(remote-flow-feed.ts). 없으면 호스트는 flow-v1을 알리지 않는다. */
@@ -98,6 +100,8 @@ export interface RemoteHubOptions {
   shellLatest?: () => ShellRelease | null;
   attention?: MobileAttentionStore;
   flow?: RemoteHubFlowSource;
+  /** 비서 보기(remote-assistant-feed.ts). 없거나 꺼져 있으면 호스트는 assistants-v1을 알리지 않는다. */
+  assistants?: Pick<RemoteAssistantFeed, "enabled" | "subscribe" | "send">;
 }
 
 interface Client {
@@ -112,6 +116,8 @@ interface Client {
   helloTimer: ReturnType<typeof setTimeout>;
   /** 흐름 보기를 구독 중이면 그 해지 함수. */
   flowUnsubscribe: (() => void) | null;
+  /** 비서 보기를 구독 중이면 그 해지 함수. */
+  assistantsUnsubscribe: (() => void) | null;
 }
 
 export function toSessionSummary(
@@ -181,6 +187,7 @@ export class RemoteSessionHub {
         this.options.helloTimeoutMs ?? 10_000,
       ),
       flowUnsubscribe: null,
+      assistantsUnsubscribe: null,
     };
     this.clients.add(client);
     let queue = Promise.resolve();
@@ -212,6 +219,7 @@ export class RemoteSessionHub {
       client.closed = true;
       client.attached.clear();
       this.stopFlow(client);
+      this.stopAssistants(client);
       client.connection.close(REMOTE_CLOSE.revoked, "revoked");
     }
   }
@@ -221,6 +229,7 @@ export class RemoteSessionHub {
     for (const client of this.clients) {
       clearTimeout(client.helloTimer);
       this.stopFlow(client);
+      this.stopAssistants(client);
       client.connection.close(1001, "host shutting down");
     }
     this.clients.clear();
@@ -367,6 +376,29 @@ export class RemoteSessionHub {
       case "flow-unsubscribe":
         this.stopFlow(client);
         return;
+      case "assistants-subscribe": {
+        const assistants = this.assistants();
+        if (!assistants) throw new Error("이 호스트는 비서 보기를 지원하지 않습니다");
+        if (client.assistantsUnsubscribe) return;
+        client.assistantsUnsubscribe = assistants.subscribe((snapshot) => {
+          if (!client.closed) client.connection.send({ type: "assistants", assistants: snapshot });
+        });
+        return;
+      }
+      case "assistants-unsubscribe":
+        this.stopAssistants(client);
+        return;
+      case "assistants-send": {
+        const { requestId } = message;
+        const answer = (result: RemoteSendResult) => {
+          if (!client.closed) client.connection.send({ type: "assistants-sent", requestId, result });
+        };
+        const assistants = this.assistants();
+        if (!assistants) answer({ ok: false, message: "이 PC에서는 우편을 넣을 수 없습니다." });
+        // 기다리지 않는다. 우편함이 느려도 이 연결의 터미널 입력이 뒤에서 막히면 안 된다.
+        else void assistants.send(deviceId, requestId, message.run, message.mail).then(answer);
+        return;
+      }
     }
   }
 
@@ -374,6 +406,16 @@ export class RemoteSessionHub {
     const unsubscribe = client.flowUnsubscribe;
     client.flowUnsubscribe = null;
     unsubscribe?.();
+  }
+
+  private stopAssistants(client: Client): void {
+    const unsubscribe = client.assistantsUnsubscribe;
+    client.assistantsUnsubscribe = null;
+    unsubscribe?.();
+  }
+
+  private assistants(): RemoteHubOptions["assistants"] {
+    return this.options.assistants?.enabled() ? this.options.assistants : undefined;
   }
 
   private requireSession(sessionId: string): TerminalSessionView {
@@ -441,12 +483,16 @@ export class RemoteSessionHub {
     return [
       ...(this.options.attention ? ["session-seen-v1"] : []),
       ...(this.options.flow ? [REMOTE_FLOW_CAPABILITY] : []),
+      ...(this.assistants() ? [REMOTE_ASSISTANTS_CAPABILITY] : []),
     ];
   }
 
   private async drop(client: Client): Promise<void> {
     clearTimeout(client.helloTimer);
+    // 넣는 중이던 우편의 답이 닫힌 연결로 가지 않게 한다.
+    client.closed = true;
     this.stopFlow(client);
+    this.stopAssistants(client);
     this.clients.delete(client);
     if (!client.device) return;
     const deviceId = client.device.deviceId;
