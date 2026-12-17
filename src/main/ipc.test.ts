@@ -484,12 +484,16 @@ describe("main IPC boundary", () => {
 
       await handlers.get("assistants:send")!({}, { ...valid, group: "20261216-153012" });
       expect(assistants.send).toHaveBeenLastCalledWith({ ...valid, group: "20261216-153012" });
+
+      await handlers.get("assistants:send")!({}, { ...valid, room: "20261216-153012", group: "20261217-090000" });
+      expect(assistants.send).toHaveBeenLastCalledWith({ ...valid, room: "20261216-153012", group: "20261217-090000" });
     });
 
     it.each([
       [{ from: "pickle" }], [{ folder: "C:\\x" }], [{ to: [] }], [{ to: ["duet", "duet"] }], [{ to: ["jinmin"] }], [{ to: "duet" }],
       [{ title: " " }], [{ title: "가".repeat(81) }], [{ message: "" }], [{ message: "가".repeat(8001) }],
       [{ urgent: "yes" }], [{ group: "20261216" }],
+      [{ room: "20261217-1204" }], [{ room: "../x" }], [{ room: 20261217 }],
     ])("refuses %j", (patch) => {
       const { assistants, handlers } = withMailbox();
       expect(() => handlers.get("assistants:send")!({}, { ...valid, ...patch })).toThrow(/^Mail /);

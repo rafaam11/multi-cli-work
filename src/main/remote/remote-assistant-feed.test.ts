@@ -108,6 +108,14 @@ describe("폰이 넣는 우편", () => {
     expect(send).toHaveBeenCalledWith(INPUT);
   });
 
+  it("hands on the room I speak in", async () => {
+    const { feed, send } = setup();
+    const inRoom = { ...INPUT, room: "20261217-080000" };
+    expect(await feed.send("d", ID, "r1", inRoom)).toEqual({ ok: true, outcome: OUTCOME });
+    expect(send).toHaveBeenCalledWith(inRoom);
+    expect(await feed.send("d", "request-0002", "r1", { ...INPUT, room: "../x" })).toEqual({ ok: false, message: INVALID });
+  });
+
   it("shares the result while the first write is still running", async () => {
     const { feed, send } = setup();
     let finish = (_outcome: SendMailOutcome): void => undefined;

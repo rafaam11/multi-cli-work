@@ -22,6 +22,8 @@ export interface SendMailInput {
   urgent: boolean;
   /** 일부만 들어간 묶음에 나머지를 넣을 때만 앞서 받은 번호를 넘긴다. */
   group?: string;
+  /** 이어 말하는 방의 번호. 없으면 새 방의 첫 우편이다. */
+  room?: string;
 }
 
 export interface SendMailResult {
