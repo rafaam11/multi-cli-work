@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { answersTo, approvalNeed, attentionFor, attentionItems, attentionQueue, mailStamp, movedAt, replyDraft, replyTarget } from "./assistant-attention";
+import {
+  answersTo,
+  approvalNeed,
+  attentionFor,
+  attentionItems,
+  attentionQueue,
+  isFollowedUp,
+  mailStamp,
+  movedAt,
+  replyDraft,
+  replyTarget,
+} from "./assistant-attention";
 import type { AssistantMail } from "./assistant-types";
 
 const NOW = new Date("2026-12-15T12:00:00.000Z").getTime();
@@ -27,6 +38,25 @@ function mail(patch: Partial<AssistantMail> = {}): AssistantMail {
   };
 }
 const approval = (body: string) => [{ heading: "사용자 승인 필요 여부", body }];
+
+describe("isFollowedUp", () => {
+  const mine = (group: string, to: string, parentTask: string | null = null) =>
+    mail({ from: "jinmin", to, taskId: `${group}-${to}`, parentTask, file: `2026-12-15-jinmin-to-${to}-${group}.md` });
+  const first = mine("20261215-090000", "duet");
+  const second = mine("20261215-100000", "duet", "20261215-090000-duet");
+
+  it("is true only when I wrote again to the same assistant in the same room", () => {
+    expect(isFollowedUp(first, [first, second])).toBe(true);
+    expect(isFollowedUp(second, [first, second])).toBe(false);
+    expect(isFollowedUp(first, [first, mine("20261215-100000", "dots", "20261215-090000-duet")])).toBe(false);
+    expect(isFollowedUp(first, [first, mine("20261215-100000", "duet")])).toBe(false);
+  });
+
+  it("is false for mail outside any room", () => {
+    const byHand = mail({ from: "jinmin", to: "duet", taskId: null });
+    expect(isFollowedUp(byHand, [byHand, first, second])).toBe(false);
+  });
+});
 
 describe("approvalNeed", () => {
   it.each([

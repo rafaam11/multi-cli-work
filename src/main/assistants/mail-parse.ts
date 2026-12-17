@@ -1,4 +1,4 @@
-import { unescapeHeadings } from "../../shared/assistant-compose";
+import { groupOf, groupTime, unescapeHeadings } from "../../shared/assistant-compose";
 import {
   ASSISTANT_MAIL_STATUSES,
   ME,
@@ -102,18 +102,24 @@ export function parseMail(input: ParseMailInput): AssistantMail | null {
   const { head: rawHead, body } = splitNote(input.text);
   const head = readHead(rawHead);
   const from = head.get("from")?.toLowerCase() ?? name.from;
+  const to = head.get("to")?.toLowerCase() ?? name.to;
+  const taskId = head.get("task_id") ?? null;
   const { title, sections } = titleAndSections(body, from === ME);
+  // 앱으로 보낸 우편은 묶음 번호가 보낸 시각이다. 파일 시각은 Drive가 옮기면서 달라질 수 있다.
+  const group = groupOf({ from, to, taskId });
   return {
     file: input.file,
     archived: input.archived,
-    taskId: head.get("task_id") ?? null,
+    taskId,
     parentTask: head.get("parent_task") ?? null,
     from,
-    to: head.get("to")?.toLowerCase() ?? name.to,
+    to,
     status: statusOf(head.get("status"), input.archived),
     priority: head.get("priority") ?? null,
     title: title ?? name.topic,
-    ...sentAtOf(head.get("created"), name.date, input.birthtime, input.mtime),
+    ...(group
+      ? { sentAt: groupTime(group).toISOString(), sentAtExact: true }
+      : sentAtOf(head.get("created"), name.date, input.birthtime, input.mtime)),
     updatedAt: input.mtime.toISOString(),
     sections,
   };

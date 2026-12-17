@@ -1,3 +1,4 @@
+import { groupOf, roomIdOf } from "./assistant-compose";
 import { ASSISTANTS, isAssistantId, ME, type AssistantId, type AssistantMail } from "./assistant-types";
 
 /**
@@ -74,6 +75,14 @@ export function answersTo(mail: AssistantMail, mails: readonly AssistantMail[]):
   return mails
     .filter((reply) => reply.to === ME && reply.from === mail.to && reply.parentTask === mail.taskId)
     .sort((left, right) => movedAt(right).localeCompare(movedAt(left)));
+}
+
+/** 같은 방의 같은 비서에게 그 뒤로 또 말했는지. 묶음 번호는 시각이라 글자 순서가 곧 시간 순서다. */
+export function isFollowedUp(mail: AssistantMail, mails: readonly AssistantMail[]): boolean {
+  const room = roomIdOf(mail);
+  const group = groupOf(mail);
+  if (room === null || group === null) return false;
+  return mails.some((later) => later.to === mail.to && roomIdOf(later) === room && (groupOf(later) ?? "") > group);
 }
 
 /** 우편 하나만 본 판정. 답장이 왔는지까지 보려면 `attentionItems`를 쓴다. */
