@@ -3,8 +3,20 @@ import { DEFAULT_REPLY_LINKS, EMPTY_ASSISTANT_SNAPSHOT, type AssistantId, type A
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AssistantsView } from "./AssistantsView";
-import { ComposeActions } from "./ComposeForm";
-import { applyFailure, editDraft, resetCompose, sendDraft, toggleGroup, useCompose, type SendMail } from "./compose-store";
+import { ComposeActions, ComposeFields } from "./ComposeForm";
+import {
+  applyFailure,
+  applyOutcome,
+  draftInput,
+  editDraft,
+  NEW_ROOM,
+  resetCompose,
+  sendDraft,
+  startRoomDraft,
+  toggleGroup,
+  useCompose,
+  type SendMail,
+} from "./compose-store";
 import { mail, ready } from "./mail-fixture";
 import { resetHandledMails } from "./use-attention";
 
@@ -433,5 +445,131 @@ describe("우편 넣는 길", () => {
     expect(screen.getByRole("button", { name: "넣는 중" })).toBeDisabled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(onSent).not.toHaveBeenCalled();
+  });
+});
+
+describe("방마다 쓰던 글", () => {
+  const A = "20261215-090000";
+  const B = "20261216-100000";
+  const at = (key?: string) => renderHook(() => useCompose(key)).result;
+  const write = (key: string, message: string) =>
+    editDraft({ to: ["duet", "dots"], title: "논문", message, urgent: true }, key);
+
+  it("keeps each room's draft to itself", () => {
+    write(A, "A에 쓴 글");
+    expect(at(A).current.draft.message).toBe("A에 쓴 글");
+    expect(at(B).current.draft).toEqual({ to: [], title: "", message: "", urgent: false });
+    expect(at().current.draft.message).toBe("");
+    act(() => editDraft({ message: "새 방에 쓴 글" }));
+    act(() => editDraft({ message: "B에 쓴 글" }, B));
+    expect(at(A).current.draft).toEqual({ to: ["duet", "dots"], title: "논문", message: "A에 쓴 글", urgent: true });
+    expect(at().current.draft.message).toBe("새 방에 쓴 글");
+    expect(at(NEW_ROOM).current.draft.message).toBe("새 방에 쓴 글");
+  });
+
+  it("sends one mail at a time across rooms", async () => {
+    write(A, "A");
+    write(B, "B");
+    let finish!: (outcome: SendMailOutcome) => void;
+    const slow = vi.fn<SendMail>().mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const sending = sendDraft(slow, A);
+    expect(at(A).current.sending).toBe(true);
+    expect(at(B).current.sending).toBe(true);
+    expect(await sendDraft(send, B)).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    editDraft({ message: "고침" });
+    editDraft({ message: "고침" }, B);
+    expect(at().current.draft.message).toBe("");
+    expect(at(B).current.draft.message).toBe("B");
+    await act(async () => {
+      finish({ group: GROUP, results: [put("duet"), put("dots")] });
+      expect(await sending).toBe(true);
+    });
+    expect(at(B).current.sending).toBe(false);
+  });
+
+  it("keeps a partial failure in the room it happened in", async () => {
+    write(A, "A");
+    write(B, "B");
+    answer(put("duet"), failed("dots"));
+    expect(await sendDraft(send, A)).toBe(false);
+    expect(at(A).current).toMatchObject({
+      draft: { to: ["dots"], message: "A" },
+      retry: { group: GROUP, done: ["duet"], failed: [failed("dots")] },
+    });
+    expect(at(B).current).toMatchObject({ retry: null, error: null, draft: { to: ["duet", "dots"] } });
+    expect(at().current).toMatchObject({ retry: null, error: null });
+    expect(draftInput(A).group).toBe(GROUP);
+    expect(draftInput(B)).not.toHaveProperty("group");
+  });
+
+  it("keeps a refusal in the room it happened in", async () => {
+    write(A, "A");
+    send.mockRejectedValueOnce(new Error("우편함이 연결되지 않았습니다."));
+    expect(await sendDraft(send, A)).toBe(false);
+    expect(at(A).current.error).toBe("우편함이 연결되지 않았습니다.");
+    expect(at(B).current.error).toBeNull();
+    expect(at().current.error).toBeNull();
+  });
+
+  it("clears only the message and the urgent mark in a room", async () => {
+    write(A, "A");
+    answer(put("duet"), put("dots"));
+    expect(await sendDraft(send, A)).toBe(true);
+    expect(at(A).current.draft).toEqual({ to: ["duet", "dots"], title: "논문", message: "", urgent: false });
+    expect(at(A).current).toMatchObject({ openGroup: GROUP, justSent: GROUP });
+    write(NEW_ROOM, "새 방");
+    answer(put("duet"), put("dots"));
+    expect(await sendDraft(send)).toBe(true);
+    expect(at().current.draft).toEqual({ to: [], title: "", message: "", urgent: false });
+  });
+
+  it("picks everyone who got the mail again after a retry", async () => {
+    write(A, "A");
+    answer(failed("duet"), put("dots"));
+    await sendDraft(send, A);
+    answer(put("duet"));
+    expect(await sendDraft(send, A)).toBe(true);
+    expect(at(A).current.draft.to).toEqual(["duet", "dots"]);
+  });
+
+  it("does not end another room's send with a late answer", () => {
+    write(A, "A");
+    write(B, "B");
+    void sendDraft(() => new Promise(() => undefined), B);
+    applyOutcome({ group: GROUP, results: [put("duet"), put("dots")] }, A);
+    expect(at(A).current.draft.message).toBe("");
+    expect(at(B).current.sending).toBe(true);
+    applyFailure(new Error("늦은 이유"), A);
+    expect(at(B).current).toMatchObject({ sending: true, error: null });
+    expect(at(A).current.error).toBe("늦은 이유");
+  });
+
+  it("starts a room's draft once", () => {
+    startRoomDraft(A, { to: ["muse"], title: "논문 초안" });
+    expect(at(A).current.draft).toEqual({ to: ["muse"], title: "논문 초안", message: "", urgent: false });
+    editDraft({ to: ["duet"], message: "이어서" }, A);
+    startRoomDraft(A, { to: ["muse"], title: "다른 제목" });
+    expect(at(A).current.draft).toEqual({ to: ["duet"], title: "논문 초안", message: "이어서", urgent: false });
+    expect(at().current.draft.title).toBe("");
+  });
+
+  it("writes and sends from the fields of its own room", async () => {
+    const onSent = vi.fn();
+    startRoomDraft(A, { to: ["duet"], title: "논문" });
+    render(
+      <>
+        <ComposeFields draftKey={A} />
+        <ComposeActions draftKey={A} writable send={send} onSent={onSent} />
+      </>,
+    );
+    fireEvent.change(screen.getByLabelText("할 말"), { target: { value: "이어서 할 말" } });
+    expect(at(A).current.draft.message).toBe("이어서 할 말");
+    expect(at().current.draft.message).toBe("");
+    answer(put("duet"));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "우편 넣기" })));
+    expect(send).toHaveBeenCalledExactlyOnceWith({ to: ["duet"], title: "논문", message: "이어서 할 말", urgent: false });
+    expect(onSent).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("할 말")).toHaveValue("");
   });
 });

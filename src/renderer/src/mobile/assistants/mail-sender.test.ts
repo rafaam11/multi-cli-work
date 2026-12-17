@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SendMailInput, SendMailOutcome } from "@shared/assistant-compose";
 import type { RemoteSendResult } from "@shared/remote-assistant-types";
-import { applyFailure, draftInput, editDraft, resetCompose, sendDraft } from "../../orchestra/compose-store";
+import { applyFailure, draftInput, editDraft, NEW_ROOM, resetCompose, sendDraft } from "../../orchestra/compose-store";
 import { fakeClient } from "../core/test-fakes";
 import {
   EARLIER_FAILED,
@@ -49,7 +49,7 @@ function setup() {
 /** 쓴 글을 넣고, 답을 받지 못한 채 연결이 끊겼다가 다시 붙은 상태. */
 async function loseOne() {
   const phone = setup();
-  const sending = sendDraft(phone.sender.send);
+  const sending = sendDraft(phone.sender.send());
   phone.changeState("reconnecting");
   expect(await sending).toBe(false);
   phone.changeState("open");
@@ -72,7 +72,7 @@ afterEach(() => {
 describe("MailSender", () => {
   it("resolves with the answer to its own request", async () => {
     const { sender, requests, answer } = setup();
-    const first = sender.send(draftInput());
+    const first = sender.send()(draftInput());
     expect(requests()).toEqual([{ type: "assistants-send", requestId: requests()[0].requestId, run: "run-1", mail: draftInput() }]);
     answer("another-request", { ok: true, outcome: PART });
     answer(requests()[0].requestId, { ok: true, outcome: DONE });
@@ -82,7 +82,7 @@ describe("MailSender", () => {
 
   it("gives up after 20 seconds and reuses the number for the same mail", async () => {
     const { sender, requests, answer } = setup();
-    const first = sender.send(draftInput());
+    const first = sender.send()(draftInput());
     const settled = vi.fn();
     first.catch(settled);
     await vi.advanceTimersByTimeAsync(19_999);
@@ -90,7 +90,7 @@ describe("MailSender", () => {
     await vi.advanceTimersByTimeAsync(1);
     await expect(first).rejects.toThrow(LOST);
 
-    const second = sender.send(draftInput());
+    const second = sender.send()(draftInput());
     expect(requests()).toHaveLength(2);
     expect(requests()[1]).toEqual(requests()[0]);
     answer(requests()[1].requestId, { ok: true, outcome: DONE });
@@ -100,7 +100,7 @@ describe("MailSender", () => {
 
   it("gives up at once when the connection drops", async () => {
     const { sender, changeState } = setup();
-    const first = sender.send(draftInput());
+    const first = sender.send()(draftInput());
     changeState("reconnecting");
     await expect(first).rejects.toThrow(LOST);
   });
@@ -108,7 +108,7 @@ describe("MailSender", () => {
   it("reuses the first run even when a new one is known", async () => {
     const { sender, requests } = await loseOne();
     sender.run = "run-2";
-    void sender.send(draftInput()).catch(() => undefined);
+    void sender.send()(draftInput()).catch(() => undefined);
     expect(requests()[1]).toEqual(requests()[0]);
     expect(requests()[1].run).toBe("run-1");
   });
@@ -117,7 +117,7 @@ describe("MailSender", () => {
     const { sender, requests } = await loseOne();
     sender.run = "run-2";
     editDraft({ message: "다시 읽어 줘" });
-    void sender.send(draftInput()).catch(() => undefined);
+    void sender.send()(draftInput()).catch(() => undefined);
     expect(requests()[1].requestId).not.toBe(requests()[0].requestId);
     expect(requests()[1].run).toBe("run-2");
     expect(sender.getState()).toEqual({ lost: null, earlier: null });
@@ -125,10 +125,10 @@ describe("MailSender", () => {
 
   it("uses a new number after a definite answer", async () => {
     const { sender, requests, answer } = setup();
-    const first = sender.send(draftInput());
+    const first = sender.send()(draftInput());
     answer(requests()[0].requestId, { ok: false, message: "우편함이 연결되지 않았습니다." });
     await expect(first).rejects.toThrow("우편함이 연결되지 않았습니다.");
-    void sender.send(draftInput()).catch(() => undefined);
+    void sender.send()(draftInput()).catch(() => undefined);
     expect(requests()[1].requestId).not.toBe(requests()[0].requestId);
   });
 
@@ -182,14 +182,14 @@ describe("MailSender", () => {
   it("says nothing was sent when the client refuses the message", async () => {
     const { sender, send } = setup();
     send.mockReturnValue(false);
-    await expect(sender.send(draftInput())).rejects.toThrow(NOT_SENT);
+    await expect(sender.send()(draftInput())).rejects.toThrow(NOT_SENT);
     expect(sender.getState().lost).toBeNull();
   });
 
   it("says nothing was sent before the first list arrives", async () => {
     const { sender, requests } = setup();
     sender.run = null;
-    await expect(sender.send(draftInput())).rejects.toThrow(NOT_SENT);
+    await expect(sender.send()(draftInput())).rejects.toThrow(NOT_SENT);
     expect(requests()).toHaveLength(0);
   });
 
@@ -197,16 +197,16 @@ describe("MailSender", () => {
     const { sender, send } = await loseOne();
     const { lost } = sender.getState();
     send.mockReturnValue(false);
-    await expect(sender.send(draftInput())).rejects.toThrow(NOT_SENT);
+    await expect(sender.send()(draftInput())).rejects.toThrow(NOT_SENT);
     expect(sender.getState().lost).toEqual(lost);
     editDraft({ message: "다시 읽어 줘" });
-    await expect(sender.send(draftInput())).rejects.toThrow(NOT_SENT);
+    await expect(sender.send()(draftInput())).rejects.toThrow(NOT_SENT);
     expect(sender.getState().lost).toEqual(lost);
   });
 
   it("frees a running send when it is disposed", async () => {
     const { sender } = setup();
-    const sending = sendDraft(sender.send);
+    const sending = sendDraft(sender.send());
     sender.dispose();
     expect(await sending).toBe(false);
     // sending이 true로 남았으면 다음 넣기가 시작되지 않는다.
@@ -217,7 +217,7 @@ describe("MailSender", () => {
 
   it.each(["unauthorized", "incompatible"] as const)("does not promise a safe retry when the connection ends for good: %s", async (state) => {
     const { sender, changeState } = setup();
-    const first = sender.send(draftInput());
+    const first = sender.send()(draftInput());
     changeState(state);
     await expect(first).rejects.toThrow(UNKNOWN);
     expect(sender.getState().lost).toBeNull();
@@ -226,7 +226,7 @@ describe("MailSender", () => {
   it("makes numbers without randomUUID", () => {
     vi.stubGlobal("crypto", { getRandomValues: (bytes: Uint8Array) => bytes.fill(7) });
     const { sender, requests } = setup();
-    void sender.send(draftInput()).catch(() => undefined);
+    void sender.send()(draftInput()).catch(() => undefined);
     expect(requests()[0].requestId).toMatch(/^[\w-]{8,64}$/);
   });
 
@@ -262,13 +262,74 @@ describe("MailSender and the written mail", () => {
   });
 });
 
-async function errorAfter(action: () => void): Promise<string | null> {
+describe("MailSender across rooms", () => {
+  const A = "20261215-090000";
+  const B = "20261216-100000";
+  const noticeIn = (phone: { sender: MailSender }, key: string) => noticeFor(phone.sender.getState(key), inputKey(draftInput(key)));
+
+  /** A에서 응답을 잃고, B에서 새로 보낸 상태. */
+  async function loseInA() {
+    const phone = setup();
+    for (const key of [A, B]) editDraft({ to: ["duet"], title: "논문", message: "이어서" }, key);
+    const first = sendDraft(phone.sender.send(A), A);
+    phone.changeState("reconnecting");
+    expect(await first).toBe(false);
+    phone.changeState("open");
+    const second = sendDraft(phone.sender.send(B), B);
+    return { ...phone, second };
+  }
+
+  it("reuses the lost number only in its own room", async () => {
+    const phone = await loseInA();
+    expect(phone.requests()[1].requestId).not.toBe(phone.requests()[0].requestId);
+    phone.answer(phone.requests()[1].requestId, { ok: true, outcome: DONE });
+    expect(await phone.second).toBe(true);
+    void phone.sender.send(A)(draftInput(A)).catch(() => undefined);
+    expect(phone.requests()[2].requestId).toBe(phone.requests()[0].requestId);
+  });
+
+  it("warns only in the room that lost its mail", async () => {
+    const phone = await loseInA();
+    expect(noticeIn(phone, A)).toBe(LOST);
+    expect(noticeIn(phone, B)).toBeNull();
+    expect(noticeIn(phone, NEW_ROOM)).toBeNull();
+  });
+
+  it("keeps another room's send running when a late answer arrives", async () => {
+    const phone = await loseInA();
+    phone.answer(phone.requests()[0].requestId, { ok: true, outcome: DONE });
+    expect(phone.onLateSent).toHaveBeenCalledExactlyOnceWith(A);
+    expect(draftInput(A).message).toBe("");
+    expect(draftInput(B).message).toBe("이어서");
+    expect(await sendDraft(phone.sender.send(NEW_ROOM))).toBe(false);
+    expect(phone.requests()).toHaveLength(2);
+    phone.answer(phone.requests()[1].requestId, { ok: true, outcome: DONE });
+    expect(await phone.second).toBe(true);
+  });
+
+  it("loses the running send in its own room too", async () => {
+    const phone = await loseInA();
+    phone.changeState("reconnecting");
+    expect(await phone.second).toBe(false);
+    expect(noticeIn(phone, A)).toBe(LOST);
+    expect(noticeIn(phone, B)).toBe(LOST);
+  });
+
+  it("takes back the promise in every room when it is disposed", async () => {
+    const phone = await loseInA();
+    expect(await errorAfter(() => phone.sender.dispose(), A)).toBe(UNKNOWN);
+    expect(await phone.second).toBe(false);
+    expect(noticeIn(phone, A)).toBeNull();
+  });
+});
+
+async function errorAfter(action: () => void, key = NEW_ROOM): Promise<string | null> {
   const { renderHook, act } = await import("@testing-library/react");
   const { useCompose } = await import("../../orchestra/compose-store");
-  const view = renderHook(() => useCompose());
+  const view = renderHook(() => useCompose(key));
   act(action);
   const { error } = view.result.current;
   view.unmount();
-  act(() => applyFailure(""));
+  act(() => applyFailure("", key));
   return error;
 }

@@ -1,6 +1,6 @@
 import type { SendMailInput, SendMailOutcome } from "@shared/assistant-compose";
 import type { RemoteSendResult } from "@shared/remote-assistant-types";
-import { applyFailure, applyOutcome, draftInput, type SendMail } from "../../orchestra/compose-store";
+import { applyFailure, applyOutcome, draftInput, NEW_ROOM, type DraftKey, type SendMail } from "../../orchestra/compose-store";
 import type { RemoteClient, RemoteClientState } from "../remote-client";
 
 export const LOST = "들어갔는지 확인하지 못했습니다. 그대로 다시 누르면 같은 우편이 두 통 들어가지 않습니다.";
@@ -18,6 +18,8 @@ const TIMEOUT_MS = 20_000;
 interface Request {
   requestId: string;
   run: string;
+  /** 어느 방에서 쓴 글인지. */
+  draftKey: DraftKey;
   /** 그때의 글. 지금 글과 같은지 본다. */
   key: string;
 }
@@ -28,12 +30,15 @@ interface PendingRequest extends Request {
   reject(reason: Error): void;
 }
 
+/** 방 하나의 상태. 한 방에서 잃은 우편은 다른 방에서 무엇을 보내도 그대로 기억한다. */
 export interface MailSenderState {
   /** 들어갔는지 모르는 우편. 글이 그대로면 같은 번호로 다시 넣는다. */
   lost: Request | null;
   /** 글을 고친 뒤에야 알게 된 앞 우편의 결과. */
   earlier: string | null;
 }
+
+export type MailSenderStates = Readonly<Record<DraftKey, MailSenderState>>;
 
 export const NOTHING_LOST: MailSenderState = { lost: null, earlier: null };
 
@@ -59,14 +64,14 @@ const isOver = (state: RemoteClientState): boolean => state === "unauthorized" |
 export class MailSender {
   /** 지금 PC 앱의 번호. 목록을 받기 전에는 null이고, 그때는 새 우편을 넣지 않는다. */
   run: string | null = null;
-  private state = NOTHING_LOST;
+  private states: MailSenderStates = {};
   private pending: PendingRequest | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly offs: Array<() => void>;
 
   constructor(
     private readonly client: Pick<RemoteClient, "state" | "send" | "onMessage" | "onState">,
-    private readonly options: { onLateSent(): void; timeoutMs?: number },
+    private readonly options: { onLateSent(key: DraftKey): void; timeoutMs?: number },
   ) {
     this.offs = [
       client.onMessage((message) => {
@@ -79,25 +84,32 @@ export class MailSender {
     ];
   }
 
-  readonly send: SendMail = (input) => {
-    const key = inputKey(input);
-    const { lost } = this.state;
-    this.set({ lost, earlier: null });
-    const run = lost?.key === key ? lost.run : this.run;
-    if (run === null) return Promise.reject(new Error(NOT_SENT));
-    const request: Request = { requestId: lost?.key === key ? lost.requestId : newRequestId(), run, key };
-    if (!this.client.send({ type: "assistants-send", requestId: request.requestId, run, mail: input })) {
-      return Promise.reject(new Error(NOT_SENT));
-    }
-    this.set(NOTHING_LOST);
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => this.lose(), this.options.timeoutMs ?? TIMEOUT_MS);
-      this.pending = { ...request, timer, resolve, reject };
-    });
-  };
+  /** 그 방의 글을 넣는 길. */
+  send(draftKey: DraftKey = NEW_ROOM): SendMail {
+    return (input) => {
+      const key = inputKey(input);
+      const { lost } = this.getState(draftKey);
+      this.set(draftKey, { lost, earlier: null });
+      const run = lost?.key === key ? lost.run : this.run;
+      if (run === null) return Promise.reject(new Error(NOT_SENT));
+      const request: Request = { requestId: lost?.key === key ? lost.requestId : newRequestId(), run, draftKey, key };
+      if (!this.client.send({ type: "assistants-send", requestId: request.requestId, run, mail: input })) {
+        return Promise.reject(new Error(NOT_SENT));
+      }
+      this.set(draftKey, NOTHING_LOST);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => this.lose(), this.options.timeoutMs ?? TIMEOUT_MS);
+        this.pending = { ...request, timer, resolve, reject };
+      });
+    };
+  }
 
-  getState(): MailSenderState {
-    return this.state;
+  getState(key: DraftKey = NEW_ROOM): MailSenderState {
+    return this.states[key] ?? NOTHING_LOST;
+  }
+
+  getStates(): MailSenderStates {
+    return this.states;
   }
 
   subscribe(listener: () => void): () => void {
@@ -113,10 +125,15 @@ export class MailSender {
     this.listeners.clear();
   }
 
-  private set(state: MailSenderState): void {
-    if (state.lost === this.state.lost && state.earlier === this.state.earlier) return;
-    this.state = state;
+  private set(key: DraftKey, state: MailSenderState): void {
+    const before = this.getState(key);
+    if (state.lost === before.lost && state.earlier === before.earlier) return;
+    this.states = { ...this.states, [key]: state };
     for (const listener of this.listeners) listener();
+  }
+
+  private lostOnes(): Request[] {
+    return Object.values(this.states).flatMap(({ lost }) => lost ?? []);
   }
 
   private takePending(): PendingRequest | null {
@@ -131,20 +148,22 @@ export class MailSender {
       const pending = this.takePending()!;
       if (result.ok) pending.resolve(result.outcome);
       else pending.reject(new Error(result.message));
-    } else if (this.state.lost?.requestId === requestId) {
-      this.answeredLate(this.state.lost, result);
+      return;
     }
+    const lost = this.lostOnes().find((request) => request.requestId === requestId);
+    if (lost) this.answeredLate(lost, result);
   }
 
   /** 글이 그대로면 바로 온 답과 똑같이 처리한다. 고쳤으면 글은 두고 앞 우편의 결과만 알린다. */
   private answeredLate(lost: Request, result: RemoteSendResult): void {
-    if (inputKey(draftInput()) !== lost.key) {
-      this.set({ lost: null, earlier: this.earlierNotice(lost, result) });
+    const { draftKey } = lost;
+    if (inputKey(draftInput(draftKey)) !== lost.key) {
+      this.set(draftKey, { lost: null, earlier: this.earlierNotice(lost, result) });
       return;
     }
-    this.set(NOTHING_LOST);
-    if (!result.ok) applyFailure(new Error(result.message));
-    else if (applyOutcome(result.outcome)) this.options.onLateSent();
+    this.set(draftKey, NOTHING_LOST);
+    if (!result.ok) applyFailure(new Error(result.message), draftKey);
+    else if (applyOutcome(result.outcome, draftKey)) this.options.onLateSent(draftKey);
   }
 
   private earlierNotice(lost: Request, result: RemoteSendResult): string {
@@ -159,16 +178,18 @@ export class MailSender {
   private lose(): void {
     const pending = this.takePending();
     if (!pending) return;
-    const { requestId, run, key } = pending;
-    this.set({ lost: { requestId, run, key }, earlier: null });
+    const { requestId, run, draftKey, key } = pending;
+    this.set(draftKey, { lost: { requestId, run, draftKey, key }, earlier: null });
     pending.reject(new Error(LOST));
   }
 
   /** 이 번호를 다시 쓸 수 없게 됐다. 그대로 다시 눌러도 된다는 안내를 남기지 않는다. */
   private giveUp(): void {
-    const { lost } = this.state;
-    this.set(NOTHING_LOST);
+    const lostOnes = this.lostOnes();
+    for (const key of Object.keys(this.states)) this.set(key, NOTHING_LOST);
     this.takePending()?.reject(new Error(UNKNOWN));
-    if (lost && inputKey(draftInput()) === lost.key) applyFailure(new Error(UNKNOWN));
+    for (const { draftKey, key } of lostOnes) {
+      if (inputKey(draftInput(draftKey)) === key) applyFailure(new Error(UNKNOWN), draftKey);
+    }
   }
 }

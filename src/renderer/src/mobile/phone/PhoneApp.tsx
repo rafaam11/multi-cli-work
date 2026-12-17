@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Ellipsis, Mail, PanelLeftClose, PanelLeftOpen, Plus, Waypoints } from "lucide-react";
 import type { RemoteSessionSummary, RemoteShelf, SizeOwner } from "@shared/remote-types";
+import { NEW_ROOM } from "../../orchestra/compose-store";
 import { MobileAssistants } from "../assistants/MobileAssistants";
 import { MAILBOX_OFF, useAssistantFeed } from "../assistants/use-assistant-feed";
 import { useAssistantPages } from "../assistants/use-assistant-pages";
@@ -101,8 +102,8 @@ function Phone({ connection }: { connection: RemoteConnection }) {
   // 비서 우편함을 꺼 둔 호스트는 구독을 거절한다. 보기를 열어 둔 채 다시 붙었는데 꺼져 있으면 묻지 않는다.
   const assistantFeed = useAssistantFeed(client, pages.page !== null && online && connection.assistantsCapable);
   const mailbox = online && !connection.assistantsCapable ? MAILBOX_OFF : assistantFeed.snapshot;
-  const mailSender = useMailSender(client, assistantFeed.ready ? (assistantFeed.snapshot?.run ?? null) : null, () => {
-    if (pages.page === "compose") pages.back();
+  const mailSender = useMailSender(client, assistantFeed.ready ? (assistantFeed.snapshot?.run ?? null) : null, (key) => {
+    if (key === NEW_ROOM && pages.page === "compose") pages.back();
   });
   const [railCollapsed, setRailCollapsed] = useState(() => loadPhonePref("railCollapsed"));
   const [pinned, setPinned] = useState(() => loadPhonePref("keepHostSize"));
@@ -441,8 +442,8 @@ function Phone({ connection }: { connection: RemoteConnection }) {
           reconnecting={!online}
           now={now}
           page={pages.page}
-          send={mailSender.send}
-          notice={mailSender.notice}
+          send={mailSender.send()}
+          notice={mailSender.noticeOf(NEW_ROOM)}
           onCompose={pages.openCompose}
           onOpenMail={pages.openMail}
           onBack={pages.back}

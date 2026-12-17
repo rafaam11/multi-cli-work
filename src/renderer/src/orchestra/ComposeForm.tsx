@@ -1,7 +1,7 @@
 import { COMPOSE_ORDER, MESSAGE_LIMIT, TITLE_LIMIT, type SendMailResult } from "@shared/assistant-compose";
 import { ASSISTANTS } from "@shared/assistant-types";
 import type { KeyboardEvent } from "react";
-import { canSend, editDraft, sendDraft, useCompose, type SendMail } from "./compose-store";
+import { canSend, editDraft, sendDraft, useCompose, type ComposeDraft, type DraftKey, type SendMail } from "./compose-store";
 
 const failure = ({ to, file, error }: SendMailResult) =>
   error === "conflict" ? `쓰다가 끊긴 파일이 있어 넣지 않았습니다: ${file}` : `${ASSISTANTS[to].name}에게 넣지 못했습니다.`;
@@ -11,12 +11,18 @@ const keepOpen = (event: KeyboardEvent) => {
   if (event.key === "Escape") event.stopPropagation();
 };
 
+interface ComposeFieldsProps {
+  /** 어느 글을 쓰는지. 빼면 새 방의 첫 우편이다. */
+  draftKey?: DraftKey;
+}
+
 /**
  * 우편 쓰기의 칸들. PC의 패널과 폰 화면이 함께 쓴다.
  * form이 아니다. 넣은 우편은 되돌릴 수 없어 칸에서 누른 Enter로 들어가면 안 된다.
  */
-export function ComposeFields() {
-  const { draft, sending, retry } = useCompose();
+export function ComposeFields({ draftKey }: ComposeFieldsProps) {
+  const { draft, sending, retry } = useCompose(draftKey);
+  const edit = (patch: Partial<ComposeDraft>) => editDraft(patch, draftKey);
   return (
     <div className="orchestra-reply orchestra-compose">
       <fieldset>
@@ -30,7 +36,7 @@ export function ComposeFields() {
                 checked={draft.to.includes(id)}
                 disabled={sending || done}
                 onChange={(event) =>
-                  editDraft({ to: event.target.checked ? [...draft.to, id] : draft.to.filter((other) => other !== id) })
+                  edit({ to: event.target.checked ? [...draft.to, id] : draft.to.filter((other) => other !== id) })
                 }
               />
               <b>{ASSISTANTS[id].name}</b>
@@ -47,7 +53,7 @@ export function ComposeFields() {
           maxLength={TITLE_LIMIT}
           value={draft.title}
           disabled={sending}
-          onChange={(event) => editDraft({ title: event.target.value })}
+          onChange={(event) => edit({ title: event.target.value })}
           onKeyDown={keepOpen}
         />
       </label>
@@ -58,19 +64,19 @@ export function ComposeFields() {
           maxLength={MESSAGE_LIMIT}
           value={draft.message}
           disabled={sending}
-          onChange={(event) => editDraft({ message: event.target.value })}
+          onChange={(event) => edit({ message: event.target.value })}
           onKeyDown={keepOpen}
         />
       </label>
       <label className="orchestra-check">
-        <input type="checkbox" checked={draft.urgent} disabled={sending} onChange={(event) => editDraft({ urgent: event.target.checked })} />
+        <input type="checkbox" checked={draft.urgent} disabled={sending} onChange={(event) => edit({ urgent: event.target.checked })} />
         급함
       </label>
     </div>
   );
 }
 
-interface ComposeActionsProps {
+interface ComposeActionsProps extends ComposeFieldsProps {
   /** 지금 이 우편함에 쓸 수 있다. 화면을 연 뒤에 연결이 끊길 수도 있다. */
   writable: boolean;
   send: SendMail;
@@ -80,12 +86,12 @@ interface ComposeActionsProps {
 }
 
 /** 넣기 버튼과 그 결과. */
-export function ComposeActions({ writable, send, notice, onSent }: ComposeActionsProps) {
-  const { draft, sending, retry, error } = useCompose();
+export function ComposeActions({ draftKey, writable, send, notice, onSent }: ComposeActionsProps) {
+  const { draft, sending, retry, error } = useCompose(draftKey);
   const reason = notice ?? error;
   const problems = sending ? [] : reason ? [reason] : (retry?.failed.map(failure) ?? []);
   const submit = async () => {
-    if (await sendDraft(send)) onSent();
+    if (await sendDraft(send, draftKey)) onSent();
   };
   return (
     <div className="orchestra-reply">
