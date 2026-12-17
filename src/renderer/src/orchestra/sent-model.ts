@@ -27,6 +27,14 @@ export interface SentGroup {
 const whenOf = (group: string) =>
   `${Number(group.slice(4, 6))}월 ${Number(group.slice(6, 8))}일 ${group.slice(9, 11)}:${group.slice(11, 13)}`;
 
+/** 말풍선에 적는 시각. 날짜만 아는 우편이면 날짜만 적는다. */
+export function dayAndTime(iso: string, exact: boolean): string {
+  const at = new Date(iso);
+  const day = `${at.getMonth() + 1}월 ${at.getDate()}일`;
+  if (!exact) return day;
+  return `${day} ${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+}
+
 /** 여기서 보낸 우편을 최근 묶음부터. 손으로 쓴 우편은 묶음 번호가 없어 들어가지 않는다. */
 export function sentGroups(mails: readonly AssistantMail[], limit = GROUP_LIMIT): SentGroup[] {
   const groups = new Map<string, SentItem[]>();

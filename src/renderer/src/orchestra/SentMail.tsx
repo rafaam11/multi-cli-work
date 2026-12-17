@@ -1,14 +1,12 @@
 import { movedAt } from "@shared/assistant-attention";
 import { ASSISTANTS, type AssistantMail, type AssistantReplyLinks } from "@shared/assistant-types";
-import { useMemo, useState } from "react";
-import { errorMessage } from "../ipc-error";
+import { useMemo } from "react";
 import { relativeTime } from "../session-labels";
 import { AssistantLogo } from "./AssistantLogo";
 import { toggleGroup, useCompose } from "./compose-store";
 import { MailSections } from "./MailSections";
 import { sentGroups, sentState, type SentItem } from "./sent-model";
-
-const POINTER = "우편함의 이 우편을 읽고 진행해 주세요.";
+import { WakeCopy } from "./WakeCopy";
 
 export interface SentMailProps {
   mails: readonly AssistantMail[];
@@ -29,21 +27,7 @@ interface SentCellProps extends Pick<SentMailProps, "now" | "onCopy" | "onOpenMa
 /** 비서 하나에게 간 우편과 그 답. */
 function SentCell({ item, link, now, onCopy, onOpenMail }: SentCellProps) {
   const { mail, replies } = item;
-  const { name, opensMailbox } = ASSISTANTS[item.assistant];
-  const [copied, setCopied] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const copy = async () => {
-    setError(null);
-    setCopied(false);
-    try {
-      await onCopy(mail, POINTER, link);
-      setCopied(true);
-    } catch (reason) {
-      setError(errorMessage(reason));
-    }
-  };
-
+  const { name } = ASSISTANTS[item.assistant];
   return (
     <div className="orchestra-sent-cell" role="group" aria-label={name}>
       <p className="orchestra-sent-who">
@@ -60,16 +44,7 @@ function SentCell({ item, link, now, onCopy, onOpenMail }: SentCellProps) {
           <MailSections sections={reply.sections} />
         </article>
       ))}
-      {replies.length === 0 ? (
-        <>
-          <p className="orchestra-sent-note">{opensMailbox ? "정해진 때 스스로 읽습니다" : "깨워야 읽습니다"}</p>
-          <button type="button" className="text-button compact" onClick={() => void copy()}>
-            {link ? "문구 복사하고 열기" : "문구 복사"}
-          </button>
-          {copied ? <p role="status">문구를 복사했습니다. 대화창에 붙여 넣어 보내면 됩니다.</p> : null}
-          {error ? <p role="alert">{error}</p> : null}
-        </>
-      ) : null}
+      {replies.length === 0 ? <WakeCopy assistant={item.assistant} mail={mail} link={link} onCopy={onCopy} /> : null}
     </div>
   );
 }
