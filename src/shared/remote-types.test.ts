@@ -47,6 +47,20 @@ describe("parseRemoteClientMessage", () => {
     expect(parseRemoteClientMessage('{"type":"flow-unsubscribe","extra":1}')).toEqual({ type: "flow-unsubscribe" });
   });
 
+  it("accepts the assistant messages and leaves the mail unchecked", () => {
+    expect(parseRemoteClientMessage('{"type":"assistants-subscribe"}')).toEqual({ type: "assistants-subscribe" });
+    expect(parseRemoteClientMessage('{"type":"assistants-unsubscribe"}')).toEqual({ type: "assistants-unsubscribe" });
+    const send = { type: "assistants-send", requestId: "a1b2-c3_d4", run: "r1", mail: { to: "anyone" } };
+    expect(parseRemoteClientMessage(JSON.stringify({ ...send, from: "pickle" }))).toEqual(send);
+  });
+
+  it("rejects an assistant mail without a usable request", () => {
+    const send = { type: "assistants-send", requestId: "a1b2c3d4", run: "r1", mail: {} };
+    for (const broken of [{ requestId: "a b" }, { requestId: "a b c d e" }, { requestId: "a".repeat(65) }, { run: "" }, { mail: "x" }]) {
+      expect(parseRemoteClientMessage(JSON.stringify({ ...send, ...broken })), JSON.stringify(broken)).toBeNull();
+    }
+  });
+
   it("drops unknown extra fields", () => {
     expect(parseRemoteClientMessage('{"type":"list","extra":1}')).toEqual({ type: "list" });
   });
