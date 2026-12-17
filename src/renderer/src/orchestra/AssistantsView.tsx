@@ -1,5 +1,5 @@
 import type { TerminalSessionView } from "@shared/api-types";
-import { recentMails } from "@shared/assistant-rooms";
+import { recentMails, roomOfMail, roomsOf } from "@shared/assistant-rooms";
 import {
   ASSISTANTS,
   type AssistantId,
@@ -51,6 +51,8 @@ interface AssistantsViewProps {
   requestedFile: string | null;
   onRequestShown(): void;
   onOpenFlow(): void;
+  /** 우편이 든 방을 단톡방 보기에서 연다. */
+  onOpenRoom(room: string): void;
 }
 
 type Replay = { events: ReturnType<typeof replayEvents>; until: number };
@@ -64,6 +66,7 @@ export function AssistantsView({
   requestedFile,
   onRequestShown,
   onOpenFlow,
+  onOpenRoom,
 }: AssistantsViewProps) {
   const now = useNow();
   const [viewRef, width] = useElementWidth<HTMLDivElement>(DEFAULT_WIDTH);
@@ -87,6 +90,7 @@ export function AssistantsView({
   const connection = connectionOf(snapshot);
   /** 보관한 지 오래된 내 우편은 "보낸 일"과 우편 상세에만 나온다. */
   const recent = useMemo(() => recentMails(mails, now), [mails, now]);
+  const rooms = useMemo(() => roomsOf(mails), [mails]);
   const model = useMemo(() => buildStage(recent, now), [recent, now]);
   const lastDay = useMemo(() => replayEvents(recent, now), [recent, now]);
   const openMail = mails.find((mail) => mail.file === openFile) ?? null;
@@ -269,6 +273,8 @@ export function AssistantsView({
       attention={[...queue.waiting, ...queue.answered].find((item) => item.mail.file === openMail.file) ?? null}
       answered={queue.answered.some((item) => item.mail.file === openMail.file)}
       next={queue.waiting.find((item) => item.mail.file !== openMail.file)?.mail ?? null}
+      room={roomOfMail(openMail, rooms)?.id ?? null}
+      onOpenRoom={onOpenRoom}
       links={links}
       now={now}
       onBack={stepBack}
@@ -363,6 +369,7 @@ export function AssistantsView({
             empty={connection === "connected" ? "아직 보낸 일이 없습니다." : disconnected}
             onCopy={copyPointer}
             onOpenMail={showMailFromList}
+            onOpenRoom={onOpenRoom}
           />
         </section>
       </div>

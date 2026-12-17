@@ -65,6 +65,7 @@ const show = (snapshot: AssistantSnapshot = ready([])) =>
       requestedFile={null}
       onRequestShown={vi.fn()}
       onOpenFlow={vi.fn()}
+      onOpenRoom={vi.fn()}
     />,
   );
 
@@ -253,6 +254,7 @@ describe("우편 쓰기", () => {
         requestedFile={null}
         onRequestShown={vi.fn()}
         onOpenFlow={vi.fn()}
+        onOpenRoom={vi.fn()}
       />,
     );
     expect(submit()).toBeDisabled();

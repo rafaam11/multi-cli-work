@@ -64,6 +64,7 @@ function show(snapshot: AssistantSnapshot, props: Partial<Parameters<typeof Assi
       requestedFile={null}
       onRequestShown={vi.fn()}
       onOpenFlow={vi.fn()}
+      onOpenRoom={vi.fn()}
       {...props}
     />
   );
@@ -361,6 +362,21 @@ describe("AssistantsView", () => {
     expect(within(stage()).getByRole("button", { name: "피클, 알 수 없음" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "폴더 고르기" }));
     expect(api.chooseFolder).toHaveBeenCalled();
+  });
+
+  it("leads from a mail to the room it belongs to, and only then", () => {
+    const onOpenRoom = vi.fn();
+    const room = "20261215-090000";
+    const asked = mail("발표 준비", { from: "jinmin", to: "duet", taskId: `${room}-duet`, sentAt: ago(3) });
+    const answer = mail("발표 답", { from: "duet", to: "jinmin", parentTask: `${room}-duet`, sentAt: ago(1) });
+    show(ready([asked, answer, mail("stuck", { status: "blocked", sentAt: ago(20) })]), { onOpenRoom });
+
+    const opened = openFromQueue("발표 답");
+    fireEvent.click(within(opened).getByRole("button", { name: "방에서 보기" }));
+    expect(onOpenRoom).toHaveBeenCalledExactlyOnceWith(room);
+
+    fireEvent.click(within(opened).getByRole("button", { name: "목록으로" }));
+    expect(within(openFromQueue("stuck")).queryByRole("button", { name: "방에서 보기" })).not.toBeInTheDocument();
   });
 
   it("says how many files it could not read", () => {

@@ -5,9 +5,9 @@ import type { SharedWorktree } from "@shared/worktree-types";
 import type { ProjectCategorySetting } from "@shared/settings-types";
 import type { SessionIndicators, SessionProgress, TerminalKind, TerminalStatus, ToolCommand } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
-import { Briefcase, Clock, Info, LayoutGrid, Mails, Map as MapIcon, Waypoints, Wrench } from "lucide-react";
+import { Briefcase, Clock, Info, LayoutGrid, Mails, Map as MapIcon, MessagesSquare, Waypoints, Wrench } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AgentIcon, GitHubIcon, agentAccentClass } from "./brand-icons";
 import { motionDuration, motionEase } from "./motion-tokens";
 import { FollowUpMark } from "./FollowUpMark";
@@ -22,6 +22,8 @@ import { CrossPcCard } from "./CrossPcCard";
 import { claimBadge, latestClaim } from "./cross-pc-model";
 import { LiveFlowView } from "./flow/LiveFlowView";
 import { AssistantsView } from "./orchestra/AssistantsView";
+import { RoomsView } from "./orchestra/RoomsView";
+import { openRoom } from "./orchestra/room-selection";
 import { useAssistantSnapshot } from "./orchestra/use-assistants";
 import { SystemMapView } from "./system-map/SystemMapView";
 import { useSystemMap } from "./system-map/use-system-map";
@@ -42,9 +44,10 @@ import {
 } from "./session-labels";
 import { categoryAccentClass, isWorkProjectDormant } from "./work-project-accent";
 
-/** 홈이 비서 무대, 시스템 지도, 흐름 그래프, 카드 그리드 중 무엇을 보일지. 마지막 선택을 localStorage에 남긴다. */
+/** 홈이 비서 무대, 단톡방, 시스템 지도, 흐름 그래프, 카드 그리드 중 무엇을 보일지. 마지막 선택을 localStorage에 남긴다. */
 const HOME_VIEWS = [
   { mode: "assistants", label: "비서", Icon: Mails },
+  { mode: "rooms", label: "단톡방", Icon: MessagesSquare },
   { mode: "map", label: "지도", Icon: MapIcon },
   { mode: "flow", label: "흐름", Icon: Waypoints },
   { mode: "cards", label: "카드", Icon: LayoutGrid },
@@ -200,11 +203,14 @@ export function HomeDashboard({
   const assistants = useAssistantSnapshot();
   const [chosenView, setChosenView] = useState(() => readStored(HOME_VIEW_KEY));
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null);
-  // 설정에서 껐으면 비서 보기가 없다. 아직 읽기 전(checkedAt이 null)이면 꺼졌는지 모르므로 고른 것을 믿는다.
-  const assistantsOff = assistants.state === "off" && (assistants.checkedAt !== null || chosenView !== "assistants");
+  /** 단톡방에서 [우편 열기]를 누른 우편. 비서 보기가 열고 나면 비운다. */
+  const [roomMail, setRoomMail] = useState<string | null>(null);
+  // 설정에서 껐으면 비서 보기와 단톡방이 없다. 아직 읽기 전(checkedAt이 null)이면 꺼졌는지 모르므로 고른 것을 믿는다.
+  const assistantsOff =
+    assistants.state === "off" && (assistants.checkedAt !== null || (chosenView !== "assistants" && chosenView !== "rooms"));
   const { map: systemMap, reload: reloadSystemMap } = useSystemMap();
   const isOffered = (mode: HomeViewMode) => {
-    if (mode === "assistants") return !assistantsOff;
+    if (mode === "assistants" || mode === "rooms") return !assistantsOff;
     // 지도 노트가 이 PC에 있을 때만. 읽기 전에는 비서 보기처럼 고른 것을 믿는다.
     if (mode === "map") return systemMap.state === "ready" || (systemMap.state === "loading" && chosenView === "map");
     return true;
@@ -225,6 +231,11 @@ export function HomeDashboard({
   useEffect(() => {
     if (requestedAssistantMail !== null) setChosenView("assistants");
   }, [requestedAssistantMail]);
+
+  const noteMailShown = useCallback(() => {
+    setRoomMail(null);
+    if (requestedAssistantMail !== null) onAssistantMailShown();
+  }, [requestedAssistantMail, onAssistantMailShown]);
 
   useEffect(() => {
     // The first update check starts before this component mounts, so read the current state
@@ -255,7 +266,7 @@ export function HomeDashboard({
         {/* 비서 보기와 지도 보기가 제 버튼을 이 자리에 그린다. */}
         <div ref={setToolbar} className="home-view-tools" />
       </div>
-      {viewMode === "assistants" || viewMode === "map" ? null : <ControlOverview sessions={sessions} onSelectSession={onSelectSession} />}
+      {viewMode === "flow" || viewMode === "cards" ? <ControlOverview sessions={sessions} onSelectSession={onSelectSession} /> : null}
       {viewMode === "assistants" ? (
         <AssistantsView
           snapshot={assistants}
@@ -263,9 +274,23 @@ export function HomeDashboard({
           links={assistantReplyLinks}
           reduceMotion={reduceMotion || minimalEffects}
           toolbar={toolbar}
-          requestedFile={requestedAssistantMail}
-          onRequestShown={onAssistantMailShown}
+          requestedFile={requestedAssistantMail ?? roomMail}
+          onRequestShown={noteMailShown}
           onOpenFlow={() => chooseView("flow")}
+          onOpenRoom={(room) => {
+            openRoom(room);
+            chooseView("rooms");
+          }}
+        />
+      ) : viewMode === "rooms" ? (
+        <RoomsView
+          snapshot={assistants}
+          links={assistantReplyLinks}
+          onOpenMail={(mail) => {
+            // 알림에서 온 것처럼 이번만 비서 보기를 연다.
+            setRoomMail(mail.file);
+            setChosenView("assistants");
+          }}
         />
       ) : viewMode === "map" ? (
         <SystemMapView

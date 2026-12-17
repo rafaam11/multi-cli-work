@@ -17,6 +17,8 @@ export interface SentMailProps {
   /** 비서에게 줄 문구를 복사한다. 못 하면 이유와 함께 거절한다. */
   onCopy(mail: AssistantMail, text: string, link: string | null): Promise<void>;
   onOpenMail(mail: AssistantMail): void;
+  /** 이 일을 나눈 방을 연다. 단톡방이 없는 화면에서는 주지 않는다. */
+  onOpenRoom?(room: string): void;
 }
 
 interface SentCellProps extends Pick<SentMailProps, "now" | "onCopy" | "onOpenMail"> {
@@ -50,13 +52,13 @@ function SentCell({ item, link, now, onCopy, onOpenMail }: SentCellProps) {
 }
 
 /** 같은 말을 받은 비서들의 상태와 답을 나란히 본다. 한 번에 보낸 우편이 한 묶음이다. */
-export function SentMail({ mails, links, now, empty, onCopy, onOpenMail }: SentMailProps) {
+export function SentMail({ mails, links, now, empty, onCopy, onOpenMail, onOpenRoom }: SentMailProps) {
   const groups = useMemo(() => sentGroups(mails), [mails]);
   const { openGroup, justSent } = useCompose();
   if (groups.length === 0) return <p className="orchestra-empty">{empty}</p>;
   return (
     <ul className="orchestra-rows orchestra-sent">
-      {groups.map(({ group, title, when, items }) => (
+      {groups.map(({ group, title, when, room, items }) => (
         <li key={group}>
           <button type="button" className="orchestra-row" aria-expanded={group === openGroup} onClick={() => toggleGroup(group)}>
             <span className="orchestra-pair">
@@ -69,6 +71,7 @@ export function SentMail({ mails, links, now, empty, onCopy, onOpenMail }: SentM
                 {title}
               </span>
               <span className="orchestra-row-route">
+                {room === null ? null : "이어 말함. "}
                 {items.map((item) => `${ASSISTANTS[item.assistant].name} ${sentState(item)}`).join(", ")}
               </span>
             </span>
@@ -82,6 +85,11 @@ export function SentMail({ mails, links, now, empty, onCopy, onOpenMail }: SentM
                   <SentCell key={item.mail.file} item={item} link={links[item.assistant]} now={now} onCopy={onCopy} onOpenMail={onOpenMail} />
                 ))}
               </div>
+              {onOpenRoom ? (
+                <button type="button" className="orchestra-quiet" onClick={() => onOpenRoom(room ?? group)}>
+                  방에서 보기
+                </button>
+              ) : null}
             </div>
           ) : null}
         </li>

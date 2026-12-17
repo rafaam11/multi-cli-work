@@ -64,9 +64,17 @@ afterEach(() => {
 });
 
 const LINKS = { ...DEFAULT_REPLY_LINKS, duet: "https://claude.ai/duet", pickle: null };
-const show = (mails: AssistantMail[], onCopy: SentMailProps["onCopy"] = copyAndOpen) =>
+const show = (mails: AssistantMail[], onCopy: SentMailProps["onCopy"] = copyAndOpen, onOpenRoom?: SentMailProps["onOpenRoom"]) =>
   render(
-    <SentMail mails={mails} links={LINKS} now={NOW.getTime()} empty="아직 보낸 일이 없습니다." onCopy={onCopy} onOpenMail={onOpenMail} />,
+    <SentMail
+      mails={mails}
+      links={LINKS}
+      now={NOW.getTime()}
+      empty="아직 보낸 일이 없습니다."
+      onCopy={onCopy}
+      onOpenMail={onOpenMail}
+      onOpenRoom={onOpenRoom}
+    />,
   );
 const open = () => act(() => toggleGroup(GROUP));
 const cell = (name: string) => screen.getByRole("group", { name });
@@ -163,6 +171,32 @@ describe("보낸 일", () => {
     expect(onOpenMail).toHaveBeenCalledExactlyOnceWith(late);
   });
 
+  it("marks what I said on in a room and leads to that room", () => {
+    const onOpenRoom = vi.fn();
+    show([sent("duet", { parentTask: `${EARLIER}-duet` }), sent("duet", {}, EARLIER)], copyAndOpen, onOpenRoom);
+    const [followUp, first] = screen.getAllByRole("button", { name: /논문 초안/ });
+    expect(followUp).toHaveTextContent("이어 말함");
+    expect(first).not.toHaveTextContent("이어 말함");
+
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "방에서 보기" }));
+    expect(onOpenRoom).toHaveBeenLastCalledWith(EARLIER);
+  });
+
+  it("leads from the first mail to the room it opened", () => {
+    const onOpenRoom = vi.fn();
+    show([sent("duet")], copyAndOpen, onOpenRoom);
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "방에서 보기" }));
+    expect(onOpenRoom).toHaveBeenCalledExactlyOnceWith(GROUP);
+  });
+
+  it("has no way to a room where there is no rooms view", () => {
+    show([sent("duet")]);
+    open();
+    expect(screen.queryByRole("button", { name: "방에서 보기" })).not.toBeInTheDocument();
+  });
+
   describe("in the assistants view", () => {
     const view = (snapshot: AssistantSnapshot) =>
       render(
@@ -175,6 +209,7 @@ describe("보낸 일", () => {
           requestedFile={null}
           onRequestShown={vi.fn()}
           onOpenFlow={vi.fn()}
+          onOpenRoom={vi.fn()}
         />,
       );
     const list = () => within(screen.getByRole("region", { name: "보낸 일" }));
