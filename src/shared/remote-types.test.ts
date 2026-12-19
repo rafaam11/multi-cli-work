@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clipText, parseRemoteClientMessage, REMOTE_PROTOCOL_VERSION } from "./remote-types";
+import { clipText, parseRemoteClientMessage, parseRemoteQuestions, REMOTE_PROTOCOL_VERSION } from "./remote-types";
 
 describe("parseRemoteClientMessage", () => {
   it("accepts every well-formed client message", () => {
@@ -193,5 +193,63 @@ describe("clipText", () => {
   it("does not split a surrogate pair", () => {
     expect(clipText("ab😀", 3)).toBe("ab");
     expect(clipText("ab😀c", 4)).toBe("ab😀");
+  });
+});
+
+describe("choice and plan answers", () => {
+  const base = { type: "answer", sessionId: "s1", generation: 3, requestId: "abcd1234", pendingId: 1 };
+
+  it("parses a choose answer and a plan answer", () => {
+    const choose = { ...base, action: "choose", choices: [{ picks: [2] }, { text: "teal" }] };
+    expect(parseRemoteClientMessage(JSON.stringify(choose))).toEqual(choose);
+    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "choose", choices: [{ picks: [1, 3] }] })))
+      .toEqual({ ...base, action: "choose", choices: [{ picks: [1, 3] }] });
+    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "plan", choice: 3, text: "짧게" })))
+      .toEqual({ ...base, action: "plan", choice: 3, text: "짧게" });
+    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "plan", choice: 1 }))).toEqual({ ...base, action: "plan", choice: 1 });
+  });
+
+  it("rejects malformed choose and plan answers", () => {
+    const { pendingId: _omit, ...noPending } = base;
+    for (const bad of [
+      { ...noPending, action: "choose", choices: [{ picks: [1] }] },
+      { ...base, action: "choose", choices: [] },
+      { ...base, action: "choose", choices: Array.from({ length: 5 }, () => ({ picks: [1] })) },
+      { ...base, action: "choose", choices: [{ picks: [0] }] },
+      { ...base, action: "choose", choices: [{ picks: [5] }] },
+      { ...base, action: "choose", choices: [{ picks: [1, 1] }] },
+      { ...base, action: "choose", choices: [{ picks: [] }] },
+      { ...base, action: "choose", choices: [{ picks: [1], text: "x" }] },
+      { ...base, action: "choose", choices: [{ text: "a\nb" }] },
+      { ...base, action: "choose", choices: [{ text: "" }] },
+      { ...base, action: "choose", choices: [{ picks: [1] }], choice: 1 },
+      { ...base, action: "plan", choice: 4 },
+      { ...base, action: "plan", choice: 3 },
+      { ...base, action: "plan", choice: 1, text: "x" },
+      { ...base, action: "plan", choice: 3, text: "a\tb" },
+      { ...noPending, action: "plan", choice: 2 },
+    ]) expect(parseRemoteClientMessage(JSON.stringify(bad))).toBeNull();
+  });
+});
+
+describe("parseRemoteQuestions", () => {
+  const question = (extra: Record<string, unknown> = {}) => ({
+    question: "Pick a color", header: "Color", multiSelect: false,
+    options: [{ label: "red", description: "r" }, { label: "blue", description: "b" }],
+    ...extra,
+  });
+
+  it("accepts questions within the limits", () => {
+    expect(parseRemoteQuestions([question()])).toEqual([question()]);
+  });
+
+  it("refuses anything over the limits or of the wrong shape", () => {
+    expect(parseRemoteQuestions(Array.from({ length: 5 }, () => question()))).toBeNull();
+    expect(parseRemoteQuestions([question({ options: Array.from({ length: 5 }, (_, i) => ({ label: `o${i}`, description: "" })) })])).toBeNull();
+    expect(parseRemoteQuestions([question({ options: [{ label: "x".repeat(121), description: "" }, { label: "y", description: "" }] })])).toBeNull();
+    expect(parseRemoteQuestions([question({ multiSelect: "no" })])).toBeNull();
+    expect(parseRemoteQuestions([question({ options: [] })])).toBeNull();
+    expect(parseRemoteQuestions([])).toBeNull();
+    expect(parseRemoteQuestions("nope")).toBeNull();
   });
 });

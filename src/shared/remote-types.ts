@@ -78,14 +78,76 @@ export interface RemotePending {
   tool: string | null;
   summary: string | null;
   answerable: boolean;
-  /** 요약이 500자에서 잘렸다. 잘린 요청은 카드로 답하지 않는다. */
+  /** 요약·질문·계획이 상한에서 잘렸다. 잘린 요청은 카드로 답하지 않는다. */
   truncated?: true;
+  /** 창의 종류. 없으면 permission(1단계 호스트). question·plan은 카드에서 고른다(choose·plan 답). */
+  kind?: "permission" | "question" | "plan";
+  /** kind가 question일 때 Claude가 묻는 질문들. 답은 이 순서로 하나씩 보낸다. */
+  questions?: RemoteQuestion[];
+  /** kind가 plan일 때 승인을 기다리는 계획(마크다운). */
+  plan?: string;
 }
 
 /** 승인 요약에서 빈칸으로 바꾸는 글자: 제어 문자, 줄 나눔, 글자 순서를 뒤집거나 숨기는 서식 문자. */
 export const REMOTE_SUMMARY_HIDDEN = /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]/u;
 
-export type RemoteAnswerAction = "approve" | "deny" | "text";
+export type RemoteAnswerAction = "approve" | "deny" | "text" | "choose" | "plan";
+
+/** 선택형 질문 창이 카드에 싣는 상한. 넘으면 잘림 표시가 붙고 카드로 답하지 않는다. */
+export const REMOTE_QUESTION_LIMITS = { questions: 4, options: 4, question: 300, header: 60, label: 120, description: 300 } as const;
+/** 계획 승인 창이 카드에 싣는 계획 본문의 상한. */
+export const REMOTE_PLAN_MAX = 12_000;
+
+/** Claude AskUserQuestion의 질문 하나. */
+export interface RemoteQuestion {
+  question: string;
+  header: string;
+  multiSelect: boolean;
+  options: Array<{ label: string; description: string }>;
+}
+
+/** 질문 하나에 대한 카드의 답: 선택지 번호(1부터, 여러 개 고르기면 여럿) 또는 직접 입력한 한 줄. */
+export type RemoteChoice = { picks: number[] } | { text: string };
+
+function boundedText(value: unknown, max: number): value is string {
+  return typeof value === "string" && value.length <= max;
+}
+
+/** 상한 안의 질문 구조면 그대로 돌려주고, 아니면 null. */
+export function parseRemoteQuestions(value: unknown): RemoteQuestion[] | null {
+  const limits = REMOTE_QUESTION_LIMITS;
+  if (!Array.isArray(value) || value.length < 1 || value.length > limits.questions) return null;
+  const questions: RemoteQuestion[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || !boundedText(item.question, limits.question) || !boundedText(item.header, limits.header)) return null;
+    if (typeof item.multiSelect !== "boolean" || !Array.isArray(item.options)) return null;
+    if (item.options.length < 1 || item.options.length > limits.options) return null;
+    const options: RemoteQuestion["options"] = [];
+    for (const option of item.options) {
+      if (!isRecord(option) || !boundedText(option.label, limits.label) || !boundedText(option.description, limits.description)) return null;
+      options.push({ label: option.label, description: option.description });
+    }
+    questions.push({ question: item.question, header: item.header, multiSelect: item.multiSelect, options });
+  }
+  return questions;
+}
+
+/** 입력칸에 넣는 한 줄. 줄바꿈이 있으면 Enter가 먼저 제출되므로 제어 문자는 받지 않는다. */
+function lineText(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= REMOTE_ANSWER_TEXT_MAX && !/[\x00-\x1f\x7f]/.test(value);
+}
+
+function parseChoice(value: unknown): RemoteChoice | null {
+  if (!isRecord(value)) return null;
+  const keys = Object.keys(value);
+  if (keys.length !== 1) return null;
+  if (keys[0] === "text") return lineText(value.text) ? { text: value.text } : null;
+  if (keys[0] !== "picks" || !Array.isArray(value.picks)) return null;
+  const picks = value.picks;
+  const max = REMOTE_QUESTION_LIMITS.options;
+  if (picks.length < 1 || picks.length > max || new Set(picks).size !== picks.length) return null;
+  return picks.every((pick) => Number.isInteger(pick) && pick >= 1 && pick <= max) ? { picks: picks as number[] } : null;
+}
 /** sent: 키를 넣었다 · stale: 그 대기가 이미 지나갔다 · unsupported: 카드로 답할 수 없는 창 · failed: 넣다가 실패 */
 export type RemoteAnswerResult = "sent" | "stale" | "unsupported" | "failed";
 
@@ -167,7 +229,18 @@ export type RemoteClientMessage =
   | { type: "turn"; sessionId: string }
   // 카드에서 보낸 답(answer-v1). generation은 폰이 본 대기의 attention.generation이다. 답을 못 받으면 같은 requestId로 다시 보낸다.
   // 허용·거절은 카드가 보여 준 요청의 번호(pending.id)를 pendingId로 함께 보낸다.
-  | { type: "answer"; sessionId: string; generation: number; action: RemoteAnswerAction; text?: string; pendingId?: number; requestId: string };
+  // 선택형 질문은 choose(choices, 질문 순서대로), 계획 승인은 plan(choice 1·2·3, 3이면 고칠 점 text)으로 답한다.
+  | {
+      type: "answer";
+      sessionId: string;
+      generation: number;
+      action: RemoteAnswerAction;
+      text?: string;
+      pendingId?: number;
+      choices?: RemoteChoice[];
+      choice?: 1 | 2 | 3;
+      requestId: string;
+    };
 
 /**
  * 새 세션을 어디에 무엇으로 띄울 수 있는지. 숨긴 폴더와 실행 파일이 없는 에이전트는 들어 있지 않다.
@@ -298,10 +371,27 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
           : null;
       }
       const { pendingId } = value;
-      return (action === "approve" || action === "deny") && value.text === undefined &&
-        typeof pendingId === "number" && Number.isSafeInteger(pendingId) && pendingId >= 0
-        ? { type: "answer", sessionId, generation, action, pendingId, requestId }
-        : null;
+      if (typeof pendingId !== "number" || !Number.isSafeInteger(pendingId) || pendingId < 0) return null;
+      if (action === "approve" || action === "deny") {
+        return value.text === undefined && value.choices === undefined && value.choice === undefined
+          ? { type: "answer", sessionId, generation, action, pendingId, requestId }
+          : null;
+      }
+      if (action === "choose") {
+        if (value.text !== undefined || value.choice !== undefined || !Array.isArray(value.choices)) return null;
+        if (value.choices.length < 1 || value.choices.length > REMOTE_QUESTION_LIMITS.questions) return null;
+        const choices = value.choices.map(parseChoice);
+        return choices.every((choice): choice is RemoteChoice => choice !== null)
+          ? { type: "answer", sessionId, generation, action, pendingId, choices, requestId }
+          : null;
+      }
+      if (action === "plan") {
+        const { choice } = value;
+        if (value.choices !== undefined || (choice !== 1 && choice !== 2 && choice !== 3)) return null;
+        if (choice === 3) return lineText(value.text) ? { type: "answer", sessionId, generation, action, pendingId, choice, text: value.text, requestId } : null;
+        return value.text === undefined ? { type: "answer", sessionId, generation, action, pendingId, choice, requestId } : null;
+      }
+      return null;
     }
     case "create":
       if (!text(value.projectId) || typeof value.kind !== "string" || !AGENT_ID_PATTERN.test(value.kind)) return null;
