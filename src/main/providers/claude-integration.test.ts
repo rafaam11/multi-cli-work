@@ -327,6 +327,48 @@ ${options.marker === false ? "" : LINEAR_RECORD_MARKER}
     });
   });
 
+  describe("permission request summary", () => {
+    async function statusOf(payload: Record<string, unknown>) {
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-claude-pending-"));
+      roots.push(root);
+      const integration = await ensureClaudeIntegration(root, process.platform);
+      const env: Record<string, string | undefined> = {
+        ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("MULTI_CLI_WORK_"))),
+        MULTI_CLI_WORK_SESSION_ID: "s-1",
+        MULTI_CLI_WORK_STATUS_DIR: integration.statusDir,
+      };
+      const child = execFileAsync(process.platform === "win32" ? "powershell.exe" : "python3",
+        process.platform === "win32" ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", integration.hookPath] : [integration.hookPath], { env });
+      child.child.stdin?.end(JSON.stringify(payload));
+      await child;
+      return JSON.parse(await fs.readFile(path.join(integration.statusDir, "s-1.json"), "utf8"));
+    }
+
+    it("records the tool and a one-line summary of what it asks to run", async () => {
+      const status = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "echo 한글 😀\nsecond", description: "say hi" } });
+      expect(status).toMatchObject({ status: "awaiting-approval", toolName: "Bash", pendingSummary: "echo 한글 😀 second" });
+    }, 20_000);
+
+    it("falls back through file_path and leaves the summary out when the input has none", async () => {
+      expect(await statusOf({ hook_event_name: "PermissionRequest", tool_name: "Write", tool_input: { file_path: "C:\\x\\made.txt", content: "secret" } }))
+        .toMatchObject({ toolName: "Write", pendingSummary: "C:\\x\\made.txt" });
+      const bare = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: { questions: [] } });
+      expect(bare.toolName).toBe("AskUserQuestion");
+      expect(bare).not.toHaveProperty("pendingSummary");
+    }, 40_000);
+
+    it("cuts the summary at 500 code units without splitting a surrogate pair", async () => {
+      const status = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: `${"a".repeat(499)}😀tail` } });
+      expect(status.pendingSummary).toBe("a".repeat(499));
+    }, 20_000);
+
+    it("adds nothing for other events", async () => {
+      const status = await statusOf({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "ls" } });
+      expect(status).not.toHaveProperty("pendingSummary");
+      expect(status).not.toHaveProperty("toolName");
+    }, 20_000);
+  });
+
   describe("turn records", () => {
     const hookCommand = () => (process.platform === "win32" ? "powershell.exe" : "python3");
     const hookArgs = (hookPath: string) =>

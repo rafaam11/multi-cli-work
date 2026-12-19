@@ -58,6 +58,16 @@ describe("provider status events", () => {
     })).toThrow(/conversation/i);
   });
 
+  it("keeps a valid pendingSummary and drops an invalid one without throwing", () => {
+    const base = { sessionId: "s1", status: "awaiting-approval", event: "PermissionRequest", at: "2026-12-19T00:00:00.000Z" };
+    expect(parseProviderStatusEvent({ ...base, pendingSummary: "npm run build" }).pendingSummary).toBe("npm run build");
+    for (const bad of ["", "x".repeat(501), "a\nb", 3]) {
+      const parsed = parseProviderStatusEvent({ ...base, pendingSummary: bad });
+      expect(parsed.pendingSummary).toBeUndefined();
+      expect(parsed.status).toBe("awaiting-approval");
+    }
+  });
+
   it("rejects unsafe session ids and unknown states", () => {
     expect(() =>
       parseProviderStatusEvent({ sessionId: "../escape", status: "working", event: "Stop", at: "2026-07-11T00:00:00Z" }),

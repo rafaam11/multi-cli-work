@@ -2,6 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { TerminalStatus } from "../../shared/terminal-types";
+import { REMOTE_PENDING_SUMMARY_MAX } from "../../shared/remote-types";
 
 const STATUSES: readonly TerminalStatus[] = [
   "starting",
@@ -26,6 +27,8 @@ export interface ProviderStatusEvent {
   model?: string;
   permissionMode?: string;
   toolName?: string;
+  /** PermissionRequest only: one line of what the tool asks to do (its command, path or URL). */
+  pendingSummary?: string;
 }
 
 export function parseProviderStatusEvent(value: unknown): ProviderStatusEvent {
@@ -71,7 +74,13 @@ export function parseProviderStatusEvent(value: unknown): ProviderStatusEvent {
     ...(typeof record.model === "string" ? { model: record.model } : {}),
     ...(typeof record.permissionMode === "string" ? { permissionMode: record.permissionMode } : {}),
     ...(typeof record.toolName === "string" ? { toolName: record.toolName } : {}),
+    // A bad summary loses only itself: the status change it rides on must still arrive.
+    ...(validSummary(record.pendingSummary) ? { pendingSummary: record.pendingSummary } : {}),
   };
+}
+
+function validSummary(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= REMOTE_PENDING_SUMMARY_MAX && !/[\x00-\x1f\x7f]/.test(value);
 }
 
 function safeStatusFilePath(statusDir: string, sessionId: string): string {

@@ -121,6 +121,23 @@ try {
   if ($inputValue.cwd) { $payload.cwd = [string]$inputValue.cwd }
   if ($inputValue.session_id) { $payload.providerConversationId = [string]$inputValue.session_id }
   if ($inputValue.transcript_path) { $payload.transcriptPath = [string]$inputValue.transcript_path }
+  # What a permission request asks for, so a phone card can show it: the tool and one line of its input.
+  if ($eventName -eq "PermissionRequest") {
+    $toolName = [string]$inputValue.tool_name
+    if ($toolName) { $toolName = [regex]::Replace($toolName, '[\x00-\x1f\x7f]', ' '); $payload.toolName = $toolName.Substring(0, [Math]::Min(200, $toolName.Length)) }
+    $toolInput = $inputValue.tool_input
+    if ($toolInput -is [System.Management.Automation.PSCustomObject]) {
+      foreach ($key in @("command", "file_path", "path", "url", "pattern", "description")) {
+        $candidate = $toolInput.$key
+        if ($candidate -is [string] -and $candidate.Trim()) {
+          $summary = [regex]::Replace($candidate, '[\x00-\x1f\x7f]', ' ')
+          if ($summary.Length -gt 500) { $cut = 500; if ([char]::IsHighSurrogate($summary[$cut - 1])) { $cut-- }; $summary = $summary.Substring(0, $cut) }
+          $payload.pendingSummary = $summary
+          break
+        }
+      }
+    }
+  }
   try {
     [IO.File]::WriteAllText($temp, ($payload | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
     # Another hook may hold the target for a moment; the rename is retried rather than given up.
@@ -285,6 +302,23 @@ try:
     if os.environ.get("MULTI_CLI_WORK_GENERATION"): payload["generation"] = os.environ["MULTI_CLI_WORK_GENERATION"]
     for source, target_key in (("cwd", "cwd"), ("session_id", "providerConversationId"), ("transcript_path", "transcriptPath")):
         if isinstance(value.get(source), str) and value[source]: payload[target_key] = value[source]
+    # What a permission request asks for, so a phone card can show it: the tool and one line of its input.
+    if event == "PermissionRequest":
+        tool = value.get("tool_name")
+        if isinstance(tool, str) and tool: payload["toolName"] = re.sub(r"[\x00-\x1f\x7f]", " ", tool)[:200]
+        tool_input = value.get("tool_input")
+        if isinstance(tool_input, dict):
+            for key in ("command", "file_path", "path", "url", "pattern", "description"):
+                candidate = tool_input.get(key)
+                if isinstance(candidate, str) and candidate.strip():
+                    summary = re.sub(r"[\x00-\x1f\x7f]", " ", candidate)
+                    units = summary.encode("utf-16-le", "surrogatepass")
+                    if len(units) > 1000:
+                        cut = 1000
+                        if 0xD800 <= int.from_bytes(units[cut - 2:cut], "little") <= 0xDBFF: cut -= 2
+                        summary = units[:cut].decode("utf-16-le", "surrogatepass")
+                    payload["pendingSummary"] = summary
+                    break
     fd, temporary = tempfile.mkstemp(prefix=session_id + ".", suffix=".tmp", dir=status_dir)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as output: json.dump(payload, output, separators=(",", ":"))
