@@ -23,7 +23,7 @@ function parseRecord(raw: unknown, sessionId: string, kind: Kind): TurnPromptRec
   if (typeof raw !== "object" || raw === null) return null;
   const r = raw as Record<string, unknown>;
   if (r.sessionId !== sessionId) return null;
-  if (r.provider !== "claude" && r.provider !== "codex") return null;
+  if (r.provider !== "claude" && r.provider !== "codex" && r.provider !== "agy") return null;
   if (typeof r.at !== "string" || Number.isNaN(Date.parse(r.at))) return null;
   if (typeof r.truncated !== "boolean") return null;
   const providerConversationId = stringOrNull(r.providerConversationId);

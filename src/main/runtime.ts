@@ -21,7 +21,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { type AgentDefinition, isCodingAgentId } from "../shared/agent-types";
-import { findAgyConversation } from "./providers/agy-conversation";
+import { findAgyConversation, readAgyConversationLink } from "./providers/agy-conversation";
+import { AGY_JK_MCP_SCRIPT_ENV, AGY_LINK_DIR_ENV, ensureAgyIntegration } from "./providers/agy-integration";
 import type { AgentsSnapshot, ProviderAvailability } from "../shared/api-types";
 import type { TerminalEvent } from "../shared/terminal-types";
 import { notificationsMuted, type AppSettings, type AppSettingsPatch, type NotifiableStatus } from "../shared/settings-types";
@@ -271,6 +272,8 @@ export async function createDesktopRuntime(
   // A /theme picked mid-run (a colour-blind preset, a custom theme) reaches the next session too.
   const stopWatchingClaudeSettings = watchUserClaudeSettings(userClaudeConfigDir, syncClaudeTheme);
   const codexIntegration = await ensureCodexIntegration({ userData });
+  // The app's agy plugin (`~/.gemini/config/plugins/multi-cli-work`): jk, conversation link, brief, turns.
+  await ensureAgyIntegration().catch((error) => console.error("Failed to write the Antigravity plugin", error));
   const shellIntegrationPath = process.platform === "win32" ? await ensurePowerShellIntegration(userData) : undefined;
   const sessionWorkspaceReader = new SessionWorkspaceReader();
   const titleReader = new SessionTitleReader();
@@ -426,6 +429,7 @@ export async function createDesktopRuntime(
       }) as RestartableTerminalWorkerTransport,
   );
   const sessionTurnDir = path.join(userData, "session-turns");
+  const agyLinkDir = path.join(userData, "agy-links");
   const sessionEnvironment = prependPath(
     {
       ...providerEnvironment,
@@ -433,6 +437,8 @@ export async function createDesktopRuntime(
       MULTI_CLI_WORK_ACTIVITY_DIR: path.join(userData, "activity-events"),
       // Claude 상태 훅이 Linear 기록 리마인드의 기준 HEAD를 세션별로 적는 곳(local-data.md).
       MULTI_CLI_WORK_LINEAR_STATE_DIR: path.join(userData, "session-linear"),
+      // The app's agy plugin names each session's conversation here (agy-integration.ts).
+      [AGY_LINK_DIR_ENV]: agyLinkDir,
       ...(settingsService.current().handoff.turnRecord ? { MULTI_CLI_WORK_TURN_DIR: sessionTurnDir } : {}),
       [CONTROL_PIPE_ENV]: controlPipeName,
       [CONTROL_TOKEN_ENV]: controlToken,
@@ -441,6 +447,10 @@ export async function createDesktopRuntime(
   );
   // An inherited value (app launched inside another instance's terminal) must not survive when recording is off.
   if (!settingsService.current().handoff.turnRecord) delete sessionEnvironment.MULTI_CLI_WORK_TURN_DIR;
+  // The same for what is set per launch only when it applies: the brief of a folder in a work
+  // project, the jk server of an agy session that is offered it.
+  delete sessionEnvironment.MULTI_CLI_WORK_PROJECT_BRIEF;
+  delete sessionEnvironment[AGY_JK_MCP_SCRIPT_ENV];
   const indicators = new SessionIndicatorTracker();
   // `claude remote-control` 패인의 출력에서 서버 상태를 읽어 칩과 폴더 머리줄 버튼에 내보낸다.
   const remoteControl = new RemoteControlMonitor({
@@ -564,6 +574,11 @@ export async function createDesktopRuntime(
             version: app.getVersion(),
           })
         : [],
+    // agy takes MCP servers only from plugins; the app's plugin starts jk where this names its script.
+    extraLaunchEnv: (agent): Record<string, string> =>
+      agent.id === "agy" && controlCli.mcpScriptPath && settingsService.current().general.jkMcp
+        ? { [AGY_JK_MCP_SCRIPT_ENV]: controlCli.mcpScriptPath, MULTI_CLI_WORK_VERSION: app.getVersion() }
+        : {},
     toolSessionCwd: () => os.homedir(),
     codexProfileName: codexIntegration.profileName,
     readTitle: (session, agent, transcriptPath) =>
@@ -596,8 +611,12 @@ export async function createDesktopRuntime(
     idFactory: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
     autoResumeEnabled: () => settingsService.current().general.autoResumeSessions,
-    findConversation: (session, _agent, since, claimed) =>
-      findAgyConversation({ cwd: session.cwd, since, claimed }),
+    // The plugin's hooks name the conversation exactly; the folder search covers agy without the plugin.
+    findConversation: async (session, _agent, since, claimed) => {
+      const linked = await readAgyConversationLink(agyLinkDir, session.id, since);
+      if (linked) return linked === session.providerConversationId ? null : linked;
+      return session.providerConversationId ? null : findAgyConversation({ cwd: session.cwd, since, claimed });
+    },
     hasProviderConversation: async (session, agent, conversationId) =>
       agent.titleSource !== "claude-transcript" ||
       (await findClaudeTranscript(

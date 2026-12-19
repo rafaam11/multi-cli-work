@@ -150,6 +150,11 @@ export interface TerminalCoordinatorOptions {
   getWorkProjectBrief?(projectId: string, launch: { sessionId: string; agentId: AgentId }): Promise<string | null>;
   /** Arguments the app adds to an agent session's launch — the jk MCP server's config. */
   extraLaunchArgs?(agent: AgentDefinition, sessionId: string): Promise<string[]>;
+  /**
+   * Environment the app adds to an agent session — for Antigravity, which takes no per-session MCP
+   * config, where the jk MCP server is (read by the app's agy plugin).
+   */
+  extraLaunchEnv?(agent: AgentDefinition): Record<string, string>;
   /** Null when a session names an agent the user has since removed from `agents.json`. */
   getAgent(agentId: AgentId): AgentDefinition | null;
   toolSessionCwd(): string;
@@ -1002,6 +1007,7 @@ export class TerminalCoordinator {
           // Antigravity asks the terminal whether it takes status reports and gets no answer from a
           // PTY, so it is told outright. Only the session's agent reads it.
           ...(agent.statusAdapter === "osc7501" && !input.tool ? { AGY_CLI_OSC7501: "on" } : {}),
+          ...(input.tool ? {} : this.options.extraLaunchEnv?.(agent)),
         },
         cols: input.cols,
         rows: input.rows,
@@ -1186,9 +1192,10 @@ export class TerminalCoordinator {
   }
 
   /**
-   * Links each live session of an agent that names its conversation by no hook to the conversation
-   * it is having. A session that already has one, or whose agent is not such a CLI, is skipped, so
-   * the poll costs nothing once every session is linked.
+   * Links each live session of an agent the coordinator does not hear from through Claude's or
+   * Codex's hooks to the conversation it is having. A linked session is asked too, so a conversation
+   * switched inside the CLI (`/resume`) follows; `findConversation` answers null when it has nothing
+   * newer than what the session holds.
    */
   async refreshConversations(): Promise<void> {
     if (this.conversationPoll) return this.conversationPoll;
@@ -1196,7 +1203,7 @@ export class TerminalCoordinator {
     if (!find) return;
     this.conversationPoll = (async () => {
       for (const session of this.list()) {
-        if (session.providerConversationId || session.pid === null || session.status === "exited" || session.status === "error") continue;
+        if (session.pid === null || session.status === "exited" || session.status === "error") continue;
         const agent = this.options.getAgent(session.kind);
         const since = this.launchedAt.get(session.id);
         const generation = this.generations.get(session.id);
@@ -1210,10 +1217,10 @@ export class TerminalCoordinator {
           this.reportAsyncError("Session conversation lookup failed", error);
           continue;
         }
-        if (!id) continue;
+        if (!id || id === session.providerConversationId) continue;
         this.enqueueEvent(async () => {
           const view = this.views.get(session.id);
-          if (!view || view.providerConversationId || this.generations.get(view.id) !== generation ||
+          if (!view || view.providerConversationId === id || this.generations.get(view.id) !== generation ||
             this.removedSessionIds.has(view.id)) return;
           view.providerConversationId = id;
           view.updatedAt = this.options.now();

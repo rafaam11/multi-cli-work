@@ -42,7 +42,7 @@ function replyMatchesPrompt(prompt: TurnPromptRecord | null, reply: TurnReplyRec
 }
 
 function fallbackProvider(kind: string): TurnProvider | null {
-  return kind === "claude" || kind === "codex" ? kind : null;
+  return kind === "claude" || kind === "codex" || kind === "agy" ? kind : null;
 }
 
 export function buildSessionRecord(

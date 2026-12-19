@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { agyWorkspaceUris, findAgyConversation, parseAgyExitConversationId } from "./agy-conversation";
+import { agyWorkspaceUris, findAgyConversation, parseAgyExitConversationId, readAgyConversationLink } from "./agy-conversation";
 
 const ID = "7329149a-9d3c-4427-9db2-3e20316397e4";
 const OTHER = "11111111-2222-4333-8444-555555555555";
@@ -21,6 +21,24 @@ describe("parseAgyExitConversationId", () => {
 
   it("finds nothing in output without a footer", () => {
     expect(parseAgyExitConversationId("agy --conversation=not-a-uuid\n> hello")).toBeNull();
+  });
+});
+
+describe("readAgyConversationLink", () => {
+  it("reads the conversation the plugin wrote for this session since it launched", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-agy-link-"));
+    try {
+      await fs.writeFile(path.join(dir, "session-1.json"), JSON.stringify({ conversationId: ID.toUpperCase(), generation: "g", at: "t" }));
+      expect(await readAgyConversationLink(dir, "session-1", Date.now() - 1_000)).toBe(ID);
+      // Written before this launch: the conversation of an earlier run, not necessarily this one.
+      expect(await readAgyConversationLink(dir, "session-1", Date.now() + 60_000)).toBeNull();
+      expect(await readAgyConversationLink(dir, "session-2", 0)).toBeNull();
+      expect(await readAgyConversationLink(dir, "../session-1", 0)).toBeNull();
+      await fs.writeFile(path.join(dir, "session-3.json"), JSON.stringify({ conversationId: "not-a-uuid" }));
+      expect(await readAgyConversationLink(dir, "session-3", 0)).toBeNull();
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

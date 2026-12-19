@@ -8,9 +8,10 @@ test.skip(process.platform !== "win32", "Windows cmd shim for the fake agy");
 
 /**
  * A fake Antigravity CLI that speaks the OSC 7501 status protocol the real one does (agy 1.6.1), but
- * only when the app turns it on, and prints the real exit footer. Drives the whole path: launch
- * arguments, PTY parsing in the worker, title and status in the renderer, and the conversation link
- * that a later resume uses.
+ * only when the app turns it on, and prints the real exit footer. Like agy, it runs the SessionStart
+ * hook of the app's plugin (`cmd /c` in the plugin folder, the event on stdin). Drives the whole path:
+ * the plugin the app writes, launch arguments and environment, PTY parsing in the worker, title and
+ * status in the renderer, the conversation link from the hook, and the resume that uses it.
  */
 test("Antigravity reports status and title over OSC 7501 and resumes its conversation", async () => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-agy-status-"));
@@ -18,14 +19,22 @@ test("Antigravity reports status and title over OSC 7501 and resumes its convers
   const bin = path.join(root, "bin");
   const projectId = "11111111-1111-4111-8111-111111111111";
   const conversationId = "7329149a-9d3c-4427-9db2-3e20316397e4";
+  const geminiConfig = path.join(root, "gemini-config");
+  const pluginDir = path.join(geminiConfig, "plugins", "multi-cli-work");
   const now = new Date().toISOString();
   await fs.mkdir(bin);
   await fs.writeFile(path.join(root, "projects.json"), JSON.stringify({ schemaVersion: 1, updatedAt: now, projects: {
     [projectId]: { id: projectId, rootPath: root, displayName: "Agy Status", sources: ["manual"], providerRefs: { claude: [], codex: [] }, status: null, memo: "", tracks: [], hidden: false, order: 0, createdAt: now, updatedAt: now },
   } }));
   await fs.writeFile(path.join(bin, "fake-agy.cjs"), `
-const fs = require('node:fs'), path = require('node:path');
+const fs = require('node:fs'), path = require('node:path'), childProcess = require('node:child_process');
 fs.appendFileSync(${JSON.stringify(path.join(root, "argv.txt"))}, JSON.stringify(process.argv.slice(2)) + '\\n');
+fs.writeFileSync(${JSON.stringify(path.join(root, "agy-env.json"))}, JSON.stringify({ jk: process.env.MULTI_CLI_WORK_JK_MCP_SCRIPT || null, links: process.env.MULTI_CLI_WORK_AGY_LINK_DIR || null }));
+const pluginDir = path.join(process.env.MULTI_CLI_WORK_GEMINI_CONFIG_DIR, 'plugins', 'multi-cli-work');
+const hooks = JSON.parse(fs.readFileSync(path.join(pluginDir, 'hooks.json'), 'utf8'))['multi-cli-work'];
+const started = childProcess.spawnSync('cmd', ['/c', hooks.SessionStart[0].command], { cwd: pluginDir, encoding: 'utf8', timeout: 20000,
+  input: JSON.stringify({ conversationId: '${conversationId}', hookEventName: 'SessionStart', cwd: process.cwd() }) });
+fs.appendFileSync(${JSON.stringify(path.join(root, "hook-out.txt"))}, String(started.stdout).trim() + '\\n');
 const on = process.env.AGY_CLI_OSC7501 === 'on';
 const b64 = (text) => Buffer.from(text).toString('base64');
 const report = (fields) => { if (on) process.stdout.write('\\u001b]7501;' + fields + ':app=antigravity\\u0007'); };
@@ -62,6 +71,7 @@ process.stdin.on('data', (chunk) => {
     MULTI_CLI_WORK_WORKTREES_PATH: path.join(root, "worktrees.json"),
     MULTI_CLI_WORK_CLAUDE_CONFIG_DIR: path.join(root, "claude-config"), MULTI_CLI_WORK_PR_REVIEWS_PATH: path.join(root, "reviews.json"),
     MULTI_CLI_WORK_WORKSPACE_PATH: path.join(root, "workspace.json"), MULTI_CLI_WORK_PROJECT_TAGS_PATH: path.join(root, "tags.json"),
+    MULTI_CLI_WORK_GEMINI_CONFIG_DIR: geminiConfig,
   } });
   const app = await launch();
   try {
@@ -76,6 +86,16 @@ process.stdin.on('data', (chunk) => {
     // The sign-in check at start-up is not a question for the user.
     await expect.poll(status).toBe("idle");
     expect(JSON.parse((await fs.readFile(path.join(root, "argv.txt"), "utf8")).trim())).toEqual(["--dangerously-skip-permissions"]);
+    // The app wrote its plugin; the session got the jk server and the link folder; the hook linked
+    // the conversation while agy still runs, before any exit footer.
+    const mcp = JSON.parse(await fs.readFile(path.join(pluginDir, "mcp_config.json"), "utf8"));
+    expect(mcp.mcpServers.jk.env).toEqual({ ELECTRON_RUN_AS_NODE: "1" });
+    const agyEnv = JSON.parse(await fs.readFile(path.join(root, "agy-env.json"), "utf8"));
+    expect(agyEnv.jk).toMatch(/jk-mcp\.js$/);
+    expect(agyEnv.links).toBe(path.join(userData, "agy-links"));
+    expect(JSON.parse((await fs.readFile(path.join(root, "hook-out.txt"), "utf8")).trim())).toEqual({});
+    await expect.poll(() => page.evaluate(async (id) => (await window.multiCliWork.terminals.list()).find((item) => item.id === id)?.providerConversationId, session.id))
+      .toBe(conversationId);
 
     await page.evaluate(async (id) => window.multiCliWork.terminals.write(id, "hello\r"), session.id);
     await expect.poll(status).toBe("awaiting-input");
@@ -91,7 +111,13 @@ process.stdin.on('data', (chunk) => {
     await expect.poll(async () => (await fs.readFile(path.join(root, "argv.txt"), "utf8")).trim().split("\n").length).toBe(2);
     const resumed = (await fs.readFile(path.join(root, "argv.txt"), "utf8")).trim().split("\n")[1];
     expect(JSON.parse(resumed)).toEqual(["--conversation", conversationId, "--dangerously-skip-permissions"]);
+    // The resumed agy runs its SessionStart hook too; the app is closed once it has.
+    await expect.poll(async () => (await fs.readFile(path.join(root, "hook-out.txt"), "utf8")).trim().split("\n").length).toBe(2);
   } finally {
+    // The resumed agy still runs: answer the quit confirmation the hidden window would wait on.
+    await app.evaluate(({ dialog }) => {
+      dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false });
+    }).catch(() => undefined);
     await app.close();
     await fs.rm(root, { recursive: true, force: true }).catch(() => undefined);
   }

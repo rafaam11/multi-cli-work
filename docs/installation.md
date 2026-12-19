@@ -31,8 +31,12 @@ chmod +x Multi-CLI-Work-x.y.z-linux-x64.AppImage
 
 ## 에이전트 CLI는 따로 설치한다
 
-앱은 터미널을 띄우는 쪽이고, Claude Code와 Codex CLI 자체는 포함하지 않는다. PATH에서 찾지 못한
-에이전트는 실행 버튼이 `미설치`로 비활성화된다. Linux GUI에서만 못 찾는다면 PATH 탐색
+앱은 터미널을 띄우는 쪽이고, Claude Code·Codex CLI·Antigravity CLI(`agy`) 자체는 포함하지 않는다.
+PATH에서 찾지 못한 에이전트는 실행 버튼이 `미설치`로 비활성화된다. Windows의 agy는 PATH에 없어도
+설치 기본 위치 `%LOCALAPPDATA%\agy\bin\agy.exe`를 찾는다. agy는 승인 없이 도구를 쓰는
+`--dangerously-skip-permissions`로 띄우고, 앱 시작 때 agy 사용자 설정 폴더에 앱 전용 플러그인
+(`~/.gemini/config/plugins/multi-cli-work/`)을 써서 jk 도구·대화 연결·업무 프로젝트 브리프를 붙인다
+([로컬 데이터](local-data.md#외부-설정에-남기는-것)). Linux GUI에서만 못 찾는다면 PATH 탐색
 동작을 [로컬 데이터와 플랫폼 동작](local-data.md#플랫폼별-동작)에서 확인한다.
 
 ## 업데이트

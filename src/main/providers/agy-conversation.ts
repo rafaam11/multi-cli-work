@@ -5,9 +5,10 @@ import { pathToFileURL } from "node:url";
 import { stripTerminalControls } from "../../shared/terminal-text";
 
 /**
- * Antigravity CLI mints its own conversation id and has no hook to tell the app what it is. Two things
- * do: the resume command it prints when it exits, and the conversation file it creates on the first
- * prompt, `~/.gemini/antigravity-cli/conversations/<id>.db`, which records the workspace folder.
+ * Antigravity CLI mints its own conversation id. The app's agy plugin reports it from its hooks
+ * (`readAgyConversationLink`); without the plugin, two things still tell: the resume command agy
+ * prints when it exits, and the conversation file it creates on the first prompt,
+ * `~/.gemini/antigravity-cli/conversations/<id>.db`, which records the workspace folder.
  */
 
 export const AGY_CONVERSATIONS_DIR = path.join(os.homedir(), ".gemini", "antigravity-cli", "conversations");
@@ -69,6 +70,26 @@ function varint(value: number): Buffer {
 function containsFolderUri(content: Buffer, uri: string): boolean {
   const text = Buffer.from(uri, "utf8");
   return content.includes(Buffer.concat([varint(text.length), text]));
+}
+
+/**
+ * The conversation the app's agy plugin last saw this session have (`agy-integration.ts`), if it
+ * wrote that since the session launched. Exact, unlike the folder search below: the hook knows its
+ * own session.
+ */
+export async function readAgyConversationLink(dir: string, sessionId: string, since: number): Promise<string | null> {
+  if (!/^[a-zA-Z0-9-]+$/.test(sessionId)) return null;
+  const file = path.join(dir, `${sessionId}.json`);
+  try {
+    const stat = await fs.stat(file);
+    if (stat.mtimeMs < since - SINCE_SLACK_MS) return null;
+    const value = JSON.parse(await fs.readFile(file, "utf8")) as { conversationId?: unknown };
+    return typeof value.conversationId === "string" && new RegExp(`^${UUID}$`, "i").test(value.conversationId)
+      ? value.conversationId.toLowerCase()
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface FindAgyConversationInput {

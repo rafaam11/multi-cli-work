@@ -3,7 +3,7 @@ import type { TerminalStatus } from "./terminal-types";
 export const LOCAL_HANDOFF_FORMAT = "multi-cli-work-local-handoff" as const;
 export const LOCAL_HANDOFF_VERSION = 1 as const;
 
-export type TurnProvider = "claude" | "codex";
+export type TurnProvider = "claude" | "codex" | "agy";
 
 interface TurnRecordBase {
   sessionId: string;

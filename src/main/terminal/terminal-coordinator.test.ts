@@ -120,6 +120,7 @@ async function coordinator(
     marks?: SessionMarksGateway;
     now?: () => string;
     findConversation?: import("./terminal-coordinator").TerminalCoordinatorOptions["findConversation"];
+    extraLaunchEnv?: import("./terminal-coordinator").TerminalCoordinatorOptions["extraLaunchEnv"];
   } = {},
 ) {
   const onCodexStatus = vi.fn();
@@ -127,6 +128,7 @@ async function coordinator(
     onCodexStatus,
     ...(extra.marks ? { marks: extra.marks } : {}),
     ...(extra.findConversation ? { findConversation: extra.findConversation, titlePollMs: 10 } : {}),
+    ...(extra.extraLaunchEnv ? { extraLaunchEnv: extra.extraLaunchEnv } : {}),
     getLaunchProfile,
     ...(hasProviderConversation
       ? { hasProviderConversation: (_session, _agent, conversationId) => hasProviderConversation(conversationId) }
@@ -1049,6 +1051,15 @@ describe("TerminalCoordinator", () => {
     expect(worker.create.mock.calls[0][0].env).not.toHaveProperty("AGY_CLI_OSC7501");
   });
 
+  it("adds the environment the app gives an agent session, and none to a tool shell", async () => {
+    const root = await tempRoot();
+    const extraLaunchEnv = vi.fn((agent: { id: string }): Record<string, string> =>
+      (agent.id === "agy" ? { MULTI_CLI_WORK_JK_MCP_SCRIPT: "C:\\bin\\jk-mcp.js" } : {}));
+    const { instance, worker } = await coordinator(root, undefined, undefined, undefined, undefined, undefined, undefined, { extraLaunchEnv });
+    await instance.create({ projectId: "project-1", kind: "agy", cols: 80, rows: 24 });
+    expect(worker.create.mock.calls[0][0].env).toMatchObject({ MULTI_CLI_WORK_JK_MCP_SCRIPT: "C:\\bin\\jk-mcp.js" });
+  });
+
   it("links an Antigravity conversation from its exit footer and resumes it", async () => {
     const root = await tempRoot();
     const first = await coordinator(root);
@@ -1084,7 +1095,7 @@ describe("TerminalCoordinator", () => {
   it("links a running Antigravity session to the conversation file it wrote", async () => {
     const root = await tempRoot();
     const id = "7329149a-9d3c-4427-9db2-3e20316397e4";
-    const findConversation = vi.fn(async () => id);
+    const findConversation = vi.fn(async (_session: { providerConversationId: string | null }) => id);
     const { instance } = await coordinator(root, undefined, undefined, undefined, undefined, undefined, undefined, { findConversation });
     await instance.create({ projectId: "project-1", kind: "agy", cols: 80, rows: 24 });
 
@@ -1098,9 +1109,19 @@ describe("TerminalCoordinator", () => {
     await instance.flush();
     const stored = await readAppState({ statePath: path.join(root, "state.json") });
     expect(stored.state.sessions["session-1"].providerConversationId).toBe(id);
-    const calls = findConversation.mock.calls.length;
+    // A linked session is still asked, and a conversation switched inside agy (`/resume`) follows.
+    const events: string[] = [];
+    instance.onEvent((event) => { if (event.type === "created") events.push(event.session.providerConversationId ?? ""); });
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(findConversation.mock.calls.length).toBe(calls);
+    expect(events).toEqual([]);
+    const switched = "0b6f1c7e-1111-4222-8333-444455556666";
+    const heldWhenAsked: (string | null)[] = [];
+    findConversation.mockImplementation(async (session: { providerConversationId: string | null }) => {
+      heldWhenAsked.push(session.providerConversationId);
+      return switched;
+    });
+    await until(() => instance.list()[0].providerConversationId === switched, "the switched conversation");
+    expect(heldWhenAsked[0]).toBe(id);
     await instance.shutdown();
   });
 

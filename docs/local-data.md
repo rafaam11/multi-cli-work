@@ -44,8 +44,9 @@
 | `project-briefs/` | 업무 프로젝트 브리프. Claude 세션 시작 훅이 읽어 초기 컨텍스트로 넣는다 |
 | `hooks/` | Claude 상태 훅 스크립트 (`claude-status.ps1` 또는 `claude-status.py`) |
 | `provider-hooks/` | Codex 세션 시작 훅 스크립트 (`codex-session-start.cjs`) |
+| `agy-links/` | 앱의 agy 플러그인 훅이 세션마다 쓰는 `<sessionId>.json`(지금 대화 id·세대·시각). 앱은 세션이 실행된 뒤에 쓰인 것만 읽어 세션을 대화에 연결한다 |
 | `provider-status/` | 훅이 남기는 세션별 상태 파일. 임시 파일에서 원자적으로 교체된다 |
-| `session-turns/` | 세션별 마지막 요청(`<sessionId>.prompt.json`)과 답변(`<sessionId>.reply.json`). Claude·Codex 훅이 남긴다. 요청은 4,000자, 답변은 12,000자까지만 남기고 임시 파일에서 원자적으로 교체된다. 사라진 세션의 파일은 14일 뒤 지운다 |
+| `session-turns/` | 세션별 마지막 요청(`<sessionId>.prompt.json`)과 답변(`<sessionId>.reply.json`). Claude·Codex 훅과 앱의 agy 플러그인이 남긴다. 요청은 4,000자, 답변은 12,000자까지만 남기고 임시 파일에서 원자적으로 교체된다. 사라진 세션의 파일은 14일 뒤 지운다 |
 | `handoff/local.json` | 세션별 마지막 턴과 git 요약(브랜치·HEAD·변경 파일 50개까지·ahead/behind·origin, 주소의 사용자 정보는 지움). 턴 파일과 git에서 다시 만들 수 있는 캐시다. 닫힌 세션은 14일 보존하고 최대 200개 |
 | `handoff/published.json` | Drive에 마지막으로 올린 내용의 해시 캐시. 바뀐 파일만 다시 올리는 데 쓴다. 지워도 되고, 지우면 다음 발행 때 전부 다시 올린다 |
 | `claude-settings.json` | 위 훅만 얹은 Claude 설정 오버레이 |
@@ -129,6 +130,7 @@
 | 경로 | 내용 |
 |---|---|
 | `~/.codex/multi-cli-work.config.toml` | Codex 프로파일 레이어. 앱이 띄운 세션만 이 프로파일을 쓰므로 사용자의 기존 Codex 설정은 건드리지 않는다 |
+| `~/.gemini/config/plugins/multi-cli-work/` | Antigravity(agy) 플러그인. 앱이 시작할 때마다 다시 쓴다. SessionStart·Stop 훅(대화 연결, 업무 프로젝트 브리프, 턴 기록)과 jk MCP 서버를 담는다. 앱이 띄운 agy 세션(환경 변수 `MULTI_CLI_WORK_SESSION_ID`)에서만 동작하고, 앱 밖에서 띄운 agy에서는 아무것도 하지 않으며 도구도 내놓지 않는다. 사용자의 `mcp_config.json`·`config.json`은 건드리지 않는다. 지우면 다음 시작 때 다시 생긴다 |
 
 Claude 쪽도 같은 원칙이다. 사용자의 `~/.claude/settings.json`을 고치지 않고, `userData`에 둔
 오버레이를 앱이 띄운 세션에만 지정한다.
