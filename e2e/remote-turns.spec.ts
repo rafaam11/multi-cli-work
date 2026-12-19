@@ -115,7 +115,7 @@ test("a paired device reads the last turn and gets an answer result", async () =
     socket.send(JSON.stringify({ type: "turn", sessionId: id }));
     await expect.poll(() => received.find((message) => message.type === "turn")?.turn?.prompt?.text).toBe(prompt);
 
-    socket.send(JSON.stringify({ type: "answer", sessionId: id, generation: 0, action: "approve", requestId: "e2e-answer-1" }));
+    socket.send(JSON.stringify({ type: "answer", sessionId: id, generation: 0, action: "approve", pendingId: 1, requestId: "e2e-answer-1" }));
     await expect.poll(() => received.find((message) => message.type === "answered"))
       .toEqual({ type: "answered", requestId: "e2e-answer-1", sessionId: id, result: "stale" });
   } finally {

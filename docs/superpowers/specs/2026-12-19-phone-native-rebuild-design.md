@@ -105,7 +105,7 @@
 |---|---|
 | `turns-v1` | `RemoteSessionSummary`에 마지막 요청·답의 앞부분(각 300자)을 싣고, `turn` 요청에 전문을 답한다. 원천은 v1.65.0 턴 기록(`src/main/handoff/session-snapshot.ts`, `LocalSessionRecord.lastPrompt`·`lastReply`) |
 | `pending-v1` | 승인 대기 중인 요청의 도구 이름과 요약(명령 한 줄, 파일 경로)을 싣는다. `claude-integration.ts`·`codex-integration.ts`의 PermissionRequest 훅이 `tool_input`을 남기도록 고친다 |
-| `answer-v1` | 폰 → PC `answer {sessionId, generation, action: approve·deny·text, text?, requestId}`. PC는 세션이 아직 같은 대기 상태(`attention.generation`)일 때만 키를 넣고, 결과(`answered`: 넣음·이미 지나감·실패)를 돌려준다. 같은 `requestId`는 한 번만 처리한다 |
+| `answer-v1` | 폰 → PC `answer {sessionId, generation, action: approve·deny·text, text?, pendingId?, requestId}`. PC는 세션이 아직 같은 대기 상태(`attention.generation`)일 때만 키를 넣고, 결과(`answered`: 넣음·이미 지나감·카드로 못 답함·실패)를 돌려준다. 같은 기기의 같은 `requestId`는 한 번만 처리하고, 한 대기에는 답을 하나만 받는다. 허용·거절은 카드가 보여 준 요청 번호(`pending.id`)를 `pendingId`로 보내야 하고, 그 요청이 바뀌었거나 사람이 터미널에 입력해 지워졌으면 지나감이다. 글 답은 턴이 끝나 입력창이 열린 경우에만 넣는다(MCP 양식 같은 대화 상자에는 넣지 않는다). 요약이 없거나 잘린 요청은 카드로 답하지 않는다 |
 
 - 키 대응: 허용 = `1`, 거절 = `Esc`. Claude는 아래 실기 확인으로 확정했다. Codex는 뒤 단계에서 확인한다.
 - 글 답은 지금 입력 패널과 같은 방식(붙여넣기 뒤 Enter 따로)으로 넣는다(`mobile/terminal-input.ts`).
