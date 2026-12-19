@@ -124,6 +124,17 @@ class HostLinkTest {
     }
 
     @Test
+    fun checksAnOpenConnectionWhenTheNetworkChanges() {
+        // Wi-Fi to mobile data while the app is open: the old socket can look open and be dead.
+        val socket = openLink()
+        link.networkAvailable()
+        assertEquals("list", Json.parseToJsonElement(socket.sent.last()).jsonObject["type"]!!.jsonPrimitive.content)
+        scheduler.advance(5000)
+        assertEquals(1000, socket.closedWith)
+        assertEquals(2, factory.sockets.size)
+    }
+
+    @Test
     fun keepsALiveConnectionThatAnswers() {
         val socket = openLink()
         link.foregrounded()

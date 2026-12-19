@@ -51,7 +51,25 @@ class ConnectionsTest {
         connections.release("ui")
         assertTrue(factory.sockets.all { it.closedWith == null })
         connections.release("service")
+        // The last owner let go: the links close after a short wait.
+        assertTrue(factory.sockets.all { it.closedWith == null })
+        scheduler.advance(Connections.RELEASE_GRACE_MS)
         assertTrue(factory.sockets.all { it.closedWith == 1000 })
+    }
+
+    @Test
+    fun keepsTheLinksWhenTheScreenComesRightBack() {
+        // Folding the phone recreates the screen: it lets go and takes the connections again at once.
+        val connections = connections()
+        connections.acquire("ui")
+        welcome(0, "work")
+        connections.release("ui")
+        connections.hostsChanged()   // the new screen reads the PC list before it takes the connections
+        connections.acquire("ui")
+        scheduler.advance(Connections.RELEASE_GRACE_MS * 2)
+        assertEquals(2, factory.sockets.size)
+        assertTrue(factory.sockets.all { it.closedWith == null })
+        assertEquals(HostLink.State.OPEN, connections.board.value.host("work")!!.link)
     }
 
     @Test

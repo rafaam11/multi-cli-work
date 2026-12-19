@@ -1100,6 +1100,22 @@ describe("PhoneApp embedded in the native app", () => {
     expect(attachedIds()).toEqual(["s1", "s2"]);
   });
 
+  it("lets go of the session when the native app clears the hash, and takes it again", async () => {
+    // The native app clears the hash a while after its terminal leaves the screen: the PC gets its size back.
+    embed("#session=s1");
+    attached("s1");
+    act(() => {
+      window.location.hash = "";
+    });
+    await waitFor(() => expect(sentOf("detach")).toEqual([{ type: "detach", sessionId: "s1" }]));
+    expect(sentOf("releaseSize")).toEqual([{ type: "releaseSize", sessionId: "s1" }]);
+    expect(shell().leaveTerminal).not.toHaveBeenCalled();
+    act(() => {
+      window.location.hash = "#session=s1";
+    });
+    await waitFor(() => expect(attachedIds()).toEqual(["s1", "s1"]));
+  });
+
   it("hands the screen back to the native app when the session goes away", async () => {
     embed("#session=s1");
     receive({ type: "removed", sessionId: "s1" });

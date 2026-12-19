@@ -87,11 +87,17 @@ class HostLink(
     }
 
     /** 네트워크(Tailscale 포함)가 다시 잡혔다. 기다리던 재연결을 당겨 바로 붙는다. */
+    /** 통신망이 (다시) 생겼다. 기다리던 재연결은 당기고, 열린 연결은 옛 망에서 죽었을 수 있어 확인한다. */
     fun networkAvailable() {
-        if (state != State.RETRYING) return
-        scheduler.cancel(retry)
-        backoff.reset()
-        connect()
+        when (state) {
+            State.RETRYING -> {
+                scheduler.cancel(retry)
+                backoff.reset()
+                connect()
+            }
+            State.OPEN -> checkAlive()
+            State.CONNECTING, State.STOPPED -> Unit
+        }
     }
 
     /**
@@ -101,14 +107,17 @@ class HostLink(
     fun foregrounded() {
         when (state) {
             State.RETRYING -> networkAvailable()
-            State.OPEN -> {
-                if (wakeMark != null) return
-                wakeMark = received
-                send(buildJsonObject { put("type", "list") })
-                scheduler.postDelayed(wakeCheck, WAKE_CHECK_MS)
-            }
+            State.OPEN -> checkAlive()
             State.CONNECTING, State.STOPPED -> Unit
         }
+    }
+
+    /** 목록을 다시 청해 [WAKE_CHECK_MS] 안에 답이 없으면 죽은 연결로 보고 새로 붙는다. */
+    private fun checkAlive() {
+        if (wakeMark != null) return
+        wakeMark = received
+        send(buildJsonObject { put("type", "list") })
+        scheduler.postDelayed(wakeCheck, WAKE_CHECK_MS)
     }
 
     /** 열린 연결로만 보낸다. 보내지 못하면 false. */

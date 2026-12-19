@@ -40,6 +40,12 @@ class Connections(
     newId: () -> String = ::newRequestId,
 ) {
     private val owners = mutableSetOf<String>()
+    /** The last owner let go less than [RELEASE_GRACE_MS] ago; the links stay until then. */
+    private var lingering = false
+    private val letGo = Runnable {
+        lingering = false
+        sync()
+    }
     private val links = mutableMapOf<String, HostLink>()
     private val state = MutableStateFlow(SessionBoard.withHosts(Board(emptyList()), hosts(), cache.load()))
     val board: StateFlow<Board> = state
@@ -69,13 +75,17 @@ class Connections(
     }
 
     fun acquire(owner: String) {
+        scheduler.cancel(letGo)
+        lingering = false
         owners += owner
         sync()
     }
 
     fun release(owner: String) {
-        owners -= owner
-        sync()
+        if (!owners.remove(owner) || owners.isNotEmpty()) return
+        lingering = true
+        scheduler.cancel(letGo)
+        scheduler.postDelayed(letGo, RELEASE_GRACE_MS)
     }
 
     /** Pairing or removal changed the PC list. */
@@ -116,8 +126,13 @@ class Connections(
         return if (links.values.any { it.state == HostLink.State.OPEN && !it.seenSync }) "$text · PC 확인 동기화는 PC 업데이트 필요" else text
     }
 
+    companion object {
+        /** How long the links outlive their last owner: folding the phone lets go and takes them again at once. */
+        const val RELEASE_GRACE_MS = 5_000L
+    }
+
     private fun sync() {
-        val wanted = if (owners.isEmpty()) emptyMap() else hosts().associateBy { it.hostId }
+        val wanted = if (owners.isEmpty() && !lingering) emptyMap() else hosts().associateBy { it.hostId }
         // A removed PC, or one paired again with a new address or token, gets a new link.
         for ((hostId, link) in links.toMap()) {
             if (wanted[hostId] != link.host) {
