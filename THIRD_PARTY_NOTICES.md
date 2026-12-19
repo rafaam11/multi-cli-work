@@ -4,6 +4,10 @@
 
 - `src/renderer/src/assets/assistants/`의 그림은 피클, Meta Muse, Claude Duet, ChatGPT의 공식 앱 아이콘과 마크다. 홈의 비서 보기와 지도 보기에서 각 서비스를 가리키는 데만 쓴다. 이 저장소의 라이선스가 적용되지 않으며, 이름과 상표는 각 회사에 있다. 이 앱은 해당 회사와 제휴하거나 보증받지 않았다.
 
+## CLI 로고
+
+- `src/renderer/src/brand-icons.tsx`의 `AntigravityIcon`은 [Google Antigravity 보도 자료](https://antigravity.google/press/)의 단색 아이콘(`antigravity-icon__one-color.svg`)이다. Antigravity CLI 세션을 가리키는 데만 쓴다. 이 저장소의 라이선스가 적용되지 않으며, 이름과 상표는 Google에 있다. 이 앱은 Google과 제휴하거나 보증받지 않았다.
+
 ## CLI 설정 카탈로그
 
 - `src/shared/harness/cli-settings/catalog/codex.json`은 [OpenAI Codex 공식 설정 스키마](https://developers.openai.com/codex/config-schema.json)의 스냅샷이다. OpenAI 및 Codex 기여자, Apache-2.0. [라이선스 사본](docs/licenses/openai-codex.txt)을 포함한다.

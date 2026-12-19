@@ -6,6 +6,7 @@ import {
   type TranscriptIo,
   type TranscriptTailState,
 } from "./transcript-tail";
+import { isTranscriptTitleSource } from "../../shared/agent-types";
 import { findClaudeTranscript, type SessionTitleOptions, type SessionTitleSource } from "./session-title";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -113,7 +114,7 @@ export class AgentEditReader {
 
   /** True when this call found at least one new edit — the coordinator only publishes an event then. */
   async refresh(session: SessionTitleSource, options: SessionTitleOptions = {}): Promise<boolean> {
-    if (session.titleSource === "none" || !session.providerConversationId) return false;
+    if (!isTranscriptTitleSource(session.titleSource) || !session.providerConversationId) return false;
     const baseDirectory = session.titleSource === "claude-transcript"
       ? options.claudeProjectsDirectory ?? path.join(os.homedir(), ".claude", "projects")
       : options.codexSessionsDirectory ?? path.join(os.homedir(), ".codex", "sessions");

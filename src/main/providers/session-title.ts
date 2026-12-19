@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import type { TitleSource } from "../../shared/agent-types";
+import { isTranscriptTitleSource, type TitleSource } from "../../shared/agent-types";
 import {
   defaultTranscriptIo,
   readTranscriptTail,
@@ -104,7 +104,7 @@ export class SessionTitleReader {
   constructor(private readonly io: TranscriptIo = defaultTranscriptIo) {}
 
   async read(session: SessionTitleSource, options: SessionTitleOptions = {}): Promise<string | null> {
-    if (session.titleSource === "none" || !session.providerConversationId) return null;
+    if (!isTranscriptTitleSource(session.titleSource) || !session.providerConversationId) return null;
     const baseDirectory = session.titleSource === "claude-transcript"
       ? options.claudeProjectsDirectory ?? path.join(os.homedir(), ".claude", "projects")
       : options.codexSessionsDirectory ?? path.join(os.homedir(), ".codex", "sessions");

@@ -20,7 +20,8 @@ import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { AgentDefinition } from "../shared/agent-types";
+import { type AgentDefinition, isCodingAgentId } from "../shared/agent-types";
+import { findAgyConversation } from "./providers/agy-conversation";
 import type { AgentsSnapshot, ProviderAvailability } from "../shared/api-types";
 import type { TerminalEvent } from "../shared/terminal-types";
 import { notificationsMuted, type AppSettings, type AppSettingsPatch, type NotifiableStatus } from "../shared/settings-types";
@@ -486,7 +487,7 @@ export async function createDesktopRuntime(
       // 건너뜀·실패는 앱 알림으로도 띄운다. 나머지 절을 만드는 동안 함께 돈다.
       const syncRepos =
         workProject !== undefined &&
-        (launch.agentId === "claude" || launch.agentId === "codex") &&
+        isCodingAgentId(launch.agentId) &&
         settingsService.current().general.repoSyncOnSessionStart;
       const repoSyncSection = syncRepos
         ? repoSyncForSession(repoSync, workProject.id).then(({ section, report }) => {
@@ -503,7 +504,7 @@ export async function createDesktopRuntime(
         const general = settingsService.current().general;
         const folder = registry.projects[projectId];
         if (!general.linearBrief || !folder) return null;
-        if (launch.agentId !== "claude" && launch.agentId !== "codex") return null;
+        if (!isCodingAgentId(launch.agentId)) return null;
         const prjKey = (await prjKeysForFolders({ [projectId]: folder.rootPath }))[projectId];
         if (!prjKey) return null;
         return linearService.briefSection({
@@ -592,6 +593,8 @@ export async function createDesktopRuntime(
     idFactory: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
     autoResumeEnabled: () => settingsService.current().general.autoResumeSessions,
+    findConversation: (session, _agent, since, claimed) =>
+      findAgyConversation({ cwd: session.cwd, since, claimed }),
     hasProviderConversation: async (session, agent, conversationId) =>
       agent.titleSource !== "claude-transcript" ||
       (await findClaudeTranscript(

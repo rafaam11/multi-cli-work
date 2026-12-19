@@ -116,12 +116,17 @@ async function coordinator(
   statusDir?: string,
   hasProviderConversation?: (conversationId: string) => Promise<boolean>,
   getLaunchProfile?: (agentId: string, id?: string | null) => Promise<import("../../shared/launch-profile").LaunchProfile | null>,
-  extra: { marks?: SessionMarksGateway; now?: () => string } = {},
+  extra: {
+    marks?: SessionMarksGateway;
+    now?: () => string;
+    findConversation?: import("./terminal-coordinator").TerminalCoordinatorOptions["findConversation"];
+  } = {},
 ) {
   const onCodexStatus = vi.fn();
   const instance = new TerminalCoordinator({
     onCodexStatus,
     ...(extra.marks ? { marks: extra.marks } : {}),
+    ...(extra.findConversation ? { findConversation: extra.findConversation, titlePollMs: 10 } : {}),
     getLaunchProfile,
     ...(hasProviderConversation
       ? { hasProviderConversation: (_session, _agent, conversationId) => hasProviderConversation(conversationId) }
@@ -132,7 +137,7 @@ async function coordinator(
     claudeSettingsPath: path.join(root, "claude-settings.json"),
     getProject: async (id) => (id === project.id ? project : null),
     getExecutables: async () => ({
-      agents: { powershell: "powershell.exe", claude: "claude.exe", codex: "codex.cmd", "claude-rc": "claude.exe" },
+      agents: { powershell: "powershell.exe", claude: "claude.exe", codex: "codex.cmd", agy: "agy.exe", "claude-rc": "claude.exe" },
       vscode: "code.cmd",
     }),
     getAgent: (agentId) => BUILTIN_AGENTS[agentId as BuiltinAgentId] ?? null,
@@ -1013,6 +1018,90 @@ describe("TerminalCoordinator", () => {
     await instance.flush();
 
     expect(instance.list()[0].providerConversationId).toBe("codex-owned");
+  });
+
+  it("starts Antigravity with its status reports turned on and keeps the title it reports", async () => {
+    const root = await tempRoot();
+    const { instance, worker } = await coordinator(root);
+    const events: TerminalEvent[] = [];
+    instance.onEvent((event) => events.push(event));
+    await instance.create({ projectId: "project-1", kind: "agy", cols: 80, rows: 24 });
+    expect(worker.create.mock.calls[0][0]).toMatchObject({
+      statusAdapter: "osc7501",
+      args: ["--dangerously-skip-permissions"],
+      env: expect.objectContaining({ AGY_CLI_OSC7501: "on" }),
+    });
+
+    worker.emit({ type: "title", sessionId: "session-1", title: "Fix the build" });
+    worker.emit({ type: "title", sessionId: "session-1", title: "Fix the build" });
+    await instance.flush();
+
+    expect(instance.list()[0].title).toBe("Fix the build");
+    expect(events.filter((event) => event.type === "title")).toEqual([{ type: "title", sessionId: "session-1", title: "Fix the build" }]);
+    const stored = await readAppState({ statePath: path.join(root, "state.json") });
+    expect(stored.state.sessions["session-1"].title).toBe("Fix the build");
+  });
+
+  it("does not turn on Antigravity's status reports for other agents", async () => {
+    const root = await tempRoot();
+    const { instance, worker } = await coordinator(root);
+    await instance.create({ projectId: "project-1", kind: "codex", cols: 80, rows: 24 });
+    expect(worker.create.mock.calls[0][0].env).not.toHaveProperty("AGY_CLI_OSC7501");
+  });
+
+  it("links an Antigravity conversation from its exit footer and resumes it", async () => {
+    const root = await tempRoot();
+    const first = await coordinator(root);
+    const id = "7329149a-9d3c-4427-9db2-3e20316397e4";
+    await first.instance.create({ projectId: "project-1", kind: "agy", cols: 80, rows: 24 });
+    first.worker.emit({ type: "data", sessionId: "session-1", sequence: 1, data: "Resume with -c (or command below):\r\nagy --conversation=7329149a-" });
+    first.worker.emit({ type: "data", sessionId: "session-1", sequence: 2, data: "9d3c-4427-9db2-3e20316397e4\r\n" });
+    first.worker.emit({ type: "exit", sessionId: "session-1", exitCode: 0 });
+    await first.instance.flush();
+
+    expect(first.instance.list()[0].providerConversationId).toBe(id);
+    const resumed = await coordinator(root);
+    await resumed.instance.resume({ sessionId: "session-1", cols: 80, rows: 24 });
+    expect(resumed.worker.create.mock.calls[0][0]).toMatchObject({
+      args: ["--conversation", id, "--dangerously-skip-permissions"], providerConversationId: id,
+    });
+  });
+
+  it("starts Antigravity afresh when no conversation was ever linked, instead of refusing", async () => {
+    const root = await tempRoot();
+    const first = await coordinator(root);
+    await first.instance.create({ projectId: "project-1", kind: "agy", cols: 80, rows: 24 });
+    await first.instance.shutdown();
+    const resumed = await coordinator(root);
+
+    await resumed.instance.attachForRenderer("session-1");
+
+    expect(resumed.worker.create.mock.calls[0][0]).toMatchObject({
+      args: ["--dangerously-skip-permissions"], providerConversationId: null,
+    });
+  });
+
+  it("links a running Antigravity session to the conversation file it wrote", async () => {
+    const root = await tempRoot();
+    const id = "7329149a-9d3c-4427-9db2-3e20316397e4";
+    const findConversation = vi.fn(async () => id);
+    const { instance } = await coordinator(root, undefined, undefined, undefined, undefined, undefined, undefined, { findConversation });
+    await instance.create({ projectId: "project-1", kind: "agy", cols: 80, rows: 24 });
+
+    await until(() => instance.list()[0].providerConversationId === id, "the conversation link");
+    expect(findConversation).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "session-1", cwd: "C:\\Work" }),
+      expect.objectContaining({ id: "agy" }),
+      expect.any(Number),
+      new Set(),
+    );
+    await instance.flush();
+    const stored = await readAppState({ statePath: path.join(root, "state.json") });
+    expect(stored.state.sessions["session-1"].providerConversationId).toBe(id);
+    const calls = findConversation.mock.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(findConversation.mock.calls.length).toBe(calls);
+    await instance.shutdown();
   });
 
   it("does not open a Codex picker during lazy auto-resume when the id is unknown", async () => {

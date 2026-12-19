@@ -194,6 +194,10 @@
   color: var(--brand-claude);
 }
 
+.brand-icon-antigravity {
+  color: var(--brand-antigravity);
+}
+
 .brand-icon-teams {
   color: var(--brand-teams);
 }

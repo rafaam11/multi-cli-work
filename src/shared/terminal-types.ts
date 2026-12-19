@@ -95,6 +95,8 @@ export type TerminalWorkerEvent = (
   | { type: "data"; sessionId: string; data: string; sequence: number }
   | { type: "status"; sessionId: string; status: TerminalStatus }
   | { type: "exit"; sessionId: string; exitCode: number; signal?: number }
+  // The CLI named its conversation in its own output (OSC 7501). Main decides whether to show it.
+  | { type: "title"; sessionId: string; title: string }
   // The PTY took this size. Only the session log needs it, to record it in order with the output.
   | { type: "size"; sessionId: string; cols: number; rows: number }
 ) & { generation?: string };

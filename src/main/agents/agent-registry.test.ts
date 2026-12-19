@@ -41,7 +41,7 @@ describe("agent registry", () => {
   it("returns the built-ins when the user has no agents.json", async () => {
     const snapshot = await readAgentRegistry({ registryPath: await tempRegistryPath(), platform: "win32" });
 
-    expect(snapshot.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "claude-rc"]);
+    expect(snapshot.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "agy", "claude-rc"]);
     expect(snapshot.warning).toBeUndefined();
   });
 
@@ -50,8 +50,8 @@ describe("agent registry", () => {
     const linux = await readAgentRegistry({ registryPath, platform: "linux" });
     const windows = await readAgentRegistry({ registryPath, platform: "win32" });
 
-    expect(linux.agents.map((agent) => agent.id)).toEqual(["bash", "claude", "codex", "claude-rc"]);
-    expect(windows.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "claude-rc"]);
+    expect(linux.agents.map((agent) => agent.id)).toEqual(["bash", "claude", "codex", "agy", "claude-rc"]);
+    expect(windows.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "agy", "claude-rc"]);
   });
 
   it("appends a user agent to the built-ins with signal-based defaults", async () => {
@@ -60,7 +60,7 @@ describe("agent registry", () => {
 
     const snapshot = await readAgentRegistry({ registryPath, platform: "win32" });
 
-    expect(snapshot.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "claude-rc", "gemini"]);
+    expect(snapshot.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "agy", "claude-rc", "gemini"]);
     expect(snapshot.agents.at(-1)).toMatchObject({
       id: "gemini",
       label: "Gemini CLI",
@@ -79,7 +79,7 @@ describe("agent registry", () => {
 
     const snapshot = await readAgentRegistry({ registryPath, platform: "win32" });
 
-    expect(snapshot.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "claude-rc"]);
+    expect(snapshot.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "agy", "claude-rc"]);
     expect(snapshot.warning).toMatch(/빌트인 에이전트만 씁니다/);
   });
 });

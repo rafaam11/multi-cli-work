@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { access } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { AgentDefinition, AgentId } from "../../shared/agent-types";
@@ -129,11 +130,27 @@ export async function findOnPath(
   }
 }
 
+/**
+ * Where an installer puts a CLI whose directory it adds to the user's PATH. An app started before the
+ * install inherited the PATH from before it, so the CLI is looked for here too.
+ */
+export function knownInstallLocations(command: string, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): string[] {
+  if (command === "agy" && platform === "win32" && env.LOCALAPPDATA) {
+    return [path.win32.join(env.LOCALAPPDATA, "agy", "bin", "agy.exe")];
+  }
+  return [];
+}
+
 /** An agent names its executables in preference order, so PowerShell can ask for `pwsh` first. */
 async function resolveAgent(agent: AgentDefinition, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): Promise<string | null> {
   for (const command of agent.commands) {
     const resolved = await findOnPath(command, platform, env);
     if (resolved) return resolved;
+  }
+  for (const command of agent.commands) {
+    for (const location of knownInstallLocations(command, platform, env)) {
+      if (await access(location).then(() => true, () => false)) return location;
+    }
   }
   return null;
 }

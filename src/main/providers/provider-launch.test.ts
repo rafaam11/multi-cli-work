@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildEditorSpawn,
   buildToolLaunch,
+  knownInstallLocations,
   pickWindowsExecutable,
   vsCodeExecutableCandidate,
 } from "./provider-launch";
@@ -29,6 +30,14 @@ describe("executable resolution", () => {
         "C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd",
       ]),
     ).toBe("C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd");
+  });
+
+  it("knows where the Antigravity installer puts agy on Windows, and nothing else", () => {
+    expect(knownInstallLocations("agy", "win32", { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" })).toEqual([
+      "C:\\Users\\me\\AppData\\Local\\agy\\bin\\agy.exe",
+    ]);
+    expect(knownInstallLocations("agy", "win32", {})).toEqual([]);
+    expect(knownInstallLocations("codex", "win32", { LOCALAPPDATA: "C:\\Users\\me\\AppData\\Local" })).toEqual([]);
   });
 });
 

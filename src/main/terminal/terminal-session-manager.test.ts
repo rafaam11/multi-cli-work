@@ -355,6 +355,43 @@ describe("TerminalSessionManager", () => {
     expect(statuses).toEqual(["starting", "working"]);
   });
 
+  it("maps Antigravity OSC 7501 reports to unified states and reports the conversation title", () => {
+    const pty = new FakePty();
+    const events = vi.fn();
+    const manager = new TerminalSessionManager({ spawn: () => pty }, events);
+    manager.create({ ...launchSpec(), kind: "agy", statusAdapter: "osc7501" });
+    const b64 = (text: string) => Buffer.from(text).toString("base64");
+    const report = (fields: string) => `\u001b]7501;${fields}\u0007`;
+    // Start-up: a sign-in check, then idle before any prompt.
+    pty.emitData(report(`state=blocked:kind=auth:app=antigravity:msg=${b64("Sign in required")}`));
+    pty.emitData(report("state=idle:app=antigravity"));
+    manager.write("session-1", "hi\r");
+    pty.emitData(report("state=working:app=antigravity"));
+    pty.emitData(report(`state=working:app=antigravity:title=${b64("Greeting")}`));
+    pty.emitData(report(`state=blocked:app=antigravity:title=${b64("Greeting")}`));
+    pty.emitData(report(`state=working:app=antigravity:title=${b64("Greeting")}`));
+    // A finished turn reports done, then idle: the session waits for input either way.
+    pty.emitData(report(`state=done:app=antigravity:title=${b64("Greeting")}:msg=${b64("hello")}`));
+    pty.emitData(report(`state=idle:app=antigravity:title=${b64("Greeting")}`));
+
+    const statuses = events.mock.calls.flatMap(([event]) => (event.type === "status" ? [event.status] : []));
+    // The sign-in check at start-up resolves on its own and is not a question for the user.
+    expect(statuses).toEqual(["starting", "idle", "working", "awaiting-approval", "working", "awaiting-input"]);
+    const titles = events.mock.calls.flatMap(([event]) => (event.type === "title" ? [event.title] : []));
+    expect(titles).toEqual(["Greeting"]);
+  });
+
+  it("leaves OSC 7501 reports alone for an agent with another status adapter", () => {
+    const pty = new FakePty();
+    const events = vi.fn();
+    const manager = new TerminalSessionManager({ spawn: () => pty }, events);
+    manager.create({ ...launchSpec(), kind: "codex", statusAdapter: "osc9" });
+    pty.emitData("\u001b]7501;state=working:app=antigravity\u0007");
+
+    const statuses = events.mock.calls.flatMap(([event]) => (event.type === "status" ? [event.status] : []));
+    expect(statuses).toEqual(["starting", "idle"]);
+  });
+
   it("allows an exited tab to be relaunched with the same app session id", () => {
     const first = new FakePty();
     const second = new FakePty();

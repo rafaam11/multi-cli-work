@@ -118,11 +118,21 @@ export function CodexIcon({ size = 24, className }: BrandIconProps) {
   );
 }
 
+/** Google Antigravity's mark — the one-colour version of its press kit, drawn in the text colour. */
+export function AntigravityIcon({ size = 24, className }: BrandIconProps) {
+  return (
+    <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 180 180" fill="currentColor" className={className}>
+      <path d="M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z" />
+    </svg>
+  );
+}
+
 /** Brand marks the app ships. An agent the user added has none, and falls back to a monogram. */
 const BRAND_ICONS: Record<string, (props: BrandIconProps) => JSX.Element> = {
   powershell: PowerShellIcon,
   claude: ClaudeCodeIcon,
   codex: CodexIcon,
+  antigravity: AntigravityIcon,
 };
 
 /**
@@ -132,6 +142,7 @@ const BRAND_ICONS: Record<string, (props: BrandIconProps) => JSX.Element> = {
 const BRAND_ACCENT_CLASS: Record<string, string> = {
   powershell: "brand-icon-powershell",
   claude: "brand-icon-claude",
+  antigravity: "brand-icon-antigravity",
 };
 
 export function agentAccentClass(agent: AgentView | undefined): string | undefined {

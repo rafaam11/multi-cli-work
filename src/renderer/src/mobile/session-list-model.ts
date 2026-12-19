@@ -25,5 +25,8 @@ export function awaitingCount(sessions: RemoteSessionSummary[], currentId: strin
 
 /** 원격 세션의 에이전트 아이콘. 원격에는 호스트의 에이전트 색이 오지 않으므로 종류만으로 그린다. */
 export function remoteAgent(session: Pick<RemoteSessionSummary, "kind">) {
-  return { id: session.kind, label: session.kind, icon: session.kind, accentColor: null };
+  return { id: session.kind, label: session.kind, icon: REMOTE_KIND_ICONS[session.kind] ?? session.kind, accentColor: null };
 }
+
+/** Built-ins whose brand mark is not named after the agent id. */
+const REMOTE_KIND_ICONS: Record<string, string> = { agy: "antigravity", "claude-rc": "claude" };

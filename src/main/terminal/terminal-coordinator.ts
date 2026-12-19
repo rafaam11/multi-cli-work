@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import type { AgentDefinition, AgentId } from "../../shared/agent-types";
+import { type AgentDefinition, type AgentId, isTranscriptTitleSource } from "../../shared/agent-types";
 import {
   MAX_VISIBLE_SESSIONS,
   type AppStateV1,
@@ -31,6 +31,7 @@ import type {
 } from "../../shared/terminal-types";
 import { buildAgentLaunch } from "../agents/agent-launch";
 import { parseCodexExitConversationId } from "../providers/codex-resume";
+import { parseAgyExitConversationId } from "../providers/agy-conversation";
 import { agentExecutable, buildToolLaunch, type ProviderExecutables } from "../providers/provider-launch";
 import { cleanupProviderStatusFiles, deleteProviderStatusFile } from "../providers/provider-status";
 import type { ProviderStatusEvent } from "../providers/provider-status";
@@ -122,7 +123,7 @@ export interface SessionMarksGateway {
   set(sessionId: string, followUp: SessionFollowUp | null): Promise<void>;
 }
 
-interface TerminalCoordinatorOptions {
+export interface TerminalCoordinatorOptions {
   /** 없으면 표시는 메모리에만 산다(테스트용). */
   marks?: SessionMarksGateway;
   worker: TerminalWorkerGateway;
@@ -173,6 +174,28 @@ interface TerminalCoordinatorOptions {
    */
   hasProviderConversation?(session: TerminalSessionView, agent: AgentDefinition, conversationId: string): Promise<boolean>;
   onCodexStatus?(sessionId: string, event: ProviderStatusEvent): void;
+  /**
+   * For a CLI that mints its own conversation id and reports it by no hook (Antigravity): the id of
+   * the conversation a live session is having, read from what the CLI wrote since `since` (epoch ms).
+   * `claimed` are the ids other sessions hold. Polled on the title timer until it answers.
+   */
+  findConversation?(
+    session: TerminalSessionView,
+    agent: AgentDefinition,
+    since: number,
+    claimed: ReadonlySet<string>,
+  ): Promise<string | null>;
+}
+
+/** Ids that agents with no hook print on exit, read back from the session log. */
+const EXIT_FOOTER_PARSERS: Partial<Record<AgentId, (output: string) => string | null>> = {
+  codex: parseCodexExitConversationId,
+  agy: parseAgyExitConversationId,
+};
+
+/** A built-in whose conversation the app has to find by itself, without a hook naming it. */
+function findsConversationItself(agent: AgentDefinition): boolean {
+  return agent.builtin && agent.conversationId === "provider-assigned" && agent.id !== "codex";
 }
 
 const DEFAULT_TITLE_POLL_MS = 2_000;
@@ -247,6 +270,9 @@ export class TerminalCoordinator {
   private readonly transcriptPaths = new Map<string, string>();
   private readonly shellProviders = new Map<string, { provider: "codex" | "claude"; conversationId: string; transcriptPath?: string; startedAt: string }>();
   private readonly transcriptStartedAt = new Map<string, string>();
+  /** When each session's current process was launched (epoch ms), for `findConversation`. */
+  private readonly launchedAt = new Map<string, number>();
+  private conversationPoll: Promise<void> | null = null;
   private readonly workspaceEventTimes = new Map<string, number>();
   private workspacePoll: Promise<void> | null = null;
   private readonly pendingProviderStarts = new Map<string, ProviderStatusEvent>();
@@ -378,14 +404,17 @@ export class TerminalCoordinator {
     if (!saved) throw new Error(`Unknown terminal session: ${input.sessionId}`);
     const agent = this.requireAgent(saved.kind);
     const isCodex = agent.builtin && agent.id === "codex" && agent.conversationId === "provider-assigned";
-    if (isCodex && !saved.providerConversationId) {
+    if (agent.builtin && EXIT_FOOTER_PARSERS[agent.id] && !saved.providerConversationId) {
       await this.flushSessionLog(saved.id);
-      await this.recoverCodexConversation(saved);
+      await this.recoverExitConversation(saved);
     }
     // An unknown Codex id requires explicit selection in its native picker, never --last or a
     // fresh conversation. Background auto-resume cannot make that selection for the user.
     const codexResumePicker = isCodex && !saved.providerConversationId && options.allowConversationPicker !== false;
-    if (agent.conversationId !== "none" && !saved.providerConversationId && !codexResumePicker) {
+    // Antigravity writes nothing before the first prompt, and keeps every conversation in its own
+    // `/resume` list, so one the app never linked starts afresh rather than refusing to start.
+    const startsAfresh = findsConversationItself(agent) && !saved.providerConversationId;
+    if (agent.conversationId !== "none" && !saved.providerConversationId && !codexResumePicker && !startsAfresh) {
       throw new Error(isCodex
         ? "Codex 대화 ID가 없습니다. 재개 버튼에서 이어갈 대화를 선택하세요."
         : `${saved.kind} session does not have a resumable conversation id`);
@@ -624,6 +653,7 @@ export class TerminalCoordinator {
       this.reportAsyncError("Session mark cleanup failed", error);
     }
     this.views.delete(sessionId);
+    this.launchedAt.delete(sessionId);
     this.transcriptPaths.delete(sessionId);
     this.pendingWorkerEvents.delete(sessionId);
     this.generations.delete(sessionId);
@@ -936,6 +966,7 @@ export class TerminalCoordinator {
       await this.flushSessionLog(input.sessionId);
     }
     const generation = randomUUID();
+    this.launchedAt.set(input.sessionId, Date.now());
     this.shellProviders.delete(input.sessionId);
     this.workspaceEventTimes.delete(input.sessionId);
     this.transcriptPaths.delete(input.sessionId);
@@ -966,6 +997,9 @@ export class TerminalCoordinator {
           MULTI_CLI_WORK_CLAUDE_SETTINGS: this.options.claudeSettingsPath,
           MULTI_CLI_WORK_CODEX_PROFILE: this.options.codexProfileName ?? "multi-cli-work",
           ...(briefPath ? { MULTI_CLI_WORK_PROJECT_BRIEF: briefPath } : {}),
+          // Antigravity asks the terminal whether it takes status reports and gets no answer from a
+          // PTY, so it is told outright. Only the session's agent reads it.
+          ...(agent.statusAdapter === "osc7501" && !input.tool ? { AGY_CLI_OSC7501: "on" } : {}),
         },
         cols: input.cols,
         rows: input.rows,
@@ -1056,11 +1090,13 @@ export class TerminalCoordinator {
    */
   /** Drives both title and agent-edit polling — one timer for both, per the plan's "같은 타이머로 구동". */
   private startTitlePolling(): void {
-    if (this.titleTimer || (!this.options.readTitle && !this.options.readAgentEdits && !this.options.readWorkspace)) return;
+    if (this.titleTimer || (!this.options.readTitle && !this.options.readAgentEdits && !this.options.readWorkspace &&
+      !this.options.findConversation)) return;
     const timer = setInterval(() => {
       void this.refreshTitles();
       void this.refreshAgentEdits();
       void this.refreshWorkspaces();
+      void this.refreshConversations();
     }, this.options.titlePollMs ?? DEFAULT_TITLE_POLL_MS);
     timer.unref?.();
     this.titleTimer = timer;
@@ -1147,11 +1183,51 @@ export class TerminalCoordinator {
     return this.workspacePoll;
   }
 
+  /**
+   * Links each live session of an agent that names its conversation by no hook to the conversation
+   * it is having. A session that already has one, or whose agent is not such a CLI, is skipped, so
+   * the poll costs nothing once every session is linked.
+   */
+  async refreshConversations(): Promise<void> {
+    if (this.conversationPoll) return this.conversationPoll;
+    const find = this.options.findConversation;
+    if (!find) return;
+    this.conversationPoll = (async () => {
+      for (const session of this.list()) {
+        if (session.providerConversationId || session.pid === null || session.status === "exited" || session.status === "error") continue;
+        const agent = this.options.getAgent(session.kind);
+        const since = this.launchedAt.get(session.id);
+        const generation = this.generations.get(session.id);
+        if (!agent || !findsConversationItself(agent) || since === undefined) continue;
+        const claimed = new Set(this.list().flatMap((other) =>
+          other.id !== session.id && other.kind === session.kind && other.providerConversationId ? [other.providerConversationId] : []));
+        let id: string | null;
+        try {
+          id = await find(session, agent, since, claimed);
+        } catch (error) {
+          this.reportAsyncError("Session conversation lookup failed", error);
+          continue;
+        }
+        if (!id) continue;
+        this.enqueueEvent(async () => {
+          const view = this.views.get(session.id);
+          if (!view || view.providerConversationId || this.generations.get(view.id) !== generation ||
+            this.removedSessionIds.has(view.id)) return;
+          view.providerConversationId = id;
+          view.updatedAt = this.options.now();
+          await this.persistView(view);
+          this.publish({ type: "created", sessionId: view.id, session: { ...view } });
+        });
+      }
+    })().finally(() => { this.conversationPoll = null; });
+    return this.conversationPoll;
+  }
+
   /** Only an agent that writes a transcript we can parse has a title to poll for. */
   private titleCandidates(): Array<{ session: TerminalSessionView; agent: AgentDefinition }> {
     return this.list().flatMap((session) => {
       const agent = this.options.getAgent(session.kind);
-      if (!agent || agent.titleSource === "none") return [];
+      if (!agent || !isTranscriptTitleSource(agent.titleSource)) return [];
       if (agent.titleSource === "codex-transcript" && session.title !== null) return [];
       if (session.pid === null || session.status === "exited" || session.status === "error") return [];
       return [{ session, agent }];
@@ -1166,7 +1242,7 @@ export class TerminalCoordinator {
   private editCandidates(): Array<{ session: TerminalSessionView; agent: AgentDefinition }> {
     return this.list().flatMap((session) => {
       const agent = this.options.getAgent(session.kind);
-      if (!agent || agent.titleSource === "none") return [];
+      if (!agent || !isTranscriptTitleSource(agent.titleSource)) return [];
       if (session.pid === null || session.status === "exited" || session.status === "error") return [];
       return [{ session, agent }];
     });
@@ -1262,12 +1338,13 @@ export class TerminalCoordinator {
     );
   }
 
-  private async recoverCodexConversation(view: TerminalSessionView): Promise<void> {
+  private async recoverExitConversation(view: TerminalSessionView): Promise<void> {
     const agent = this.options.getAgent(view.kind);
-    if (!agent?.builtin || agent.id !== "codex" || view.providerConversationId || view.status !== "exited") return;
+    const parse = agent?.builtin ? EXIT_FOOTER_PARSERS[agent.id] : undefined;
+    if (!parse || view.providerConversationId || view.status !== "exited") return;
     const generation = this.generations.get(view.id);
     const log = await readSessionLog(this.options.logDir, view.id, MAX_LOG_BYTES);
-    const id = parseCodexExitConversationId(log);
+    const id = parse(log);
     if (!id || this.views.get(view.id) !== view || this.generations.get(view.id) !== generation || view.providerConversationId) return;
     view.providerConversationId = id;
     await this.persistView(view);
@@ -1279,10 +1356,19 @@ export class TerminalCoordinator {
     if (event.generation && event.generation !== this.generations.get(event.sessionId)) return;
     const view = this.views.get(event.sessionId);
     if (!view || this.launchingSessionIds.has(event.sessionId)) {
-      if (this.launchingSessionIds.has(event.sessionId)) {
+      // A title is repeated with every later report, so one that arrives mid-launch is not kept.
+      if (this.launchingSessionIds.has(event.sessionId) && event.type !== "title") {
         const pending = this.pendingWorkerEvents.get(event.sessionId);
         if (event.type === "exit" || pending?.type !== "exit") this.pendingWorkerEvents.set(event.sessionId, event);
       }
+      return;
+    }
+    if (view && event.type === "title") {
+      if (view.title === event.title) return;
+      view.title = event.title;
+      view.updatedAt = this.options.now();
+      await this.persistView(view);
+      this.publish({ type: "title", sessionId: view.id, title: event.title });
       return;
     }
     if (view && event.type === "status") {
@@ -1302,7 +1388,7 @@ export class TerminalCoordinator {
       }
       this.publish(event);
       await this.flushSessionLog(event.sessionId);
-      await this.recoverCodexConversation(view);
+      await this.recoverExitConversation(view);
       await this.releasePersistedSession(event.sessionId);
       return;
     }

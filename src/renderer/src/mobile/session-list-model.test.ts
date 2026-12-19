@@ -88,4 +88,9 @@ describe("remoteAgent", () => {
   it("draws a remote session's agent from its kind alone, without the host's accent colour", () => {
     expect(remoteAgent({ kind: "claude" })).toEqual({ id: "claude", label: "claude", icon: "claude", accentColor: null });
   });
+
+  it("finds the brand mark of a built-in whose mark is named differently from its id", () => {
+    expect(remoteAgent({ kind: "agy" }).icon).toBe("antigravity");
+    expect(remoteAgent({ kind: "claude-rc" }).icon).toBe("claude");
+  });
 });

@@ -85,6 +85,28 @@ export const BUILTIN_AGENTS: Record<BuiltinAgentId, AgentDefinition> = {
     builtin: true,
   },
   /**
+   * Antigravity CLI. It mints its own conversation id, which the app reads from the exit footer
+   * (`agy --conversation=<id>`) or from the conversation file it writes on the first prompt. Status and
+   * the conversation title come over OSC 7501. There is no fork, so it is not offered.
+   */
+  agy: {
+    id: "agy",
+    label: "Antigravity",
+    commands: ["agy"],
+    // Like Claude's, the permission flag keeps a session from parking on an approval the user cannot see.
+    args: ["--dangerously-skip-permissions"],
+    newSessionArgs: [],
+    resumeArgs: ["--conversation", "{conversationId}"],
+    conversationId: "provider-assigned",
+    statusAdapter: "osc7501",
+    titleSource: "osc7501",
+    // Verified: ESC CR moves the composer down a row instead of submitting.
+    shiftEnter: "alt-enter",
+    icon: "antigravity",
+    accentColor: null,
+    builtin: true,
+  },
+  /**
    * `claude remote-control` 서버. claude.ai/code·Claude 앱·Claude 프로젝트가 이 폴더에 세션을 시작하고
    * 지시를 보낼 수 있게 한다. 신뢰·활성화 질문은 터미널에서만 물으므로 다른 CLI처럼 PTY 패인에서 돌린다.
    * 이어 갈 대화가 없어 재개는 서버를 새로 띄운다 — 이전 서버가 돌보던 원격 세션은 지워지지 않고 남는다.
@@ -109,5 +131,5 @@ export const BUILTIN_AGENTS: Record<BuiltinAgentId, AgentDefinition> = {
 
 export function builtinAgents(platform: NodeJS.Platform = process.platform): AgentDefinition[] {
   const shellId: BuiltinAgentId = platform === "win32" ? "powershell" : "bash";
-  return [BUILTIN_AGENTS[shellId], BUILTIN_AGENTS.claude, BUILTIN_AGENTS.codex, BUILTIN_AGENTS["claude-rc"]];
+  return [BUILTIN_AGENTS[shellId], BUILTIN_AGENTS.claude, BUILTIN_AGENTS.codex, BUILTIN_AGENTS.agy, BUILTIN_AGENTS["claude-rc"]];
 }

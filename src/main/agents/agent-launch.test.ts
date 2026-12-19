@@ -7,7 +7,8 @@ import { BUILTIN_AGENTS } from "./builtin-agents";
 
 const CLAUDE_EXE = "C:\\Users\\me\\.local\\bin\\claude.exe";
 const CODEX_EXE = "C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd";
-const POWERSHELL_EXE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+const AGY_EXE = "C:\\Users\\me\\AppData\\Local\\agy\\bin\\agy.exe";
+const POWERSHELL_EXE ="C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
 
 const context = {
   cwd: "C:\\Work Space\\Example",
@@ -149,6 +150,20 @@ describe("built-in agent command lines", () => {
     });
     expect(launch.args.slice(0, 4)).toEqual(["--profile", "multi-cli-work", "resume", "codex-existing"]);
     expect(launch.providerConversationId).toBe("codex-existing");
+  });
+
+  it("starts Antigravity with permissions skipped and resumes its own conversation id", () => {
+    expect(buildAgentLaunch(BUILTIN_AGENTS.agy, AGY_EXE, context)).toEqual({
+      executable: AGY_EXE,
+      args: ["--dangerously-skip-permissions"],
+      providerConversationId: null,
+    });
+    expect(buildAgentLaunch(BUILTIN_AGENTS.agy, AGY_EXE, { ...context, resumeConversationId: "agy-existing" })).toEqual({
+      executable: AGY_EXE,
+      args: ["--conversation", "agy-existing", "--dangerously-skip-permissions"],
+      providerConversationId: "agy-existing",
+    });
+    expect(() => buildAgentLaunch(BUILTIN_AGENTS.agy, AGY_EXE, { ...context, forkConversationId: "parent" })).toThrow();
   });
 
   it("gives PowerShell no conversation id, so resuming it just relaunches", () => {

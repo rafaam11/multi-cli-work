@@ -10,6 +10,7 @@ import { ReplayModeTracker, sizeMarker } from "../../shared/terminal-replay";
 import { compactTerminalReplay } from "../../shared/compact-terminal-replay";
 import { tailOnUtf8Boundary } from "../utf8";
 import { FirstRunDialogWatcher } from "./first-run-dialog";
+import { createOscStatusScanner, type OscStatusScanner } from "./osc-status";
 
 /** ConEmu's numbered OSC 9 commands: `4;3;` (progress), `9;C:\dev` (cwd), a bare `5`… */
 const CONEMU_OSC9_COMMAND = /^\d+(;|$)/;
@@ -113,6 +114,11 @@ interface SessionRecord {
   pty: ManagedPty;
   output: OutputRingBuffer;
   controlBuffer: string;
+  /** Present only for an `osc7501` session. */
+  statusScanner?: OscStatusScanner;
+  /** Whether an `osc7501` session has started a turn yet; idle before one is not a finished turn. */
+  turnStarted: boolean;
+  title: string | null;
   outputSequence: number;
   /** The size last recorded in the replay. */
   cols: number;
@@ -161,6 +167,9 @@ export class TerminalSessionManager {
       pty,
       output: new OutputRingBuffer(this.maxReplayBytes),
       controlBuffer: "",
+      ...(spec.statusAdapter === "osc7501" ? { statusScanner: createOscStatusScanner() } : {}),
+      turnStarted: false,
+      title: null,
       outputSequence: 0,
       cols: spec.cols,
       rows: spec.rows,
@@ -177,6 +186,7 @@ export class TerminalSessionManager {
       this.publishEvent(record, { type: "data", sessionId: session.id, data, sequence: record.outputSequence });
       if (record.session.status === "starting") this.setStatus(record, "idle");
       if (record.statusAdapter === "osc9") this.applyOsc9Notifications(record, data);
+      if (record.statusScanner) this.applyOscStatusReports(record, data);
     }));
     record.subscriptions.push(pty.onExit(({ exitCode, signal }) => {
       if (this.sessions.get(session.id) !== record) return;
@@ -296,5 +306,40 @@ export class TerminalSessionManager {
       }
     }
     if (consumed > 0) record.controlBuffer = record.controlBuffer.slice(consumed);
+  }
+
+  /**
+   * OSC 7501 reports say outright what the CLI is doing. A turn ends with `done` and then `idle`; both
+   * mean the session waits for input. Before the first turn, `idle` is plain idle, and a `blocked` on
+   * sign-in is the CLI checking its login at start-up, which resolves without anyone answering.
+   */
+  private applyOscStatusReports(record: SessionRecord, data: string): void {
+    for (const report of record.statusScanner!.scan(data)) {
+      if (report.title && report.title !== record.title) {
+        record.title = report.title;
+        this.publishEvent(record, { type: "title", sessionId: record.session.id, title: report.title });
+      }
+      switch (report.state) {
+        case "working":
+          record.turnStarted = true;
+          this.setStatus(record, "working");
+          break;
+        case "blocked":
+          if (report.kind === "auth" && !record.turnStarted) break;
+          this.setStatus(record, "awaiting-approval");
+          break;
+        case "done":
+        case "error":
+          this.setStatus(record, "awaiting-input");
+          break;
+        case "idle":
+          if (record.turnStarted) {
+            if (record.session.status !== "awaiting-input") this.setStatus(record, "awaiting-input");
+          } else {
+            this.setStatus(record, "idle");
+          }
+          break;
+      }
+    }
   }
 }
