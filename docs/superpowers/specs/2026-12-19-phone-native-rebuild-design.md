@@ -107,9 +107,24 @@
 | `pending-v1` | 승인 대기 중인 요청의 도구 이름과 요약(명령 한 줄, 파일 경로)을 싣는다. `claude-integration.ts`·`codex-integration.ts`의 PermissionRequest 훅이 `tool_input`을 남기도록 고친다 |
 | `answer-v1` | 폰 → PC `answer {sessionId, generation, action: approve·deny·text, text?, requestId}`. PC는 세션이 아직 같은 대기 상태(`attention.generation`)일 때만 키를 넣고, 결과(`answered`: 넣음·이미 지나감·실패)를 돌려준다. 같은 `requestId`는 한 번만 처리한다 |
 
-- 키 대응(제안): 허용 = `1`, 거절 = `Esc`. 둘은 선택지 개수와 무관하게 뜻이 같다. Codex의 승인 창은 **실기로 확인한 뒤** 확정한다(1단계 스파이크, `pty-prompt-injection-quirks` 메모의 `mcp-e2e.mjs` 하네스).
+- 키 대응: 허용 = `1`, 거절 = `Esc`. Claude는 아래 실기 확인으로 확정했다. Codex는 뒤 단계에서 확인한다.
 - 글 답은 지금 입력 패널과 같은 방식(붙여넣기 뒤 Enter 따로)으로 넣는다(`mobile/terminal-input.ts`).
 - 옛 PC(capability 없음)의 세션은 카드에 내용 없이 상태만 보이고 버튼은 [터미널]만 나온다.
+
+#### 실기 확인 (2026-12-19, Claude Code 2.1.353, 기본 권한 모드)
+
+| 창 | 훅 | 선택지 | `1` | `Esc` |
+|---|---|---|---|---|
+| Bash 명령 승인 | `PreToolUse` → `PermissionRequest`(`tool_name: "Bash"`, `tool_input.command`) → 약 6초 뒤 `Notification`(`permission_prompt`) | 1 Yes · 2 항상 허용 · 3 자동 모드로 · 4 No | 허용, 명령 실행 | 거절, 명령 실행 안 됨 |
+| Write 승인 | 위와 같음(`tool_name: "Write"`, `tool_input.file_path`) | 1 Yes · 2 편집 자동 허용 · 3 No | 허용, 파일 생성 | (Bash와 같은 창 부품) |
+| AskUserQuestion | `PermissionRequest`(`tool_name: "AskUserQuestion"`) | 질문의 선택지 + 직접 입력 | **첫 번째 선택지** | 취소 |
+| ExitPlanMode | `PermissionRequest`(`tool_name: "ExitPlanMode"`) | 1 자동 모드로 진행 · 2 수동 승인 · 3 고칠 점 | **자동 모드로 진행** | 취소 |
+
+알게 된 것:
+- `1`과 `Esc`는 Enter가 없어 MCW가 상태를 바꾸지 않는다. 허용 뒤에는 도구가 끝나 `PostToolUse`가 올 때까지, 거절 뒤에는 **아무 훅도 오지 않아** 계속 "승인 대기"로 남는다(PC에서 직접 Esc를 눌러도 같다). 그래서 카드 답을 넣은 PC는 허용이면 "작업 중", 거절이면 "입력 대기"로 상태를 바로 고친다. 그러지 않으면 같은 카드의 버튼이 입력창에 글자를 넣을 수 있다.
+- `Notification`(`permission_prompt`)에는 도구 정보가 없다. 승인 내용은 `PermissionRequest`에서 받고, 상태가 승인 대기인 동안 유지한다.
+- 카드 버튼은 Claude의 표준 승인 창을 쓰는 도구에만 준다: Bash, PowerShell, Write, Edit, MultiEdit, NotebookEdit, WebFetch, WebSearch, Read, Glob, Grep, Skill, `mcp__`로 시작하는 도구. 나머지(AskUserQuestion, ExitPlanMode, 모르는 도구)는 [터미널]만 둔다.
+- Codex 0.177.4에도 `PermissionRequest` 훅(`tool_name`, `tool_input` 필수)이 있다. MCW의 Codex 프로필은 아직 이 훅을 구독하지 않고, 더하면 Codex가 훅 신뢰를 다시 물을 수 있다. 그래서 1단계에서 Codex 카드는 [터미널]만 두고, 훅 추가와 키 실기 확인은 뒤 단계에서 함께 한다.
 
 ### 단계 (각 단계는 따로 배포할 수 있다)
 
