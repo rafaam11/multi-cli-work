@@ -358,6 +358,25 @@ process.stdin.on("data", (data) => {
     await expect(phone.getByText("이 기기의 연결이 해제되었습니다. 다시 페어링하세요.")).toBeVisible();
   });
 
+  test("embeds one session's terminal for the native app, with no list", async () => {
+    const sessionId = await page.evaluate(async () => (await window.multiCliWork.terminals.list())[0]!.id);
+    const pairing = await page.evaluate(() => window.multiCliWork.remote.issuePairingCode());
+    const sent: SentFrame[] = [];
+    // A plain browser window has no native shell, so it pairs with a code like the phone page does.
+    const phone = await openPhone(`${pairing.url}?ui=embed#session=${encodeURIComponent(sessionId)}`, sent);
+    phone.on("pageerror", error => console.error("Mobile E2E embed error:", error.message));
+    await phone.getByLabel("페어링 코드").fill(pairing.code);
+    await phone.getByRole("button", { name: "연결" }).click();
+    await expect(phone.locator(".p-terminal .xterm-rows")).toBeVisible();
+    await expect.poll(() => sent.filter((frame) => frame.type === "attach").map((frame) => frame.sessionId)).toEqual([sessionId]);
+    await expect(phone.getByRole("list", { name: "세션 목록" })).toHaveCount(0);
+    await expect(phone.getByRole("button", { name: "목록 열기" })).toHaveCount(0);
+    await expectPhoneChrome(phone);
+    // The next test pairs a fresh phone page; leave no pairing behind for this origin.
+    await phone.evaluate(() => window.localStorage.removeItem("mcw.remote.pairing"));
+    await phone.close();
+  });
+
   test("sends mail from the phone and shows the answer", async () => {
     const pairing = await page.evaluate(() => window.multiCliWork.remote.issuePairingCode());
     const phone = await openPhone(`${pairing.url}?ui=phone`);

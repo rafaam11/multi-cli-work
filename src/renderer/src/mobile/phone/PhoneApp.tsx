@@ -40,9 +40,12 @@ const HOST_OWNER = "desktop";
 /** 목록의 "5분" 같은 마지막 활동 시각을 이 간격으로 다시 센다. */
 const CLOCK_MS = 30_000;
 
-/** 폰 앱: 아래 막대 하나, 목록 하나(첫 화면·서랍·레일), 터미널 하나. */
-export default function PhoneApp() {
-  return <RemoteRoot>{(connection) => <Phone connection={connection} />}</RemoteRoot>;
+/**
+ * 폰 앱: 아래 막대 하나, 목록 하나(첫 화면·서랍·레일), 터미널 하나. [embed]면 네이티브 앱이 끼워 넣은 것이라
+ * 목록 없이 해시의 세션 터미널만 그리고, 그 세션이 사라지면 셸에 화면을 돌려준다(leaveTerminal).
+ */
+export default function PhoneApp({ embed = false }: { embed?: boolean } = {}) {
+  return <RemoteRoot>{(connection) => <Phone connection={connection} embed={embed} />}</RemoteRoot>;
 }
 
 /**
@@ -86,9 +89,11 @@ function DrawerFocus({ panel, onClose }: { panel: RefObject<HTMLElement>; onClos
   return null;
 }
 
-function Phone({ connection }: { connection: RemoteConnection }) {
+function Phone({ connection, embed }: { connection: RemoteConnection; embed: boolean }) {
   const { client, bridge, sessions, state } = connection;
-  const rail = useMediaMatch(RAIL_QUERY);
+  // 끼워 넣은 터미널은 폴드를 펴도 목록을 옆에 세우지 않는다 — 목록은 네이티브 화면에 있다.
+  const wide = useMediaMatch(RAIL_QUERY);
+  const rail = wide && !embed;
   const narrow = !rail;
   const { openId, showSession, showList } = usePhoneHistory(rail);
   const drawer = useOverlayEntry("drawer");
@@ -162,8 +167,8 @@ function Phone({ connection }: { connection: RemoteConnection }) {
     if (sessionId !== openId) afterOverlays(() => showSession(sessionId));
     else drawer.close();
   };
-  /** 열어 둔 세션이 지워졌다(다른 기기·호스트에서). 거절 알림 없이 목록으로 돌아간다. */
-  const leave = () => afterOverlays(showList);
+  /** 열어 둔 세션이 지워졌다(다른 기기·호스트에서). 거절 알림 없이 목록으로, 끼워 넣었으면 네이티브 화면으로 돌아간다. */
+  const leave = () => afterOverlays(embed ? () => bridge?.leaveTerminal?.() : showList);
 
   // 클라이언트에 건 처리기는 한 번만 달고, 최신 상태는 여기서 읽는다.
   const latest = useRef({ openId, open, leave });
@@ -278,6 +283,7 @@ function Phone({ connection }: { connection: RemoteConnection }) {
         data-layout={rail ? "rail" : "narrow"}
         data-drawer={drawerShown ? "open" : undefined}
       >
+        {embed ? null : (
         <aside className="p-list" hidden={narrow && openSession !== null && !drawerShown}>
           <div
             className="p-list-panel"
@@ -357,7 +363,8 @@ function Phone({ connection }: { connection: RemoteConnection }) {
           ) : null}
           {drawerShown ? <DrawerFocus panel={panelRef} onClose={() => drawer.close()} /> : null}
         </aside>
-        <main className="p-main" ref={mainRef} hidden={narrow && openSession === null}>
+        )}
+        <main className="p-main" ref={mainRef} hidden={narrow && openSession === null && !embed}>
           {/* 터미널은 이 한 자리에만 둔다 — 접기·펴기·서랍·레일 접기로는 다시 만들지 않는다. */}
           {/* --p-row: 터미널 한 줄 높이 — 위에 뜨는 안내 줄이 그보다 많이 가리지 않게. */}
           <div className="p-terminal" style={{ "--p-row": `${fontSize * PHONE_LINE_HEIGHT}px` } as CSSProperties}>
@@ -385,7 +392,9 @@ function Phone({ connection }: { connection: RemoteConnection }) {
               />
             ) : (
               <p className="p-empty">
-                {sessions.length === 0
+                {embed
+                  ? "세션이 없습니다"
+                  : sessions.length === 0
                   ? "세션이 없습니다 — 목록 위의 +로 새 세션을 시작하세요"
                   : collapsed
                     ? "목록을 펼쳐 세션을 고르세요"
@@ -408,8 +417,9 @@ function Phone({ connection }: { connection: RemoteConnection }) {
             <BottomBar
               session={openSession}
               approval={openSession.status === "awaiting-approval"}
-              showDrawerButton={narrow}
-              waiting={waiting}
+              showDrawerButton={narrow && !embed}
+              // 끼워 넣은 터미널은 다른 세션으로 건너뛰지 않는다 — 고르는 일은 네이티브 화면이 한다.
+              waiting={embed ? 0 : waiting}
               composerOpen={composer.isOpen}
               onDrawer={() => composer.close(drawer.open)}
               onJumpWaiting={jumpToWaiting}

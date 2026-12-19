@@ -1,6 +1,7 @@
 import type { ShellBridge } from "./shell-bridge";
 
-export type AppKind = "desk" | "phone";
+/** embed: 네이티브 폰 앱이 끼워 넣는 터미널 하나(셸 0.4.0부터). */
+export type AppKind = "desk" | "phone" | "embed";
 
 /**
  * 로드할 때 한 번 고른다 — 화면 폭에 따라 바뀌지 않는다.
@@ -9,7 +10,7 @@ export type AppKind = "desk" | "phone";
  */
 export function chooseApp(input: { search: string; shell: ShellBridge | null; pointerFine: boolean }): AppKind {
   const ui = new URLSearchParams(input.search).get("ui");
-  if (ui === "desk" || ui === "phone") return ui;
+  if (ui === "desk" || ui === "phone" || ui === "embed") return ui;
   const { shell } = input;
   if (shell) {
     if (shell.platform === "desktop") return "desk";

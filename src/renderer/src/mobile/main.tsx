@@ -14,7 +14,12 @@ const kind = chooseApp({
   shell: readShellBridge(window as { McwShell?: unknown }),
   pointerFine: window.matchMedia("(pointer: fine)").matches,
 });
-const App = kind === "desk" ? lazy(() => import("./desk/DeskApp")) : lazy(() => import("./phone/PhoneApp"));
+const App =
+  kind === "desk"
+    ? lazy(() => import("./desk/DeskApp"))
+    : kind === "embed"
+      ? lazy(() => import("./embed/EmbedApp"))
+      : lazy(() => import("./phone/PhoneApp"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

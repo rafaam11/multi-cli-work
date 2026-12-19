@@ -27,6 +27,13 @@ describe("readShellBridge", () => {
     expect(shell.backToHosts).toHaveBeenCalled();
   });
 
+  it("forwards leaveTerminal only when the shell has it", () => {
+    const leaveTerminal = vi.fn();
+    readShellBridge({ McwShell: raw({ leaveTerminal }) })!.leaveTerminal!();
+    expect(leaveTerminal).toHaveBeenCalled();
+    expect(readShellBridge({ McwShell: raw() })!.leaveTerminal).toBeUndefined();
+  });
+
   it("treats a broken pairing payload as no pairing, not a crash", () => {
     expect(readShellBridge({ McwShell: raw({ pairingJson: () => "{bad" }) })!.pairing).toBeNull();
     expect(readShellBridge({ McwShell: raw({ pairingJson: () => '{"token":1}' }) })!.pairing).toBeNull();

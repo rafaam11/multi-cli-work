@@ -12,6 +12,8 @@ export interface ShellBridge {
   platform?: string;
   /** 글을 이 PC의 클립보드에 넣는다. 데스크톱 셸에만 있고, 옛 preload에는 없다. */
   copyText?(text: string): void;
+  /** 끼워 넣은 터미널을 닫고 네이티브 화면으로 돌아간다(Android 셸 0.4.0, 브리지 3부터). */
+  leaveTerminal?(): void;
 }
 
 interface RawShell {
@@ -23,6 +25,7 @@ interface RawShell {
   viewingSession?(sessionId: string, generation: number): void;
   platform?(): string;
   copyText?(text: string): void;
+  leaveTerminal?(): void;
 }
 
 function isRawShell(value: unknown): value is RawShell {
@@ -58,5 +61,6 @@ export function readShellBridge(target: { McwShell?: unknown }): ShellBridge | n
     ...(typeof shell.platform === "function" ? { platform: shell.platform() } : {}),
     ...(typeof shell.viewingSession === "function" ? { viewingSession: (id: string, generation: number) => shell.viewingSession!(id, generation) } : {}),
     ...(typeof shell.copyText === "function" ? { copyText: (text: string) => shell.copyText!(text) } : {}),
+    ...(typeof shell.leaveTerminal === "function" ? { leaveTerminal: () => shell.leaveTerminal!() } : {}),
   };
 }

@@ -13,6 +13,8 @@ class McwShellBridge(
     private val foreground: () -> Boolean = { false },
     private val onViewing: (String, Long?) -> Unit = { _, _ -> },
     private val onLegacyViewing: (String, String) -> Unit = { _, _ -> },
+    /** 끼워 넣은 터미널(`?ui=embed`)의 세션이 사라졌다 — 네이티브 화면으로 돌아간다. */
+    private val onLeaveTerminal: () -> Unit = onBack,
 ) {
     @JavascriptInterface
     fun bridgeVersion(): Int = BRIDGE_VERSION
@@ -31,6 +33,9 @@ class McwShellBridge(
     fun backToHosts() = onBack()
 
     @JavascriptInterface
+    fun leaveTerminal() = onLeaveTerminal()
+
+    @JavascriptInterface
     fun isForeground(): Boolean = foreground()
 
     @JavascriptInterface
@@ -40,6 +45,7 @@ class McwShellBridge(
     fun legacyViewingSession(sessionId: String, status: String) = onLegacyViewing(sessionId, status)
 
     companion object {
-        const val BRIDGE_VERSION = 2
+        /** 3: leaveTerminal(셸 0.4.0). */
+        const val BRIDGE_VERSION = 3
     }
 }

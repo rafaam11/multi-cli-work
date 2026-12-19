@@ -1068,3 +1068,48 @@ describe("PhoneApp", () => {
     expect(sentOf("assistants-subscribe")).toHaveLength(0);
   });
 });
+
+describe("PhoneApp embedded in the native app", () => {
+  const shell = () => (window as unknown as { McwShell: { leaveTerminal?: () => void } }).McwShell;
+
+  function embed(hash: string) {
+    shell().leaveTerminal = vi.fn();
+    setHash(hash);
+    render(<PhoneApp embed />);
+    connect();
+  }
+
+  it("shows only the hash's session terminal: no list, no drawer button", () => {
+    embed("#session=s1");
+    expect(attachedIds()).toEqual(["s1"]);
+    expect(screen.queryByRole("list", { name: "세션 목록" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "목록 열기" })).toBeNull();
+    expect(bar()).toBeInTheDocument();
+    // An open fold does not bring the list back as a rail.
+    fold(true);
+    expect(screen.queryByRole("list", { name: "세션 목록" })).toBeNull();
+    expect(document.querySelectorAll(".t-view")).toHaveLength(1);
+  });
+
+  it("switches to the session the native app puts in the hash", () => {
+    embed("#session=s1");
+    act(() => {
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}#session=s2`);
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    expect(attachedIds()).toEqual(["s1", "s2"]);
+  });
+
+  it("hands the screen back to the native app when the session goes away", async () => {
+    embed("#session=s1");
+    receive({ type: "removed", sessionId: "s1" });
+    await waitFor(() => expect(shell().leaveTerminal).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("list", { name: "세션 목록" })).toBeNull();
+  });
+
+  it("hands the screen back for a session the PC no longer has", async () => {
+    embed("#session=gone");
+    await waitFor(() => expect(shell().leaveTerminal).toHaveBeenCalledTimes(1));
+    expect(attachedIds()).toEqual([]);
+  });
+});
