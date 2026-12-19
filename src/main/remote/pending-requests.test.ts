@@ -14,10 +14,10 @@ describe("PendingRequests", () => {
   it("remembers a permission request until the session leaves the approval wait", () => {
     const pending = new PendingRequests();
     expect(pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "Bash", pendingSummary: "npm test" }))).toBe(true);
-    expect(pending.get("s1", "claude")).toEqual({ id: 1, tool: "Bash", summary: "npm test", answerable: true });
+    expect(pending.get("s1", "claude")).toEqual({ id: 1, kind: "permission", tool: "Bash", summary: "npm test", answerable: true });
     // Claude sends Notification(permission_prompt) about six seconds later, without the tool.
     expect(pending.note(event("Notification", "awaiting-approval"))).toBe(false);
-    expect(pending.get("s1", "claude")).toEqual({ id: 1, tool: "Bash", summary: "npm test", answerable: true });
+    expect(pending.get("s1", "claude")).toEqual({ id: 1, kind: "permission", tool: "Bash", summary: "npm test", answerable: true });
     expect(pending.note(event("PostToolUse", "working"))).toBe(true);
     expect(pending.get("s1", "claude")).toBeNull();
   });
@@ -35,7 +35,7 @@ describe("PendingRequests", () => {
   it("records a request without a summary as unsummarised", () => {
     const pending = new PendingRequests();
     pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "AskUserQuestion" }));
-    expect(pending.get("s1", "claude")).toEqual({ id: 1, tool: "AskUserQuestion", summary: null, answerable: false });
+    expect(pending.get("s1", "claude")).toMatchObject({ id: 1, kind: "question", tool: "AskUserQuestion", summary: null, answerable: false });
   });
 });
 
@@ -98,6 +98,33 @@ describe("PendingRequests ids and input", () => {
     pending.note(event("Stop", "awaiting-input"));
     pending.forget("s1");
     expect(pending.promptOpen("s1")).toBe(false);
+  });
+});
+
+describe("PendingRequests dialogs", () => {
+  const questions = [{ question: "Q", header: "H", multiSelect: false, options: [{ label: "a", description: "" }, { label: "b", description: "" }] }];
+
+  it("carries a question dialog's questions and lets a Claude card answer it", () => {
+    const pending = new PendingRequests();
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "AskUserQuestion", pendingQuestions: questions }));
+    expect(pending.get("s1", "claude")).toEqual({ id: 1, kind: "question", tool: "AskUserQuestion", summary: null, questions, answerable: true });
+    expect(pending.get("s1", "codex")?.answerable).toBe(false);
+  });
+
+  it("does not answer a cut question dialog", () => {
+    const pending = new PendingRequests();
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "AskUserQuestion", pendingQuestions: questions, pendingTruncated: true }));
+    expect(pending.get("s1", "claude")).toMatchObject({ kind: "question", answerable: false, truncated: true });
+  });
+
+  it("carries a plan and lets a Claude card answer it unless it was cut", () => {
+    const pending = new PendingRequests();
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "ExitPlanMode", pendingPlan: "# 계획" }));
+    expect(pending.get("s1", "claude")).toEqual({ id: 1, kind: "plan", tool: "ExitPlanMode", summary: null, plan: "# 계획", answerable: true });
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "ExitPlanMode", pendingPlan: "# 계획", pendingTruncated: true }));
+    expect(pending.get("s1", "claude")).toMatchObject({ kind: "plan", answerable: false });
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "ExitPlanMode" }));
+    expect(pending.get("s1", "claude")).toMatchObject({ kind: "plan", answerable: false });
   });
 });
 

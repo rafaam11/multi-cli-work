@@ -1,4 +1,4 @@
-import type { RemotePending } from "../../shared/remote-types";
+import type { RemotePending, RemoteQuestion } from "../../shared/remote-types";
 import type { ProviderStatusEvent } from "../providers/provider-status";
 
 /**
@@ -26,6 +26,15 @@ interface Request {
   tool: string | null;
   summary: string | null;
   truncated: boolean;
+  questions: RemoteQuestion[] | null;
+  plan: string | null;
+}
+
+/** The dialog behind a request: Claude's question and plan dialogs come through the same hook as permissions. */
+function dialogKind(tool: string | null): NonNullable<RemotePending["kind"]> {
+  if (tool === "AskUserQuestion") return "question";
+  if (tool === "ExitPlanMode") return "plan";
+  return "permission";
 }
 
 /**
@@ -51,6 +60,8 @@ export class PendingRequests {
         tool: event.toolName ?? null,
         summary: event.pendingSummary ?? null,
         truncated: event.pendingTruncated === true,
+        questions: event.pendingQuestions ?? null,
+        plan: event.pendingPlan ?? null,
       });
       return true;
     }
@@ -68,12 +79,19 @@ export class PendingRequests {
   get(sessionId: string, kind: string): RemotePending | null {
     const request = this.requests.get(sessionId);
     if (!request) return null;
+    const dialog = dialogKind(request.tool);
+    // A card must show the whole of what it answers: nothing to show, or a cut one, goes to the terminal.
+    const whole =
+      dialog === "question" ? request.questions !== null : dialog === "plan" ? request.plan !== null : request.summary !== null;
+    const allowed = dialog === "permission" ? answerable(kind, request.tool) : kind === "claude";
     return {
       id: request.id,
+      kind: dialog,
       tool: request.tool,
       summary: request.summary,
-      // A card must show the whole of what it approves: no summary, or a cut one, goes to the terminal.
-      answerable: answerable(kind, request.tool) && request.summary !== null && !request.truncated,
+      ...(dialog === "question" && request.questions ? { questions: request.questions } : {}),
+      ...(dialog === "plan" && request.plan !== null ? { plan: request.plan } : {}),
+      answerable: allowed && whole && !request.truncated,
       ...(request.truncated ? { truncated: true as const } : {}),
     };
   }
