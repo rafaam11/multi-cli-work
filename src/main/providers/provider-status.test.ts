@@ -76,6 +76,19 @@ describe("provider status events", () => {
     for (const bad of [false, "true", 1]) expect(parseProviderStatusEvent({ ...base, pendingTruncated: bad })).not.toHaveProperty("pendingTruncated");
   });
 
+  it("keeps well-formed questions and plans and drops broken ones without losing the status", () => {
+    const base = { sessionId: "s1", status: "awaiting-approval", event: "PermissionRequest", at: "2026-12-19T00:00:00.000Z" };
+    const questions = [{ question: "Q", header: "H", multiSelect: false, options: [{ label: "a", description: "" }] }];
+    expect(parseProviderStatusEvent({ ...base, pendingQuestions: questions }).pendingQuestions).toEqual(questions);
+    expect(parseProviderStatusEvent({ ...base, pendingPlan: "# 계획\n\t- 하나" }).pendingPlan).toBe("# 계획\n\t- 하나");
+    for (const bad of [{ pendingQuestions: "x" }, { pendingQuestions: [{ question: "Q" }] }, { pendingPlan: "a\u202eb" }, { pendingPlan: "a\rb" }, { pendingPlan: "x".repeat(12001) }, { pendingPlan: "" }]) {
+      const parsed = parseProviderStatusEvent({ ...base, ...bad });
+      expect(parsed).not.toHaveProperty("pendingQuestions");
+      expect(parsed).not.toHaveProperty("pendingPlan");
+      expect(parsed.status).toBe("awaiting-approval");
+    }
+  });
+
   it("rejects unsafe session ids and unknown states", () => {
     expect(() =>
       parseProviderStatusEvent({ sessionId: "../escape", status: "working", event: "Stop", at: "2026-07-11T00:00:00Z" }),

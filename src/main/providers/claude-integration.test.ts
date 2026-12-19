@@ -376,6 +376,35 @@ ${options.marker === false ? "" : LINEAR_RECORD_MARKER}
       expect((await statusOf({ hook_event_name: "PermissionRequest", tool_name: "Skill", tool_input: { skill: "pdf" } })).pendingSummary).toBe("pdf");
     }, 60_000);
 
+    it("records a question dialog with its arrays intact", async () => {
+      const questions = [{ question: "Pick a color", header: "Color", multiSelect: false, options: [{ label: "red", description: "r" }, { label: "blue", description: "b" }] }];
+      const status = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: { questions } });
+      expect(status.pendingQuestions).toEqual(questions);
+      expect(status).not.toHaveProperty("pendingTruncated");
+    }, 20_000);
+
+    it("keeps four questions, cuts long labels and says when it dropped some", async () => {
+      const question = (i: number) => ({ question: `Q${i}`, header: "H", multiSelect: true, options: [{ label: "x".repeat(130), description: "d" }, { label: "y", description: "" }] });
+      const status = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: { questions: [1, 2, 3, 4, 5].map(question) } });
+      expect(status.pendingQuestions).toHaveLength(4);
+      expect(status.pendingQuestions[0].options[0].label).toBe("x".repeat(120));
+      expect(status.pendingQuestions[0].multiSelect).toBe(true);
+      expect(status.pendingTruncated).toBe(true);
+    }, 20_000);
+
+    it("leaves out a question dialog whose input is broken", async () => {
+      const status = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: { questions: "nope" } });
+      expect(status).not.toHaveProperty("pendingQuestions");
+    }, 20_000);
+
+    it("records the plan with its line breaks, and says when it was cut", async () => {
+      const plan = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "ExitPlanMode", tool_input: { plan: "# 제목\r\n\n본문\u202e\t끝", planFilePath: "C:/x.md" } });
+      expect(plan.pendingPlan).toBe("# 제목\n\n본문 \t끝");
+      const long = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "ExitPlanMode", tool_input: { plan: "a".repeat(12001) } });
+      expect(long.pendingPlan).toHaveLength(12000);
+      expect(long.pendingTruncated).toBe(true);
+    }, 40_000);
+
     it("records the notification type", async () => {
       const status = await statusOf({ hook_event_name: "Notification", notification_type: "elicitation_dialog", message: "form" });
       expect(status).toMatchObject({ status: "awaiting-input", notificationType: "elicitation_dialog" });

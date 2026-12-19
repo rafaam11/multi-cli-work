@@ -137,11 +137,46 @@ try {
           break
         }
       }
+      # A question or plan dialog: what it asks, so a phone card can show it and answer it by number.
+      function Clip-Hidden([string]$text, [int]$limit, [string]$hidden) {
+        $clean = [regex]::Replace($text, $hidden, ' ')
+        if ($clean.Length -le $limit) { return $clean }
+        $cut = $limit; if ([char]::IsHighSurrogate($clean[$cut - 1])) { $cut-- }
+        return $clean.Substring(0, $cut)
+      }
+      $hidden = '[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]'
+      if ($toolName -eq "AskUserQuestion" -and $toolInput.questions -is [array] -and $toolInput.questions.Count -gt 0) {
+        $questions = New-Object System.Collections.ArrayList
+        $valid = $true
+        foreach ($q in @($toolInput.questions | Select-Object -First 4)) {
+          if (-not ($q -is [System.Management.Automation.PSCustomObject]) -or -not ($q.question -is [string]) -or -not ($q.options -is [array]) -or $q.options.Count -eq 0) { $valid = $false; break }
+          $options = New-Object System.Collections.ArrayList
+          foreach ($o in @($q.options | Select-Object -First 4)) {
+            if (-not ($o -is [System.Management.Automation.PSCustomObject]) -or -not ($o.label -is [string])) { $valid = $false; break }
+            [void]$options.Add([ordered]@{ label = (Clip-Hidden $o.label 120 $hidden); description = (Clip-Hidden ([string]$o.description) 300 $hidden) })
+          }
+          if (-not $valid) { break }
+          if ($q.options.Count -gt 4) { $payload.pendingTruncated = $true }
+          $multiSelect = ($q.multiSelect -is [bool]) -and $q.multiSelect
+          [void]$questions.Add([ordered]@{ question = (Clip-Hidden $q.question 300 $hidden); header = (Clip-Hidden ([string]$q.header) 60 $hidden); multiSelect = $multiSelect; options = $options.ToArray() })
+        }
+        if ($valid) {
+          $payload.pendingQuestions = $questions.ToArray()
+          if ($toolInput.questions.Count -gt 4) { $payload.pendingTruncated = $true }
+        }
+      }
+      if ($toolName -eq "ExitPlanMode" -and $toolInput.plan -is [string] -and $toolInput.plan.Trim()) {
+        # Keep the plan's line breaks and tabs; a bare carriage return or any other hidden character becomes a space.
+        $plan = $toolInput.plan.Replace([string][char]13 + [string][char]10, [string][char]10)
+        $plan = [regex]::Replace($plan, '[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]', ' ')
+        if ($plan.Length -gt 12000) { $cut = 12000; if ([char]::IsHighSurrogate($plan[$cut - 1])) { $cut-- }; $plan = $plan.Substring(0, $cut); $payload.pendingTruncated = $true }
+        $payload.pendingPlan = $plan
+      }
     }
   }
   if ($eventName -eq "Notification" -and ([string]$inputValue.notification_type) -match '^[a-z_]{1,64}$') { $payload.notificationType = [string]$inputValue.notification_type }
   try {
-    [IO.File]::WriteAllText($temp, ($payload | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText($temp, ($payload | ConvertTo-Json -Compress -Depth 6), [Text.UTF8Encoding]::new($false))
     # Another hook may hold the target for a moment; the rename is retried rather than given up.
     # ErrorAction Stop matters: under SilentlyContinue a failed Move-Item would not throw at all.
     for ($attempt = 0; $attempt -lt 5; $attempt++) {
@@ -324,6 +359,42 @@ try:
                         payload["pendingTruncated"] = True
                     payload["pendingSummary"] = summary
                     break
+            # A question or plan dialog: what it asks, so a phone card can show it and answer it by number.
+            def _hidden(text, keep=""):
+                return "".join(" " if c not in keep and (ord(c) < 0x20 or 0x7f <= ord(c) <= 0x9f or c in "\u2028\u2029" or unicodedata.category(c) == "Cf") else c for c in text)
+            def _cut(text, limit):
+                units = text.encode("utf-16-le", "surrogatepass")
+                if len(units) <= limit * 2: return text, False
+                cut = limit * 2
+                if 0xD800 <= int.from_bytes(units[cut - 2:cut], "little") <= 0xDBFF: cut -= 2
+                return units[:cut].decode("utf-16-le", "surrogatepass"), True
+            questions = tool_input.get("questions") if tool == "AskUserQuestion" else None
+            if isinstance(questions, list) and questions:
+                kept = []
+                for q in questions[:4]:
+                    if not isinstance(q, dict) or not isinstance(q.get("question"), str) or not isinstance(q.get("options"), list) or not q["options"]:
+                        kept = None
+                        break
+                    options = []
+                    for o in q["options"][:4]:
+                        if not isinstance(o, dict) or not isinstance(o.get("label"), str):
+                            options = None
+                            break
+                        options.append({"label": _cut(_hidden(o["label"]), 120)[0], "description": _cut(_hidden(str(o.get("description") or "")), 300)[0]})
+                    if options is None:
+                        kept = None
+                        break
+                    if len(q["options"]) > 4: payload["pendingTruncated"] = True
+                    kept.append({"question": _cut(_hidden(q["question"]), 300)[0], "header": _cut(_hidden(str(q.get("header") or "")), 60)[0], "multiSelect": q.get("multiSelect") is True, "options": options})
+                if kept:
+                    payload["pendingQuestions"] = kept
+                    if len(questions) > 4: payload["pendingTruncated"] = True
+            plan = tool_input.get("plan") if tool == "ExitPlanMode" else None
+            if isinstance(plan, str) and plan.strip():
+                # Keep the plan's line breaks and tabs; a bare carriage return or any other hidden character becomes a space.
+                plan_text, plan_cut = _cut(_hidden(plan.replace("\r\n", "\n"), "\n\t"), 12000)
+                payload["pendingPlan"] = plan_text
+                if plan_cut: payload["pendingTruncated"] = True
     if event == "Notification" and isinstance(value.get("notification_type"), str) and re.fullmatch(r"[a-z_]{1,64}", value["notification_type"]):
         payload["notificationType"] = value["notification_type"]
     fd, temporary = tempfile.mkstemp(prefix=session_id + ".", suffix=".tmp", dir=status_dir)

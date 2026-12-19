@@ -2,7 +2,7 @@ import { watch, type FSWatcher } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { TerminalStatus } from "../../shared/terminal-types";
-import { REMOTE_PENDING_SUMMARY_MAX, REMOTE_SUMMARY_HIDDEN } from "../../shared/remote-types";
+import { parseRemoteQuestions, REMOTE_PENDING_SUMMARY_MAX, REMOTE_PLAN_MAX, REMOTE_SUMMARY_HIDDEN, type RemoteQuestion } from "../../shared/remote-types";
 
 const STATUSES: readonly TerminalStatus[] = [
   "starting",
@@ -33,6 +33,10 @@ export interface ProviderStatusEvent {
   pendingTruncated?: true;
   /** Notification only: Claude's notification_type, e.g. idle_prompt or elicitation_dialog. */
   notificationType?: string;
+  /** PermissionRequest for AskUserQuestion: the questions, within the card limits. */
+  pendingQuestions?: RemoteQuestion[];
+  /** PermissionRequest for ExitPlanMode: the plan, line breaks kept. */
+  pendingPlan?: string;
 }
 
 export function parseProviderStatusEvent(value: unknown): ProviderStatusEvent {
@@ -84,7 +88,20 @@ export function parseProviderStatusEvent(value: unknown): ProviderStatusEvent {
     ...(typeof record.notificationType === "string" && /^[a-z_]{1,64}$/.test(record.notificationType)
       ? { notificationType: record.notificationType }
       : {}),
+    ...questionsField(record.pendingQuestions),
+    ...(validPlan(record.pendingPlan) ? { pendingPlan: record.pendingPlan } : {}),
   };
+}
+
+function questionsField(value: unknown): { pendingQuestions?: RemoteQuestion[] } {
+  if (value === undefined) return {};
+  const questions = parseRemoteQuestions(value);
+  return questions ? { pendingQuestions: questions } : {};
+}
+
+/** A plan keeps its line breaks and tabs; any other hidden character drops the field. */
+function validPlan(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= REMOTE_PLAN_MAX && !/[\x00-\x08\x0b-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]/u.test(value);
 }
 
 function validSummary(value: unknown): value is string {
