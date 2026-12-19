@@ -18,6 +18,15 @@ class NotifyPrefsTest {
     }
 
     @Test
+    fun usesTheGivenDefaultWhenNothingWasSaved() {
+        // The dev build starts with notifications off, so it does not repeat the installed app's.
+        assertEquals(false, NotifyPrefs(MemoryStore(), defaultEnabled = false).load().enabled)
+        val store = MemoryStore()
+        NotifyPrefs(store).save(NotifySettings(enabled = true))
+        assertEquals(true, NotifyPrefs(store, defaultEnabled = false).load().enabled)
+    }
+
+    @Test
     fun keepsWhatWasSaved() {
         val store = MemoryStore()
         val saved = NotifySettings(enabled = false, skipWhenAtPc = false, includeEnded = true, mutedHosts = setOf("h1", "h2"))

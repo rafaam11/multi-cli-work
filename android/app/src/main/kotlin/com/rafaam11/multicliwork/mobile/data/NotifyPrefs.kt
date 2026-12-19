@@ -14,13 +14,16 @@ data class NotifySettings(
     val mutedHosts: Set<String> = emptySet(),
 )
 
-/** 토큰과 섞이지 않게 호스트 목록과 다른 저장소에 둔다. */
-class NotifyPrefs(private val store: KeyValueStore) {
+/**
+ * 토큰과 섞이지 않게 호스트 목록과 다른 저장소에 둔다. 저장한 값이 없으면 [defaultEnabled]로 시작한다 —
+ * 개발판은 꺼 둔 채 시작해 정식판의 알림을 겹쳐 띄우지 않는다.
+ */
+class NotifyPrefs(private val store: KeyValueStore, private val defaultEnabled: Boolean = true) {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun load(): NotifySettings =
         store.get(KEY)?.let { raw -> runCatching { json.decodeFromString(NotifySettings.serializer(), raw) }.getOrNull() }
-            ?: NotifySettings()
+            ?: NotifySettings(enabled = defaultEnabled)
 
     fun save(settings: NotifySettings) = store.put(KEY, json.encodeToString(NotifySettings.serializer(), settings))
 

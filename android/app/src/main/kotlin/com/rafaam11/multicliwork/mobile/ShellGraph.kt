@@ -13,6 +13,6 @@ object ShellGraph {
     val api = HostApi()
     private val sealer = KeystoreTokenSealer()
     fun hosts(context: Context) = HostRepository(PrefsStore(context), sealer)
-    fun notifyPrefs(context: Context) = NotifyPrefs(PrefsStore(context, "mcw-notify"))
+    fun notifyPrefs(context: Context) = NotifyPrefs(PrefsStore(context, "mcw-notify"), defaultEnabled = !BuildConfig.DEBUG)
     fun attention(context: Context, hostId: String) = AttentionLedger(PrefsStore(context, "mcw-attention", durable = true), hostId)
 }

@@ -10,6 +10,8 @@ class BuildConfigTest {
     fun versionComesFromVersionProperties() {
         val props = Properties().apply { File("../version.properties").inputStream().use(::load) }
         assertEquals(props.getProperty("shellVersionCode").toInt(), BuildConfig.VERSION_CODE)
-        assertEquals(props.getProperty("shellVersionName"), BuildConfig.VERSION_NAME)
+        // The dev build installs beside the real one and says so in its version name.
+        val suffix = if (BuildConfig.DEBUG) "-dev" else ""
+        assertEquals(props.getProperty("shellVersionName") + suffix, BuildConfig.VERSION_NAME)
     }
 }

@@ -49,6 +49,11 @@ android {
         }
     }
     buildTypes {
+        // 개발판은 정식판과 나란히 깔린다(패키지 .dev). 서명·페어링·알림 설정이 따로다.
+        debug {
+            applicationIdSuffix = ".dev"
+            versionNameSuffix = "-dev"
+        }
         release {
             if (releaseStoreFile != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false

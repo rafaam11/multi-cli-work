@@ -166,6 +166,8 @@ class MainActivity : ComponentActivity() {
 
 
     private fun checkForUpdate() {
+        // 개발판은 서명이 달라 PC가 나눠 주는 정식판으로 바뀔 수 없다.
+        if (BuildConfig.DEBUG) return
         val known = ShellGraph.hosts(this).list()
         lifecycleScope.launch {
             val found = withContext(Dispatchers.IO) { UpdateCheck(ShellGraph.api::shellRelease).find(BuildConfig.VERSION_CODE, known) }
