@@ -6,6 +6,8 @@ const SERIES = [
   { provider: "claude", kind: "weekly", label: "Claude 주간", color: "var(--brand-claude)" },
   { provider: "codex", kind: "5h", label: "Codex 5시간", color: "var(--teal)" },
   { provider: "codex", kind: "weekly", label: "Codex 주간", color: "var(--teal)" },
+  { provider: "agy", kind: "5h", label: "Antigravity 5시간", color: "var(--brand-antigravity)" },
+  { provider: "agy", kind: "weekly", label: "Antigravity 주간", color: "var(--brand-antigravity)" },
 ] as const;
 export function UsageHistoryPanel() {
   const [history, setHistory] = useState<UsageHistorySnapshot>({ samples: [] });
@@ -33,7 +35,7 @@ export function UsageHistoryPanel() {
     {history.warning ? <p role="alert">{history.warning}</p> : null}
     {visible.length === 0 ? <p>아직 수집된 사용량 이력이 없습니다.</p> : <>
       <div className="usage-history-axis"><span>100%</span><span>사용한 한도</span></div>
-      <svg className="usage-history-chart" viewBox="0 0 400 110" role="img" aria-label={`${days === 1 ? "24시간" : "7일"}간 Claude와 Codex의 5시간·주간 사용량. 초기화와 수집 공백에서는 선을 잇지 않습니다.`}>
+      <svg className="usage-history-chart" viewBox="0 0 400 110" role="img" aria-label={`${days === 1 ? "24시간" : "7일"}간 구독별 5시간·주간 사용량. 초기화와 수집 공백에서는 선을 잇지 않습니다.`}>
         <title>구독 사용량 추세</title>
         {[5, 55, 105].map(y => <line key={y} x1="5" x2="395" y1={y} y2={y} stroke="var(--line)" />)}
         {SERIES.flatMap(series => usageSegments(history.samples, series.provider, series.kind, since, now).map((segment, index) => {

@@ -19,6 +19,7 @@ const snapshot: UsageSnapshot = {
     plan: "prolite",
     updatedAt: new Date(Date.now() - 12 * 60_000).toISOString(),
   },
+  agy: null,
 };
 
 describe("UsageGauge", () => {
@@ -49,8 +50,34 @@ describe("UsageGauge", () => {
     expect(screen.queryByRole("dialog", { name: "구독 사용량" })).toBeNull();
   });
 
+  it("rings Antigravity by its tightest group per window and lists every group in the popover", () => {
+    const usage: UsageSnapshot = {
+      claude: null,
+      codex: null,
+      agy: {
+        windows: [
+          { kind: "weekly", usedPercent: 25, resetsAt: null, group: "Gemini" },
+          { kind: "5h", usedPercent: 61, resetsAt: null, group: "Gemini" },
+          { kind: "weekly", usedPercent: 40, resetsAt: null, group: "Claude·GPT" },
+          { kind: "5h", usedPercent: 10, resetsAt: null, group: "Claude·GPT" },
+        ],
+        plan: null,
+        updatedAt: new Date().toISOString(),
+      },
+    };
+    const { container } = render(<UsageGauge usage={usage} onOpen={vi.fn()} />);
+    const button = screen.getByRole("button", { name: /구독 사용량/ });
+    expect(button.getAttribute("aria-label")).toBe("구독 사용량: Antigravity 주간 40% · 5시간 61%");
+    expect(container.querySelectorAll(".usage-ring")).toHaveLength(2);
+    fireEvent.click(button);
+    const section = within(screen.getByRole("dialog", { name: "구독 사용량" })).getByRole("region", { name: "Antigravity 사용량" });
+    expect([...section.querySelectorAll(".usage-row-label")].map((label) => label.textContent)).toEqual([
+      "Gemini 주간", "Gemini 5시간", "Claude·GPT 주간", "Claude·GPT 5시간",
+    ]);
+  });
+
   it("draws nothing when no provider has figures", () => {
-    const { container } = render(<UsageGauge usage={{ claude: null, codex: null }} onOpen={vi.fn()} />);
+    const { container } = render(<UsageGauge usage={{ claude: null, codex: null, agy: null }} onOpen={vi.fn()} />);
     expect(container.firstChild).toBeNull();
   });
 });

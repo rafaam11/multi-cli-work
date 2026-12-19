@@ -35,6 +35,13 @@ describe("built-in agent command lines", () => {
     expect(claude.args).toContain("--model=sonnet[1m]"); expect(claude.args).toContain("--effort=medium");
     expect(claude.args).not.toContain("old"); expect(claude.args).not.toContain("--effort=low");
     expect(claude.args).toContain("--dangerously-skip-permissions");
+    const agy = buildAgentLaunch(BUILTIN_AGENTS.agy, AGY_EXE, {
+      ...context, launchProfile: { ...profile, agentId: "agy", model: "gemini-4-neon-high", effort: "none" },
+    });
+    expect(agy.args).toEqual(["--dangerously-skip-permissions", "--model=gemini-4-neon-high", "--effort=none"]);
+    expect(() => buildAgentLaunch(BUILTIN_AGENTS.agy, AGY_EXE, {
+      ...context, launchProfile: { ...profile, agentId: "agy", effort: "ultra" },
+    })).toThrow("추론 수준");
   });
   it("rejects profile misuse and shell syntax before starting a process", () => {
     const profile = { id: "p", name: "Profile", agentId: "codex" as const, model: "model", effort: null };

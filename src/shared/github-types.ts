@@ -114,7 +114,11 @@ export interface PullRequestDiffFile {
   truncated: boolean;
 }
 
-export type PullRequestReviewAgent = "claude" | "codex";
+export const PULL_REQUEST_REVIEW_AGENTS = ["claude", "codex", "agy"] as const;
+export type PullRequestReviewAgent = (typeof PULL_REQUEST_REVIEW_AGENTS)[number];
+export function isPullRequestReviewAgent(value: unknown): value is PullRequestReviewAgent {
+  return typeof value === "string" && (PULL_REQUEST_REVIEW_AGENTS as readonly string[]).includes(value);
+}
 
 export interface ActivePullRequestReview {
   id: string;

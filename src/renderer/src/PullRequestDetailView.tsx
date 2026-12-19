@@ -3,6 +3,7 @@ import type {
   PullRequestDetail,
   PullRequestDiffFile,
   PullRequestReviewAnnotation,
+  PullRequestReviewAgent,
   PullRequestReviewAnnotationInput,
   PullRequestTimelineItem,
 } from "@shared/github-types";
@@ -412,7 +413,7 @@ export function PullRequestDetailView({
   const refresh = async () => {
     await Promise.all([loadDetail(true), loadDiff(true), loadAnnotations()]);
   };
-  const startReview = async (agent: "claude" | "codex") => {
+  const startReview = async (agent: PullRequestReviewAgent) => {
     if (reviewStarting) return;
     setReviewStarting(true);
     setReviewError(null);
@@ -854,6 +855,14 @@ export function PullRequestDetailView({
                   onClick={() => void startReview("codex")}
                 >
                   Codex 리뷰
+                </button>
+                <button
+                  type="button"
+                  className="text-button"
+                  disabled={reviewStarting}
+                  onClick={() => void startReview("agy")}
+                >
+                  Antigravity 리뷰
                 </button>
               </>
             )}

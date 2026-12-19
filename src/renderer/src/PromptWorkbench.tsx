@@ -82,7 +82,7 @@ export function PromptWorkbench({ hidden, sessions, onFocusSession }: {
     <details><summary>라이브러리에 저장</summary>
       <label>이름<input disabled={busy} maxLength={40} value={name} onChange={event => setName(event.target.value)} /></label>
       <label>태그 (쉼표로 구분)<input disabled={busy} value={tags} onChange={event => setTags(event.target.value)} /></label>
-      <label>CLI 범위<select disabled={busy} value={agentId} onChange={event => setAgentId(event.target.value)}><option value="">공통</option><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+      <label>CLI 범위<select disabled={busy} value={agentId} onChange={event => setAgentId(event.target.value)}><option value="">공통</option><option value="codex">Codex</option><option value="claude">Claude Code</option><option value="agy">Antigravity</option></select></label>
       <button type="button" className="text-button compact" disabled={!writable || !name.trim() || !text.trim()} onClick={() => void perform(async () => {
         const id = editingId ?? crypto.randomUUID();
         update(await window.multiCliWork.workbench.savePrompt({ id, name: name.trim(), text, tags: tags.split(",").map(tag => tag.trim()).filter(Boolean), favorite: snapshot?.state.prompts.find(prompt => prompt.id === id)?.favorite ?? false, agentId: agentId || null }));

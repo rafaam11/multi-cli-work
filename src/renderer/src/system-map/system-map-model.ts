@@ -51,7 +51,7 @@ export interface SystemMap {
 export interface MapContext {
   /** 비서 우편함이 연결돼 있다. 노트가 없는 비서와 우편함을 지도에 더한다. */
   assistantMailbox?: boolean;
-  sessions?: { total: number; claude: number; codex: number };
+  sessions?: { total: number; claude: number; codex: number; agy?: number };
 }
 
 /** 노트가 말하는 비서. 노트 이름이 `claude-duet`이든 제목이 "피클"이든 같은 비서로 본다. */
@@ -92,7 +92,7 @@ function untangle(lanes: MapNode[][], edges: readonly MapEdge[]): void {
 }
 
 export function buildSystemMap(notes: readonly SystemNode[], { assistantMailbox = false, sessions }: MapContext = {}): SystemMap {
-  const running = (id: string) => (id === "mcw" ? sessions?.total : id === "claude-code" ? sessions?.claude : id === "codex" ? sessions?.codex : 0) ?? 0;
+  const running = (id: string) => (id === "mcw" ? sessions?.total : id === "claude-code" ? sessions?.claude : id === "codex" ? sessions?.codex : id === "antigravity" ? sessions?.agy : 0) ?? 0;
   const nodes: MapNode[] = notes.map((note) => ({
     id: note.id,
     title: note.title,

@@ -21,6 +21,8 @@ export interface JsonStoreSpec<T> {
   error(message: string, options?: ErrorOptions): Error;
   /** True when the error says the file's *content* is bad, as opposed to the I/O having failed. */
   isContentError(error: unknown): boolean;
+  /** The JSON written for a parsed value, when the file's shape differs from the value's. */
+  serialize?(value: T): unknown;
 }
 
 export interface JsonStoreSnapshot<T> {
@@ -89,7 +91,7 @@ async function writeJsonStore<T>(spec: JsonStoreSpec<T>, filePath: string, value
       // "not there" nor "does not parse" is real I/O trouble and has to surface.
       if (!isMissing(error) && !(error instanceof SyntaxError) && !spec.isContentError(error)) throw error;
     }
-    await fs.writeFile(tempPath, `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+    await fs.writeFile(tempPath, `${JSON.stringify(spec.serialize ? spec.serialize(parsed) : parsed, null, 2)}\n`, "utf8");
     await fs.rename(tempPath, filePath);
   } finally {
     await fs.rm(tempPath, { force: true }).catch(() => undefined);

@@ -278,7 +278,7 @@ export interface MultiCliWorkApi {
   workbench: {
     saveLaunchProfile(profile: import("./launch-profile").LaunchProfile): Promise<import("./workbench-types").WorkbenchState>;
     removeLaunchProfile(id: string): Promise<import("./workbench-types").WorkbenchState>;
-    setDefaultLaunchProfile(agent: "claude" | "codex", id: string | null): Promise<import("./workbench-types").WorkbenchState>;
+    setDefaultLaunchProfile(agent: import("./launch-profile").LaunchProfileAgentId, id: string | null): Promise<import("./workbench-types").WorkbenchState>;
     saveView(view: import("./workbench-types").SavedViewPreset): Promise<import("./workbench-types").WorkbenchState>;
     removeView(id: string): Promise<import("./workbench-types").WorkbenchState>;
     state(): Promise<import("./workbench-types").WorkbenchSnapshot>;

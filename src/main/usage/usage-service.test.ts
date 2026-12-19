@@ -42,7 +42,7 @@ describe("UsageService", () => {
     const changes = vi.fn();
     instance.onChange(changes);
     await instance.start();
-    expect(instance.snapshot()).toEqual({ claude: usage(10), codex: usage(20, "weekly") });
+    expect(instance.snapshot()).toEqual({ claude: usage(10), codex: usage(20, "weekly"), agy: null });
     expect(changes).toHaveBeenCalledWith(instance.snapshot());
     expect(write).toHaveBeenCalledWith(instance.snapshot());
 
@@ -53,7 +53,7 @@ describe("UsageService", () => {
   });
 
   it("shows the last saved snapshot until the first reading lands", async () => {
-    const saved = { claude: usage(55), codex: null };
+    const saved = { claude: usage(55), codex: null, agy: null };
     const { instance } = service({
       store: { read: async () => saved, write: vi.fn(async () => undefined) },
       claude: async () => ({ kind: "unavailable" }),
@@ -62,6 +62,37 @@ describe("UsageService", () => {
     await instance.start();
     expect(instance.snapshot()).toEqual(saved);
     instance.stop();
+  });
+
+  it("asks Antigravity only while an Antigravity session runs, not even once on start", async () => {
+    let live = false;
+    const grouped: ProviderUsage = {
+      windows: [{ kind: "5h", usedPercent: 92, resetsAt: null, group: "Gemini" }, { kind: "5h", usedPercent: 10, resetsAt: null, group: "Claude·GPT" }],
+      plan: null,
+      updatedAt: "2026-10-09T03:00:00.000Z",
+    };
+    const agy = vi.fn(async () => grouped);
+    const { instance, notify } = service({ agy, hasLiveAgySession: () => live });
+    await instance.start();
+    expect(agy).not.toHaveBeenCalled();
+    expect(instance.snapshot().agy).toBeNull();
+    live = true;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(agy).toHaveBeenCalledTimes(1);
+    expect(instance.snapshot().agy).toEqual(grouped);
+    // Each group's window warns on its own.
+    expect(notify).toHaveBeenCalledWith("agy", grouped.windows[0]);
+    live = false;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(agy).toHaveBeenCalledTimes(1);
+    expect(instance.snapshot().agy).toEqual(grouped);
+    instance.stop();
+  });
+
+  it("reads an older saved snapshot without Antigravity figures", () => {
+    expect(parseUsageSnapshot(JSON.stringify({ claude: null, codex: usage(5) }))).toEqual({ claude: null, codex: usage(5), agy: null });
+    const grouped = { windows: [{ kind: "weekly", usedPercent: 3, resetsAt: null, group: "Gemini" }], plan: null, updatedAt: "2026-10-09T03:00:00.000Z" };
+    expect(parseUsageSnapshot(JSON.stringify({ claude: null, codex: null, agy: grouped }))?.agy).toEqual(grouped);
   });
 
   it("asks Claude only while a Claude session runs, and not more often than once a minute on demand", async () => {
@@ -126,6 +157,7 @@ describe("parseUsageSnapshot", () => {
     expect(parseUsageSnapshot(text)).toEqual({
       claude: { windows: [{ kind: "5h", usedPercent: 12, resetsAt: null }], plan: "max", updatedAt: "t" },
       codex: null,
+      agy: null,
     });
     expect(parseUsageSnapshot("{broken")).toBeNull();
   });

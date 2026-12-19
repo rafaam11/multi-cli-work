@@ -355,7 +355,7 @@ function setup(
     board,
     deliveries,
     indicators: { snapshot: () => [] },
-    usage: { state: () => ({ claude: null, codex: null }), refresh: async () => ({ claude: null, codex: null }) },
+    usage: { state: () => ({ claude: null, codex: null, agy: null }), refresh: async () => ({ claude: null, codex: null, agy: null }) },
     handoff: options.noHandoff ? undefined : handoffGateway,
     duet: options.duet,
     assistants: options.assistants,

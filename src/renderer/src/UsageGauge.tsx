@@ -1,13 +1,18 @@
-import type { ProviderUsage, UsageSnapshot, UsageWindow } from "@shared/usage-types";
+import { tightestWindows, type ProviderUsage, type UsageSnapshot, type UsageWindow } from "@shared/usage-types";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ClaudeCodeIcon, CodexIcon } from "./brand-icons";
+import { AntigravityIcon, ClaudeCodeIcon, CodexIcon } from "./brand-icons";
 import { ageText, gaugeLevel, resetText, windowLabel } from "./usage-format";
 
 const PROVIDERS = [
   { id: "claude", name: "Claude", Icon: ClaudeCodeIcon },
   { id: "codex", name: "Codex", Icon: CodexIcon },
+  { id: "agy", name: "Antigravity", Icon: AntigravityIcon },
 ] as const;
+
+function rowLabel(window: UsageWindow): string {
+  return window.group ? `${window.group} ${windowLabel(window.kind)}` : windowLabel(window.kind);
+}
 
 /** A 100-unit ring: the dash length is the percentage itself, so it reads straight off the data. */
 function UsageRing({ window }: { window: UsageWindow }) {
@@ -29,12 +34,13 @@ function UsageRing({ window }: { window: UsageWindow }) {
 }
 
 function summary(name: string, usage: ProviderUsage): string {
-  return `${name} ${usage.windows.map((window) => `${windowLabel(window.kind)} ${Math.round(window.usedPercent)}%`).join(" · ")}`;
+  return `${name} ${tightestWindows(usage.windows).map((window) => `${windowLabel(window.kind)} ${Math.round(window.usedPercent)}%`).join(" · ")}`;
 }
 
 /**
- * Subscription usage in the title bar: a small ring per limit window for Claude and Codex, green to
- * amber to red as it fills. Opening it asks for fresh figures and shows each window as a bar with
+ * Subscription usage in the title bar: a small ring per limit window for each subscription, green to
+ * amber to red as it fills. A subscription with several quota groups (Antigravity) rings the group
+ * nearest its limit and lists every group in the popover. Opening it asks for fresh figures and shows each window as a bar with
  * the time left until it resets.
  */
 export function UsageGauge({ usage, onOpen }: { usage: UsageSnapshot; onOpen(): void }) {
@@ -84,7 +90,7 @@ export function UsageGauge({ usage, onOpen }: { usage: UsageSnapshot; onOpen(): 
         {shown.map(({ id, Icon, usage: figures }) => (
           <span key={id} className="usage-provider">
             <Icon size={11} />
-            {figures.windows.map((window) => (
+            {tightestWindows(figures.windows).map((window) => (
               <UsageRing key={window.kind} window={window} />
             ))}
           </span>
@@ -102,8 +108,8 @@ export function UsageGauge({ usage, onOpen }: { usage: UsageSnapshot; onOpen(): 
               {figures.windows.map((window) => {
                 const reset = resetText(window.resetsAt, now);
                 return (
-                  <div key={window.kind} className="usage-row">
-                    <span className="usage-row-label">{windowLabel(window.kind)}</span>
+                  <div key={`${window.group ?? ""}:${window.kind}`} className="usage-row">
+                    <span className="usage-row-label">{rowLabel(window)}</span>
                     <span className="usage-bar" data-level={gaugeLevel(window.usedPercent)}>
                       <span className="usage-bar-fill" style={{ width: `${window.usedPercent}%` }} />
                     </span>

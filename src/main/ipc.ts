@@ -67,6 +67,8 @@ import {
   scanDriveFolders,
 } from "./projects/drive-service";
 import { planDriveAlign, resolveDriveAlign } from "./projects/drive-align";
+import { isLaunchProfileAgent } from "../shared/launch-profile";
+import { isPullRequestReviewAgent } from "../shared/github-types";
 
 export type { IpcRegistrar } from "./ipc-gateways";
 
@@ -101,7 +103,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("workbench:save-launch-profile", (_event, value: unknown) => workbenchService().saveLaunchProfile(value));
   ipc.handle("workbench:remove-launch-profile", (_event, id: unknown) => workbenchService().removeLaunchProfile(nonEmptyString(id, "Profile id")));
   ipc.handle("workbench:default-launch-profile", (_event, agent: unknown, id: unknown) => {
-    if (agent !== "claude" && agent !== "codex") throw new Error("Invalid launch profile agent");
+    if (!isLaunchProfileAgent(agent)) throw new Error("Invalid launch profile agent");
     return workbenchService().setDefaultLaunchProfile(agent, id === null ? null : nonEmptyString(id, "Profile id"));
   });
   ipc.handle("workbench:save-view", (_event, value: unknown) => workbenchService().saveView(value));
@@ -639,7 +641,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     dependencies.github.reply(nonEmptyString(projectId, "Project id"), nonEmptyString(remoteName, "Remote name"), positiveInteger(prNumber, "PR number"), nonEmptyString(commentId, "Comment id"), nonEmptyString(body, "Comment body")));
   ipc.handle("github:active-reviews", () => dependencies.github.activeReviews());
   ipc.handle("github:start-review", (_event, projectId: unknown, remoteName: unknown, prNumber: unknown, agent: unknown) => {
-    if (agent !== "claude" && agent !== "codex") throw new Error("Review agent is invalid");
+    if (!isPullRequestReviewAgent(agent)) throw new Error("Review agent is invalid");
     return dependencies.github.startReview(nonEmptyString(projectId, "Project id"), nonEmptyString(remoteName, "Remote name"), positiveInteger(prNumber, "PR number"), agent);
   });
   ipc.handle("github:refill-review", (_event, reviewId: unknown) =>

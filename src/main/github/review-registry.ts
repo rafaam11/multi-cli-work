@@ -6,6 +6,7 @@ import type {
   PullRequestReviewAnnotationSet,
   PullRequestReviewRegistryV2,
 } from "../../shared/github-types";
+import { isPullRequestReviewAgent } from "../../shared/github-types";
 import { readJsonStore, updateJsonStore, type JsonStoreSnapshot, type JsonStoreSpec } from "../storage/json-store";
 
 export const REVIEW_REGISTRY_PATH = path.join(os.homedir(), ".multi-cli-work", "pr-reviews.json");
@@ -45,7 +46,7 @@ function parseReview(value: unknown, key: string): ActivePullRequestReview {
   exact(item, REVIEW_KEYS, `Review ${key}`);
   const id = required(item, "id", `Review ${key}`);
   if (id !== key) throw new ReviewRegistryError(`Review key ${key} does not match id ${id}`);
-  if (item.agent !== "claude" && item.agent !== "codex") throw new ReviewRegistryError(`Review ${key}.agent is invalid`);
+  if (!isPullRequestReviewAgent(item.agent)) throw new ReviewRegistryError(`Review ${key}.agent is invalid`);
   if (typeof item.promptDelivered !== "boolean") throw new ReviewRegistryError(`Review ${key}.promptDelivered must be boolean`);
   return {
     id,

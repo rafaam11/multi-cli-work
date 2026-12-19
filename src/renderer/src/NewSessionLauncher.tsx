@@ -1,7 +1,7 @@
 import type { AgentId, AgentView } from "@shared/agent-types";
 import type { SharedProject } from "@shared/project-types";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { LaunchProfile } from "@shared/launch-profile";
+import { isLaunchProfileAgent, type LaunchProfile } from "@shared/launch-profile";
 import { LaunchProfileSelect } from "./LaunchProfileSelect";
 import { AgentIcon, agentAccentClass } from "./brand-icons";
 import { useClampedMenuPosition } from "./context-menu-position";
@@ -102,7 +102,7 @@ export function NewSessionLauncher({
       style={{ "--context-menu-x": `${position.x}px`, "--context-menu-y": `${position.y}px` } as CSSProperties}
     >
       <div className="context-menu-label">최근 폴더</div>
-      <div className="new-session-profiles">{agents.filter(agent => agent.builtin && ["claude", "codex"].includes(agent.id)).map(agent => <label key={agent.id}>
+      <div className="new-session-profiles">{agents.filter(agent => agent.builtin && isLaunchProfileAgent(agent.id)).map(agent => <label key={agent.id}>
         <span>{agent.label} 프로필</span><LaunchProfileSelect agentId={agent.id} label={`${agent.label} 시작 프로필`} profiles={profiles} value={selectedProfiles[agent.id]} onChange={value => setSelectedProfiles(current => ({ ...current, [agent.id]: value }))} />
       </label>)}</div>
       {profileError ? <p className="new-session-empty" role="alert">{profileError} · CLI 자체 설정을 선택해 시작할 수 있습니다.</p> : null}

@@ -1,11 +1,11 @@
-import type { UsageHistorySnapshot, UsageSample, UsageSnapshot } from "../../shared/usage-types";
+import { tightestWindows, USAGE_PROVIDERS, type UsageHistorySnapshot, type UsageSample, type UsageSnapshot } from "../../shared/usage-types";
 import { readJsonStore, updateJsonStore, type JsonStoreSpec } from "../storage/json-store";
 class UsageHistoryError extends Error {}
 const WEEK = 7 * 86400_000;
 function parse(value: unknown): UsageSample[] {
   if (!Array.isArray(value) || value.length > 10000) throw new UsageHistoryError("Invalid usage history");
   return value.map(item => {
-    if (!item || typeof item !== "object" || !["claude", "codex"].includes(item.provider) || !["5h", "weekly", "other"].includes(item.kind) ||
+    if (!item || typeof item !== "object" || !(USAGE_PROVIDERS as readonly string[]).includes(item.provider) || !["5h", "weekly", "other"].includes(item.kind) ||
       typeof item.usedPercent !== "number" || !Number.isFinite(item.usedPercent) || item.usedPercent < 0 || item.usedPercent > 100 ||
       typeof item.observedAt !== "string" || !Number.isFinite(Date.parse(item.observedAt)) ||
       item.resetsAt !== null && (typeof item.resetsAt !== "string" || !Number.isFinite(Date.parse(item.resetsAt)))) throw new UsageHistoryError("Invalid usage sample");
@@ -26,10 +26,11 @@ export class UsageHistoryStore {
   }
   async record(snapshot: UsageSnapshot) {
     const incoming: UsageSample[] = [];
-    for (const provider of ["claude", "codex"] as const) {
+    for (const provider of USAGE_PROVIDERS) {
       const usage = snapshot[provider];
       if (!usage) continue;
-      for (const window of usage.windows) incoming.push({ ...window, provider, observedAt: usage.updatedAt });
+      // One line per window kind: with several quota groups (Antigravity), the one nearest its limit.
+      for (const { group: _group, ...window } of tightestWindows(usage.windows)) incoming.push({ ...window, provider, observedAt: usage.updatedAt });
     }
     if (!incoming.length) return;
     const clean = parse(incoming);

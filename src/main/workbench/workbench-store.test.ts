@@ -32,6 +32,23 @@ it("persists profiles and named layouts while preserving unrelated workbench dat
   await reopened.removeView(view.id);
   expect((await reopened.state()).state.savedViews).toEqual([]);
 });
+it("keeps Antigravity profiles out of the list an older version reads, so a rollback still opens the file", async () => {
+  const file = await location();
+  const store = await createWorkbenchStore(file, []);
+  const codex = { id: "c", name: "Codex", agentId: "codex" as const, model: null, effort: "high" };
+  const agy = { id: "a", name: "Gemini", agentId: "agy" as const, model: "gemini-4-neon-high", effort: "max" };
+  await store.saveLaunchProfile(codex);
+  await store.saveLaunchProfile(agy);
+  await store.setDefaultLaunchProfile("agy", "a");
+  const written = JSON.parse(await readFile(file, "utf8"));
+  expect(written.launchProfiles).toEqual([codex]);
+  expect(written.extraLaunchProfiles).toEqual([agy]);
+  // What v1.80 does with the file: it reads only `launchProfiles` and the claude/codex defaults.
+  expect(written.launchProfiles.every((profile: { agentId: string }) => ["codex", "claude"].includes(profile.agentId))).toBe(true);
+  const reopened = await createWorkbenchStore(file, []);
+  expect((await reopened.state()).state.launchProfiles).toEqual([codex, agy]);
+  expect(await reopened.resolveLaunchProfile("agy")).toEqual(agy);
+});
 it("rejects malformed layouts and clears incompatible defaults when a profile changes provider", async () => {
   const store = await createWorkbenchStore(await location(), []);
   const profile = { id: "p", name: "Profile", agentId: "codex" as const, model: null, effort: "high" };

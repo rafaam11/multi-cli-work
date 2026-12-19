@@ -32,6 +32,7 @@ import type {
 import { buildAgentLaunch } from "../agents/agent-launch";
 import { parseCodexExitConversationId } from "../providers/codex-resume";
 import { parseAgyExitConversationId } from "../providers/agy-conversation";
+import { isLaunchProfileAgent } from "../../shared/launch-profile";
 import { agentExecutable, buildToolLaunch, type ProviderExecutables } from "../providers/provider-launch";
 import { cleanupProviderStatusFiles, deleteProviderStatusFile } from "../providers/provider-status";
 import type { ProviderStatusEvent } from "../providers/provider-status";
@@ -344,9 +345,10 @@ export class TerminalCoordinator {
     if (!project) throw new Error(`Unknown project: ${input.projectId}`);
     const worktree = input.worktreeId ? await this.requireWorktree(input.worktreeId, project.id) : null;
     const agent = this.requireAgent(input.kind);
-    if (input.launchProfileId && (!agent.builtin || !["codex", "claude"].includes(agent.id))) throw new Error("이 CLI에는 시작 프로필을 적용할 수 없습니다");
+    const profiled = agent.builtin && isLaunchProfileAgent(agent.id);
+    if (input.launchProfileId && !profiled) throw new Error("이 CLI에는 시작 프로필을 적용할 수 없습니다");
     if (input.launchProfileId && !this.options.getLaunchProfile) throw new Error("시작 프로필을 사용할 수 없습니다");
-    const launchProfile = agent.builtin && ["codex", "claude"].includes(agent.id)
+    const launchProfile = profiled
       ? await this.options.getLaunchProfile?.(agent.id, input.launchProfileId) : null;
     return this.launch({
       launchProfile,

@@ -1,10 +1,16 @@
 import { randomUUID } from "node:crypto";
 import type { PromptEntry, WorkbenchState, SavedViewPreset } from "../../shared/workbench-types";
-import { parseLaunchProfile, type LaunchProfile } from "../../shared/launch-profile";
+import { LAUNCH_PROFILE_AGENTS, parseLaunchProfile, type LaunchProfile, type LaunchProfileAgentId } from "../../shared/launch-profile";
 import type { FanOutTemplate } from "../../shared/settings-types";
 import { readJsonStore, updateJsonStore, type JsonStoreSpec } from "../storage/json-store";
 
 class WorkbenchError extends Error {}
+/**
+ * The CLIs whose launch profiles v1.80 and earlier understand. A profile for any other CLI is
+ * written to `extraLaunchProfiles`, which those versions ignore: one that met an unknown CLI in
+ * `launchProfiles` would refuse the whole file, prompts and drafts included, after a rollback.
+ */
+const ORIGINAL_PROFILE_AGENTS: readonly string[] = ["codex", "claude"];
 function record(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new WorkbenchError("작업공간 데이터가 올바르지 않습니다");
   return value as Record<string, unknown>;
@@ -32,15 +38,18 @@ export function parseWorkbench(value: unknown): WorkbenchState {
   const pinned = raw.pinnedPaneIds === undefined ? undefined : raw.pinnedPaneIds;
   if (pinned !== undefined && (!Array.isArray(pinned) || pinned.length > 1000)) throw new WorkbenchError("고정 목록이 올바르지 않습니다");
   let launchProfiles: LaunchProfile[] | undefined;
-  if (raw.launchProfiles !== undefined) {
-    if (!Array.isArray(raw.launchProfiles) || raw.launchProfiles.length > 50) throw new WorkbenchError("시작 프로필은 최대 50개까지입니다");
-    try { launchProfiles = raw.launchProfiles.map(parseLaunchProfile); } catch (error) { throw new WorkbenchError(String(error)); }
+  if (raw.launchProfiles !== undefined || raw.extraLaunchProfiles !== undefined) {
+    const stored = [raw.launchProfiles ?? [], raw.extraLaunchProfiles ?? []];
+    if (!stored.every(Array.isArray)) throw new WorkbenchError("시작 프로필 목록이 올바르지 않습니다");
+    const all = (stored as unknown[][]).flat();
+    if (all.length > 50) throw new WorkbenchError("시작 프로필은 최대 50개까지입니다");
+    try { launchProfiles = all.map(parseLaunchProfile); } catch (error) { throw new WorkbenchError(String(error)); }
     if (new Set(launchProfiles.map(profile => profile.id)).size !== launchProfiles.length) throw new WorkbenchError("중복된 시작 프로필 ID입니다");
   }
-  const defaults: Partial<Record<"codex" | "claude", string>> = {};
+  const defaults: Partial<Record<LaunchProfileAgentId, string>> = {};
   if (raw.defaultLaunchProfiles !== undefined) {
     const values = record(raw.defaultLaunchProfiles);
-    for (const agent of ["claude", "codex"] as const) {
+    for (const agent of LAUNCH_PROFILE_AGENTS) {
       if (values[agent] === undefined) continue;
       const id = text(values[agent], 120);
       if (!launchProfiles?.some(profile => profile.id === id && profile.agentId === agent)) throw new WorkbenchError("기본 시작 프로필을 찾을 수 없습니다");
@@ -66,8 +75,14 @@ export function parseSavedView(value: unknown): SavedViewPreset {
   return { id: text(raw.id, 120), name: text(raw.name, 40), layoutId: raw.layoutId, sidebarCollapsed: raw.sidebarCollapsed,
     rightSidebarCollapsed: raw.rightSidebarCollapsed, rightSidebarTab: raw.rightSidebarTab === "prompts" ? "files" : ["board", "deliveries", "activity"].includes(raw.rightSidebarTab as string) ? "records" : raw.rightSidebarTab as SavedViewPreset["rightSidebarTab"] };
 }
+function serializeWorkbench(state: WorkbenchState): unknown {
+  if (!state.launchProfiles) return state;
+  const original = state.launchProfiles.filter(profile => ORIGINAL_PROFILE_AGENTS.includes(profile.agentId));
+  const extra = state.launchProfiles.filter(profile => !ORIGINAL_PROFILE_AGENTS.includes(profile.agentId));
+  return { ...state, launchProfiles: original, ...(extra.length ? { extraLaunchProfiles: extra } : {}) };
+}
 const spec: JsonStoreSpec<WorkbenchState> = {
-  label: "workbench", displayName: "작업공간(workbench-state.json)", parse: parseWorkbench,
+  label: "workbench", displayName: "작업공간(workbench-state.json)", parse: parseWorkbench, serialize: serializeWorkbench,
   empty: () => ({ schemaVersion: 1, prompts: [], drafts: {} }),
   error: (message, options) => new WorkbenchError(message, options), isContentError: error => error instanceof WorkbenchError,
 };
@@ -85,7 +100,7 @@ export async function createWorkbenchStore(file: string, legacy: readonly FanOut
       const profile = parseLaunchProfile(value);
       return updateJsonStore(spec, file, state => {
         const defaults = { ...state.defaultLaunchProfiles };
-        for (const agent of ["claude", "codex"] as const) if (defaults[agent] === profile.id && agent !== profile.agentId) delete defaults[agent];
+        for (const agent of LAUNCH_PROFILE_AGENTS) if (defaults[agent] === profile.id && agent !== profile.agentId) delete defaults[agent];
         return { ...state, launchProfiles: [...(state.launchProfiles ?? []).filter(item => item.id !== profile.id), profile], defaultLaunchProfiles: defaults };
       });
     },
@@ -93,7 +108,7 @@ export async function createWorkbenchStore(file: string, legacy: readonly FanOut
       return updateJsonStore(spec, file, state => ({ ...state, launchProfiles: (state.launchProfiles ?? []).filter(item => item.id !== id),
         defaultLaunchProfiles: Object.fromEntries(Object.entries(state.defaultLaunchProfiles ?? {}).filter(([, value]) => value !== id)) }));
     },
-    async setDefaultLaunchProfile(agent: "claude" | "codex", id: string | null) {
+    async setDefaultLaunchProfile(agent: LaunchProfileAgentId, id: string | null) {
       return updateJsonStore(spec, file, state => {
         const defaults = { ...state.defaultLaunchProfiles };
         if (id === null) delete defaults[agent]; else defaults[agent] = id;
@@ -103,7 +118,7 @@ export async function createWorkbenchStore(file: string, legacy: readonly FanOut
     async resolveLaunchProfile(agent: string, id?: string | null): Promise<LaunchProfile | null> {
       if (id === null) return null;
       const snapshot = await readJsonStore(spec, file);
-      const selected = id ?? snapshot.value.defaultLaunchProfiles?.[agent as "claude" | "codex"];
+      const selected = id ?? snapshot.value.defaultLaunchProfiles?.[agent as LaunchProfileAgentId];
       if (!selected) return null;
       const profile = snapshot.value.launchProfiles?.find(profile => profile.id === selected && profile.agentId === agent);
       if (!profile) throw new WorkbenchError("이 CLI의 시작 프로필을 찾을 수 없습니다. 설정에서 다시 선택해 주세요");

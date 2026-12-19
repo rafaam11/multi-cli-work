@@ -1,4 +1,4 @@
-import type { ProviderUsage, UsageSnapshot, UsageWindow } from "../../shared/usage-types";
+import { EMPTY_USAGE_SNAPSHOT, USAGE_PROVIDERS, type ProviderUsage, type UsageProvider, type UsageSnapshot, type UsageWindow } from "../../shared/usage-types";
 
 const POLL_MS = 5 * 60_000;
 const MIN_REFRESH_MS = 60_000;
@@ -12,9 +12,9 @@ function parseProviderUsage(value: unknown): ProviderUsage | null {
   if (!Array.isArray(raw.windows) || typeof raw.updatedAt !== "string") return null;
   const windows = raw.windows.flatMap((window): UsageWindow[] => {
     if (!window || typeof window !== "object") return [];
-    const { kind, usedPercent, resetsAt } = window as Record<string, unknown>;
+    const { kind, usedPercent, resetsAt, group } = window as Record<string, unknown>;
     if ((kind !== "5h" && kind !== "weekly" && kind !== "other") || typeof usedPercent !== "number") return [];
-    return [{ kind, usedPercent, resetsAt: typeof resetsAt === "string" ? resetsAt : null }];
+    return [{ kind, usedPercent, resetsAt: typeof resetsAt === "string" ? resetsAt : null, ...(typeof group === "string" ? { group } : {}) }];
   });
   return { windows, plan: typeof raw.plan === "string" ? raw.plan : null, updatedAt: raw.updatedAt };
 }
@@ -22,9 +22,10 @@ function parseProviderUsage(value: unknown): ProviderUsage | null {
 /** The saved snapshot (`usage-snapshot.json`), or null for anything unreadable. */
 export function parseUsageSnapshot(text: string): UsageSnapshot | null {
   try {
-    const raw = JSON.parse(text) as { claude?: unknown; codex?: unknown };
+    const raw = JSON.parse(text) as Partial<Record<UsageProvider, unknown>>;
     if (!raw || typeof raw !== "object") return null;
-    return { claude: parseProviderUsage(raw.claude), codex: parseProviderUsage(raw.codex) };
+    // A snapshot saved before a provider was tracked lacks its key; that reads as never read.
+    return { claude: parseProviderUsage(raw.claude), codex: parseProviderUsage(raw.codex), agy: parseProviderUsage(raw.agy) };
   } catch {
     return null;
   }
@@ -39,22 +40,26 @@ export type ClaudeReading =
 export interface UsageServiceOptions {
   claude(): Promise<ClaudeReading>;
   codex(): Promise<ProviderUsage | null>;
+  /** Antigravity, by running its own usage command; null when it is not installed or failed. */
+  agy?(): Promise<ProviderUsage | null>;
   /** Claude is only asked while it is in use — the endpoint is someone else's to be polite to. */
   hasLiveClaudeSession(): boolean;
+  /** Antigravity is asked only while a session of it runs — its usage command asks its server. */
+  hasLiveAgySession?(): boolean;
   enabled(): boolean;
   notifyEnabled(): boolean;
-  notify(provider: "claude" | "codex", window: UsageWindow): void;
+  notify(provider: UsageProvider, window: UsageWindow): void;
   /** The last snapshot, so the gauge has something to show right after a start. */
   store: { read(): Promise<UsageSnapshot | null>; write(snapshot: UsageSnapshot): Promise<void> };
 }
 
 /**
- * Keeps the subscription usage of Claude and Codex current: a reading on start, then every five
+ * Keeps the subscription usage of Claude, Codex and Antigravity current: a reading on start, then every five
  * minutes, and on demand (the gauge's popover) no more than once a minute. Claude failures back off
  * from 15 seconds to five minutes, or as long as the server's Retry-After asks.
  */
 export class UsageService {
-  private current: UsageSnapshot = { claude: null, codex: null };
+  private current: UsageSnapshot = { ...EMPTY_USAGE_SNAPSHOT };
   private readonly listeners = new Set<(snapshot: UsageSnapshot) => void>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastRefreshAt = 0;
@@ -70,7 +75,7 @@ export class UsageService {
     const saved = await this.options.store.read().catch(() => null);
     if (saved) this.current = saved;
     // Saved figures already crossed are not news.
-    for (const provider of ["claude", "codex"] as const) {
+    for (const provider of USAGE_PROVIDERS) {
       for (const window of this.current[provider]?.windows ?? []) {
         if (window.usedPercent >= WARN_AT_PERCENT) this.warned.add(this.warnKey(provider, window));
       }
@@ -126,6 +131,12 @@ export class UsageService {
     }
     const codex = await this.options.codex().catch(() => null);
     if (codex) next.codex = codex;
+    // Unlike Claude, not even once at start: agy is run as a process that asks its server, which an
+    // installed-but-unused CLI should not be made to do on every launch. The saved figures show meanwhile.
+    if (this.options.agy && this.options.hasLiveAgySession?.()) {
+      const agy = await this.options.agy().catch(() => null);
+      if (agy) next.agy = agy;
+    }
 
     const changed = JSON.stringify(next) !== JSON.stringify(this.current);
     this.current = next;
@@ -138,11 +149,11 @@ export class UsageService {
   }
 
   private warnKey(provider: string, window: UsageWindow): string {
-    return `${provider}:${window.kind}:${window.resetsAt ?? ""}`;
+    return `${provider}:${window.group ? `${window.group}:` : ""}${window.kind}:${window.resetsAt ?? ""}`;
   }
 
   private warnOnCrossing(): void {
-    for (const provider of ["claude", "codex"] as const) {
+    for (const provider of USAGE_PROVIDERS) {
       for (const window of this.current[provider]?.windows ?? []) {
         if (window.usedPercent < WARN_AT_PERCENT) continue;
         const key = this.warnKey(provider, window);

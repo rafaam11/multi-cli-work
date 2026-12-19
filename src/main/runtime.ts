@@ -180,6 +180,8 @@ import { RemoteControlMonitor } from "./remote-control/remote-control-monitor";
 import { HumanInputTracker } from "./terminal/human-input-tracker";
 import { claudeUsageAllowed, fetchClaudeUsage, parseClaudeUsage, readClaudeCredentials } from "./usage/claude-usage";
 import { readCodexUsage } from "./usage/codex-usage";
+import { readAgyUsage } from "./usage/agy-usage";
+import { USAGE_PROVIDER_NAMES } from "../shared/usage-types";
 import { HandoffService } from "./handoff/handoff-service";
 import { emptyDriveStatus } from "../shared/cross-pc-types";
 import { parseUsageSnapshot, UsageService, type ClaudeReading } from "./usage/usage-service";
@@ -1607,7 +1609,8 @@ export async function createDesktopRuntime(
     announceWorkspaceChange();
   })().catch((error) => console.error("Failed to sync work projects from the workspace", error));
 
-  // 타이틀바의 구독 사용량. Claude는 로그인 토큰으로 사용량 API를, Codex는 자기 세션 기록을 읽는다.
+  // 타이틀바의 구독 사용량. Claude는 로그인 토큰으로 사용량 API를, Codex는 자기 세션 기록을,
+  // Antigravity는 `agy usage --json`을 읽는다.
   const usageSnapshotPath = path.join(userData, "usage-snapshot.json");
   const usageService = new UsageService({
     claude: async (): Promise<ClaudeReading> => {
@@ -1629,13 +1632,16 @@ export async function createDesktopRuntime(
         codexSessionsDirectory ?? path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "sessions"),
         new Date(),
       ),
+    agy: async () => readAgyUsage((await getExecutables()).agents.agy ?? null, new Date()),
     hasLiveClaudeSession: () =>
       coordinator.list().some((session) => session.kind === "claude" && session.pid !== null && session.status !== "exited"),
+    hasLiveAgySession: () =>
+      coordinator.list().some((session) => session.kind === "agy" && session.pid !== null && session.status !== "exited"),
     enabled: () => settingsService.current().usage.enabled,
     notifyEnabled: () => settingsService.current().usage.notifyAt90,
     notify: (provider, window) => {
       if (!Notification.isSupported()) return;
-      const name = provider === "claude" ? "Claude" : "Codex";
+      const name = USAGE_PROVIDER_NAMES[provider] + (window.group ? ` ${window.group}` : "");
       const span = window.kind === "5h" ? "5시간" : window.kind === "weekly" ? "주간" : "사용량";
       const reset = window.resetsAt ? ` · ${new Date(window.resetsAt).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })} 초기화` : "";
       new Notification({ title: `${name} ${span} 한도 ${Math.round(window.usedPercent)}%`, body: `한도에 가까워졌습니다${reset}` }).show();

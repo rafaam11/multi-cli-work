@@ -8,7 +8,7 @@ export interface PromptEntry {
 }
 export interface WorkbenchState {
   launchProfiles?: import("./launch-profile").LaunchProfile[];
-  defaultLaunchProfiles?: Partial<Record<"claude" | "codex", string>>;
+  defaultLaunchProfiles?: Partial<Record<import("./launch-profile").LaunchProfileAgentId, string>>;
   savedViews?: SavedViewPreset[];
   schemaVersion: 1;
   prompts: PromptEntry[];

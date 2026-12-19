@@ -109,15 +109,17 @@ export function buildAgentLaunch(
       const arg = args[index];
       if (profile.model && ["--model", "-m"].includes(arg)) { index++; continue; }
       if (profile.model && arg.startsWith("--model=")) continue;
-      if (profile.effort && definition.id === "claude" && arg === "--effort") { index++; continue; }
-      if (profile.effort && definition.id === "claude" && arg.startsWith("--effort=")) continue;
+      // Claude and Antigravity take a --effort flag; Codex reads it from config.
+      const effortFlag = definition.id !== "codex";
+      if (profile.effort && effortFlag && arg === "--effort") { index++; continue; }
+      if (profile.effort && effortFlag && arg.startsWith("--effort=")) continue;
       cleaned.push(arg);
     }
     args = cleaned;
     if (profile.model) args.push(`--model=${profile.model}`);
     if (profile.effort) {
-      if (definition.id === "claude") args.push(`--effort=${profile.effort}`);
-      else args.push("-c", `model_reasoning_effort=${JSON.stringify(profile.effort)}`);
+      if (definition.id === "codex") args.push("-c", `model_reasoning_effort=${JSON.stringify(profile.effort)}`);
+      else args.push(`--effort=${profile.effort}`);
     }
   }
   return {

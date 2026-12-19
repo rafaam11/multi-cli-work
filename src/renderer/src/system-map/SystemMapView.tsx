@@ -4,7 +4,7 @@ import { AppWindow, Bot, Database, HardDrive, Laptop, Mail, Server, User, type L
 import { useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import appIcon from "../../../../build/icon.png";
-import { ClaudeCodeIcon, CodexIcon, GitHubIcon, GoogleDriveIcon } from "../brand-icons";
+import { AntigravityIcon, ClaudeCodeIcon, CodexIcon, GitHubIcon, GoogleDriveIcon } from "../brand-icons";
 import { errorMessage } from "../ipc-error";
 import { Panel } from "../orchestra/AssistantDetail";
 import { AssistantLogo } from "../orchestra/AssistantLogo";
@@ -32,7 +32,7 @@ const KIND_ICON: Record<MapNode["kind"], LucideIcon> = {
 };
 
 /** 앱이 이미 로고를 가진 서비스. 나머지는 종류 아이콘이다. */
-const BRAND: Record<string, typeof GitHubIcon> = { "claude-code": ClaudeCodeIcon, codex: CodexIcon, github: GitHubIcon, "google-drive": GoogleDriveIcon };
+const BRAND: Record<string, typeof GitHubIcon> = { "claude-code": ClaudeCodeIcon, codex: CodexIcon, antigravity: AntigravityIcon, github: GitHubIcon, "google-drive": GoogleDriveIcon };
 
 function NodeIcon({ node }: { node: MapNode }) {
   if (node.assistant) return <AssistantLogo person={node.assistant} />;
@@ -170,9 +170,10 @@ export function SystemMapView({ snapshot, sessions, assistantMailbox, toolbar, o
   const total = alive.length;
   const claude = alive.filter((session) => session.kind === "claude").length;
   const codex = alive.filter((session) => session.kind === "codex").length;
+  const agy = alive.filter((session) => session.kind === "agy").length;
   const map = useMemo(
-    () => buildSystemMap(snapshot.nodes, { assistantMailbox, sessions: { total, claude, codex } }),
-    [snapshot, assistantMailbox, total, claude, codex],
+    () => buildSystemMap(snapshot.nodes, { assistantMailbox, sessions: { total, claude, codex, agy } }),
+    [snapshot, assistantMailbox, total, claude, codex, agy],
   );
   const nodes = useMemo(() => [...map.lanes.flatMap((lane) => lane.nodes), ...map.stopped], [map]);
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
