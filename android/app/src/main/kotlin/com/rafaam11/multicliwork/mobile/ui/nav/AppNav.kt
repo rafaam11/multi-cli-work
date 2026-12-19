@@ -1,0 +1,39 @@
+package com.rafaam11.multicliwork.mobile.ui.nav
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+enum class AppTab { TURN, SESSIONS }
+
+/** Where the app is. A tab, or one layer over it: a session to read, its terminal, or the PC list. */
+sealed interface Route {
+    data class Tab(val tab: AppTab) : Route
+    data class Read(val hostId: String, val sessionId: String) : Route
+    data class Terminal(val hostId: String, val sessionId: String) : Route
+    data object Pcs : Route
+}
+
+/**
+ * The app's one navigation rule: at most one layer over a tab. Opening a layer replaces the one that was open
+ * (the terminal replaces the reading screen), so Back once always lands on the tab underneath.
+ */
+class AppNav(start: AppTab = AppTab.TURN) {
+    private val state = MutableStateFlow<Route>(Route.Tab(start))
+    val route: StateFlow<Route> = state
+
+    /** The tab under whatever layer is open. */
+    var tab: AppTab = start
+        private set
+
+    fun open(route: Route) {
+        if (route is Route.Tab) tab = route.tab
+        state.value = route
+    }
+
+    /** Closes the open layer. False when a tab is already showing — then Back leaves the app. */
+    fun back(): Boolean {
+        if (state.value is Route.Tab) return false
+        state.value = Route.Tab(tab)
+        return true
+    }
+}

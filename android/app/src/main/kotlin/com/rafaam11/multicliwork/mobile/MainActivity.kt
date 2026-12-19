@@ -12,8 +12,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,7 +25,14 @@ import com.rafaam11.multicliwork.mobile.data.Host
 import com.rafaam11.multicliwork.mobile.data.NotifySettings
 import com.rafaam11.multicliwork.mobile.notify.Notifications
 import com.rafaam11.multicliwork.mobile.notify.StatusService
+import com.rafaam11.multicliwork.mobile.ui.AppScaffold
 import com.rafaam11.multicliwork.mobile.ui.HostListScreen
+import com.rafaam11.multicliwork.mobile.ui.MoreMenu
+import com.rafaam11.multicliwork.mobile.ui.Placeholder
+import com.rafaam11.multicliwork.mobile.ui.ScreenHeader
+import com.rafaam11.multicliwork.mobile.ui.nav.AppTab
+import com.rafaam11.multicliwork.mobile.ui.nav.Route
+import com.rafaam11.multicliwork.mobile.ui.theme.McwTheme
 import com.rafaam11.multicliwork.mobile.ui.NotifyState
 import com.rafaam11.multicliwork.mobile.ui.PairDialog
 import com.rafaam11.multicliwork.mobile.ui.UpdateBanner
@@ -43,6 +49,8 @@ import java.io.File
 class MainActivity : ComponentActivity() {
     private var hosts by mutableStateOf(emptyList<Host>())
     private val pairing: PairViewModel by viewModels()
+    private val app: AppViewModel by viewModels()
+    private val connections get() = ShellGraph.connections(this)
     internal var update by mutableStateOf<UpdateBanner?>(null)
     private var candidate: Candidate? = null
     private var updating = false
@@ -67,26 +75,45 @@ class MainActivity : ComponentActivity() {
                         pairing.consumeCompleted()
                         reload()
                         StatusService.refresh(this@MainActivity)
-                        startActivity(SessionActivity.intent(this@MainActivity, hostId))
+                        app.nav.open(Route.Tab(AppTab.TURN))
                     }
                 }
             }
         }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
-                HostListScreen(
-                    versionName = BuildConfig.VERSION_NAME,
-                    hosts = hosts,
-                    update = update,
-                    onOpen = { startActivity(SessionActivity.intent(this, it.hostId)) },
-                    onRemove = { ShellGraph.hosts(this).remove(it.hostId); reload(); StatusService.refresh(this) },
-                    onScan = ::scan,
-                    onPaste = ::acceptPairText,
-                    onUpdate = ::runUpdate,
-                    notify = notify,
-                    onNotifyChange = ::changeNotify,
-                    onFixNotifyPermission = ::fixNotifyPermission,
-                    onBatterySettings = { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
+            McwTheme {
+                val board by connections.board.collectAsState()
+                val menu = @androidx.compose.runtime.Composable {
+                    MoreMenu(board.hosts, onPcs = { app.nav.open(Route.Pcs) }, onOldScreen = { startActivity(SessionActivity.intent(this, it)) })
+                }
+                AppScaffold(
+                    nav = app.nav,
+                    waitingCount = board.waiting().size,
+                    tab = { tab, _ ->
+                        androidx.compose.foundation.layout.Column {
+                            ScreenHeader(if (tab == AppTab.TURN) "내 차례" else "세션") { menu() }
+                            Placeholder("준비 중입니다")
+                        }
+                    },
+                    layer = { route, _ ->
+                        when (route) {
+                            is Route.Pcs -> HostListScreen(
+                                versionName = BuildConfig.VERSION_NAME,
+                                hosts = hosts,
+                                update = update,
+                                onOpen = { startActivity(SessionActivity.intent(this, it.hostId)) },
+                                onRemove = { ShellGraph.hosts(this).remove(it.hostId); reload(); StatusService.refresh(this) },
+                                onScan = ::scan,
+                                onPaste = ::acceptPairText,
+                                onUpdate = ::runUpdate,
+                                notify = notify,
+                                onNotifyChange = ::changeNotify,
+                                onFixNotifyPermission = ::fixNotifyPermission,
+                                onBatterySettings = { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
+                            )
+                            else -> Placeholder("준비 중입니다")
+                        }
+                    },
                 )
                 pairing.pending?.let { request ->
                     PairDialog(
@@ -105,6 +132,18 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         pairing.pendingRaw?.let { outState.putString(STATE_PENDING_PAIR, it) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // 화면이 보이는 동안은 알림 설정과 상관없이 모든 PC에 붙어 있는다. 돌아올 때는 죽은 연결부터 확인한다.
+        connections.acquire("ui")
+        connections.foregrounded()
+    }
+
+    override fun onStop() {
+        connections.release("ui")
+        super.onStop()
     }
 
     override fun onResume() {
@@ -162,6 +201,7 @@ class MainActivity : ComponentActivity() {
 
     private fun reload() {
         hosts = ShellGraph.hosts(this).list()
+        connections.hostsChanged()
     }
 
 
