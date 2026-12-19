@@ -1,6 +1,6 @@
 # 폰 앱 네이티브 개편: 설계와 진행 계획
 
-상태: 승인됨, 2026-12-19(인터뷰 2026-12-17~19). 앞 설계: [화면 재구성](2026-12-06-remote-ui-rebuild-design.md), [폰 비서 보기](2026-12-16-assistant-mobile-design.md), [단톡방](2026-12-17-assistant-rooms-design.md). "(제안)"은 사용자가 정한 것이 아니라 내가 정한 것이다.
+상태: 승인됨, 2026-12-19(인터뷰 2026-12-17~19). 1단계(PC 데이터) 구현됨, 2026-12-19(계획 `docs/superpowers/plans/2026-12-19-phone-native-p1-pc-data.md`). 앞 설계: [화면 재구성](2026-12-06-remote-ui-rebuild-design.md), [폰 비서 보기](2026-12-16-assistant-mobile-design.md), [단톡방](2026-12-17-assistant-rooms-design.md). "(제안)"은 사용자가 정한 것이 아니라 내가 정한 것이다.
 
 ## Context
 
@@ -124,6 +124,8 @@
 - `1`과 `Esc`는 Enter가 없어 MCW가 상태를 바꾸지 않는다. 허용 뒤에는 도구가 끝나 `PostToolUse`가 올 때까지, 거절 뒤에는 **아무 훅도 오지 않아** 계속 "승인 대기"로 남는다(PC에서 직접 Esc를 눌러도 같다). 그래서 카드 답을 넣은 PC는 허용이면 "작업 중", 거절이면 "입력 대기"로 상태를 바로 고친다. 그러지 않으면 같은 카드의 버튼이 입력창에 글자를 넣을 수 있다.
 - `Notification`(`permission_prompt`)에는 도구 정보가 없다. 승인 내용은 `PermissionRequest`에서 받고, 상태가 승인 대기인 동안 유지한다.
 - 카드 버튼은 Claude의 표준 승인 창을 쓰는 도구에만 준다: Bash, PowerShell, Write, Edit, MultiEdit, NotebookEdit, WebFetch, WebSearch, Read, Glob, Grep, Skill, `mcp__`로 시작하는 도구. 나머지(AskUserQuestion, ExitPlanMode, 모르는 도구)는 [터미널]만 둔다.
+- **MCW의 기본 에이전트는 권한 승인을 건너뛴다**(Claude `--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`, `builtin-agents.ts`). 그래서 MCW 세션의 승인 대기는 대부분 AskUserQuestion과 ExitPlanMode이고, Bash·Write 승인 창은 사용자가 `permissions.ask` 규칙을 둔 경우에만 뜬다. 건너뛰기 모드에서도 `ask` 규칙의 창(1 Yes · 2 No)은 뜨고 `1`로 허용된다(2026-12-19 실기). 1단계의 [허용]·[거절]은 이 경우에 쓰이고, 선택형 질문·계획 승인을 카드로 답하는 일은 뒤 단계에서 따로 정한다.
+- MCW 실기(깨끗한 빌드 + 실제 Claude, `ask` 규칙): 승인 내용 표시, 허용 → 명령 실행, 지난 대기 → stale, 거절 → 실행 안 됨·입력 대기로 바로 바뀜, 글 답 → 답이 턴 기록으로 돌아옴까지 9개 항목이 통과했다.
 - Codex 0.177.4에도 `PermissionRequest` 훅(`tool_name`, `tool_input` 필수)이 있다. MCW의 Codex 프로필은 아직 이 훅을 구독하지 않고, 더하면 Codex가 훅 신뢰를 다시 물을 수 있다. 그래서 1단계에서 Codex 카드는 [터미널]만 두고, 훅 추가와 키 실기 확인은 뒤 단계에서 함께 한다.
 
 ### 단계 (각 단계는 따로 배포할 수 있다)
