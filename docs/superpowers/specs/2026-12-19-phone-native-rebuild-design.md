@@ -1,6 +1,6 @@
 # 폰 앱 네이티브 개편: 설계와 진행 계획
 
-상태: 승인됨, 2026-12-19(인터뷰 2026-12-17~19). 1단계(PC 데이터) 구현됨, 2026-12-19(계획 `docs/superpowers/plans/2026-12-19-phone-native-p1-pc-data.md`). 앞 설계: [화면 재구성](2026-12-06-remote-ui-rebuild-design.md), [폰 비서 보기](2026-12-16-assistant-mobile-design.md), [단톡방](2026-12-17-assistant-rooms-design.md). "(제안)"은 사용자가 정한 것이 아니라 내가 정한 것이다.
+상태: 승인됨, 2026-12-19(인터뷰 2026-12-17~19). 1단계(PC 데이터) 구현됨, 2026-12-19(계획 `docs/superpowers/plans/2026-12-19-phone-native-p1-pc-data.md`). 2단계(네이티브 뼈대) 구현됨, 2026-12-20(계획 `docs/superpowers/plans/2026-12-20-phone-native-p2-skeleton.md`, 셸 0.4.0). 앞 설계: [화면 재구성](2026-12-06-remote-ui-rebuild-design.md), [폰 비서 보기](2026-12-16-assistant-mobile-design.md), [단톡방](2026-12-17-assistant-rooms-design.md). "(제안)"은 사용자가 정한 것이 아니라 내가 정한 것이다.
 
 ## Context
 
