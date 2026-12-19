@@ -1,4 +1,4 @@
-package com.rafaam11.multicliwork.mobile.ui
+package com.rafaam11.multicliwork.mobile.ui.pcs
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -30,11 +29,21 @@ import androidx.compose.ui.unit.dp
 import com.rafaam11.multicliwork.mobile.core.ShellRelease
 import com.rafaam11.multicliwork.mobile.data.Host
 import com.rafaam11.multicliwork.mobile.data.NotifySettings
+import com.rafaam11.multicliwork.mobile.ui.NotifyCard
+import com.rafaam11.multicliwork.mobile.ui.NotifyState
+import com.rafaam11.multicliwork.mobile.ui.ScreenHeader
 
 data class UpdateBanner(val release: ShellRelease, val busy: Boolean, val message: String?)
 
+/**
+ * PC 관리(⋯ 메뉴): 페어링한 PC와 연결 상태, QR·주소로 추가, 알림 설정, 앱 업데이트. PC를 누르면 그 PC의
+ * 예전 웹 화면이 열린다(비서·흐름은 3·4단계까지 거기 있다).
+ */
 @Composable
-fun HostListScreen(
+fun PcsScreen(
+    onBack: () -> Unit,
+    /** hostId → "연결됨" 같은 연결 상태. */
+    linkTexts: Map<String, String>,
     versionName: String,
     hosts: List<Host>,
     update: UpdateBanner?,
@@ -50,8 +59,9 @@ fun HostListScreen(
 ) {
     var pasting by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Host?>(null) }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("멀티 터미널", style = MaterialTheme.typography.headlineSmall)
+    Column(Modifier.fillMaxSize()) {
+    ScreenHeader("PC 관리", onBack = onBack)
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (update != null) {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -68,7 +78,7 @@ fun HostListScreen(
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(host.name, style = MaterialTheme.typography.titleMedium)
-                            Text(host.address, style = MaterialTheme.typography.bodySmall)
+                            Text(listOfNotNull(host.address, linkTexts[host.hostId]).joinToString(" · "), style = MaterialTheme.typography.bodySmall)
                         }
                         if (notify.settings.enabled) {
                             val muted = host.hostId in notify.settings.mutedHosts
@@ -91,6 +101,7 @@ fun HostListScreen(
             OutlinedButton(onClick = { pasting = true }) { Text("주소 붙여넣기") }
         }
         Text("v$versionName", style = MaterialTheme.typography.bodySmall)
+    }
     }
     if (pasting) {
         var text by remember { mutableStateOf("") }

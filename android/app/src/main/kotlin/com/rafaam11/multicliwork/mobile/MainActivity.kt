@@ -12,7 +12,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,22 +29,26 @@ import com.rafaam11.multicliwork.mobile.data.NotifySettings
 import com.rafaam11.multicliwork.mobile.notify.Notifications
 import com.rafaam11.multicliwork.mobile.notify.StatusService
 import com.rafaam11.multicliwork.mobile.ui.AppScaffold
-import com.rafaam11.multicliwork.mobile.ui.HostListScreen
 import com.rafaam11.multicliwork.mobile.ui.MoreMenu
 import com.rafaam11.multicliwork.mobile.ui.Placeholder
-import com.rafaam11.multicliwork.mobile.ui.ScreenHeader
+import com.rafaam11.multicliwork.mobile.ui.linkText
+import com.rafaam11.multicliwork.mobile.ui.pcs.PcsScreen
+import com.rafaam11.multicliwork.mobile.ui.sessions.NewSessionSheet
+import com.rafaam11.multicliwork.mobile.ui.sessions.SessionsScreen
+import com.rafaam11.multicliwork.mobile.ui.turn.TurnScreen
 import com.rafaam11.multicliwork.mobile.ui.nav.AppTab
 import com.rafaam11.multicliwork.mobile.ui.nav.Route
 import com.rafaam11.multicliwork.mobile.ui.theme.McwTheme
 import com.rafaam11.multicliwork.mobile.ui.NotifyState
 import com.rafaam11.multicliwork.mobile.ui.PairDialog
-import com.rafaam11.multicliwork.mobile.ui.UpdateBanner
+import com.rafaam11.multicliwork.mobile.ui.pcs.UpdateBanner
 import com.rafaam11.multicliwork.mobile.update.ApkInstaller
 import com.rafaam11.multicliwork.mobile.update.ApkVerifier
 import com.rafaam11.multicliwork.mobile.update.Candidate
 import com.rafaam11.multicliwork.mobile.update.UpdateCheck
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -83,21 +90,54 @@ class MainActivity : ComponentActivity() {
         setContent {
             McwTheme {
                 val board by connections.board.collectAsState()
-                val menu = @androidx.compose.runtime.Composable {
+                val route by app.nav.route.collectAsState()
+                val filter by app.hostFilter.collectAsState()
+                val answers by app.answers.collectAsState()
+                val nowMs by produceState(System.currentTimeMillis()) {
+                    while (true) {
+                        delay(30_000)
+                        value = System.currentTimeMillis()
+                    }
+                }
+                var newSession by remember { mutableStateOf(false) }
+                val menu = @Composable {
                     MoreMenu(board.hosts, onPcs = { app.nav.open(Route.Pcs) }, onOldScreen = { startActivity(SessionActivity.intent(this, it)) })
                 }
+                val selected = (route as? Route.Read)?.let { it.hostId to it.sessionId }
                 AppScaffold(
                     nav = app.nav,
                     waitingCount = board.waiting().size,
-                    tab = { tab, _ ->
-                        androidx.compose.foundation.layout.Column {
-                            ScreenHeader(if (tab == AppTab.TURN) "내 차례" else "세션") { menu() }
-                            Placeholder("준비 중입니다")
+                    tab = { tab, wide ->
+                        when (tab) {
+                            AppTab.TURN -> TurnScreen(
+                                board = board,
+                                hostFilter = filter,
+                                onFilter = { app.hostFilter.value = it },
+                                answers = answers,
+                                nowMs = nowMs,
+                                onSend = { item, body -> app.answer(connections, item, body) },
+                                onOpen = { app.nav.open(Route.Read(it.host.hostId, it.session.id)) },
+                                onTerminal = { app.nav.open(Route.Terminal(it.host.hostId, it.session.id)) },
+                                menu = menu,
+                            )
+                            AppTab.SESSIONS -> SessionsScreen(
+                                board = board,
+                                hostFilter = filter,
+                                onFilter = { app.hostFilter.value = it },
+                                nowMs = nowMs,
+                                wide = wide,
+                                selected = selected,
+                                onOpen = { hostId, sessionId -> app.nav.open(Route.Read(hostId, sessionId)) },
+                                onNew = { newSession = true },
+                                menu = menu,
+                            )
                         }
                     },
-                    layer = { route, _ ->
-                        when (route) {
-                            is Route.Pcs -> HostListScreen(
+                    layer = { layer, _ ->
+                        when (layer) {
+                            is Route.Pcs -> PcsScreen(
+                                onBack = { app.nav.back() },
+                                linkTexts = board.hosts.associate { it.hostId to linkText(it) },
                                 versionName = BuildConfig.VERSION_NAME,
                                 hosts = hosts,
                                 update = update,
@@ -115,6 +155,17 @@ class MainActivity : ComponentActivity() {
                         }
                     },
                 )
+                if (newSession) {
+                    NewSessionSheet(
+                        board = board,
+                        requests = connections.requests,
+                        onCreated = { hostId, sessionId ->
+                            newSession = false
+                            app.nav.open(Route.Terminal(hostId, sessionId))
+                        },
+                        onDismiss = { newSession = false },
+                    )
+                }
                 pairing.pending?.let { request ->
                     PairDialog(
                         request = request,
