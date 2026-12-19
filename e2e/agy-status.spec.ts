@@ -1,4 +1,5 @@
 import { _electron as electron, expect, test } from "@playwright/test";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -63,8 +64,13 @@ process.stdin.on('data', (chunk) => {
   const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== "PATH" && key.toUpperCase() !== "LOCALAPPDATA"));
   // A real agy.exe on this PC's PATH would win over the cmd shim, so its directory is left out.
   const pathEntries = (process.env.Path ?? process.env.PATH ?? "").split(";").filter((entry) => !/[\\/]agy[\\/]bin[\\/]?$/i.test(entry));
+  const searchPath = [bin, ...pathEntries].join(";");
+  // The app marks agy missing when this lookup fails; log it so a CI-only failure says why.
+  const lookupStarted = Date.now();
+  const lookup = spawnSync("where.exe", ["agy"], { env: { ...inherited, Path: searchPath }, encoding: "utf8", windowsHide: true });
+  console.log("where agy:", JSON.stringify({ ms: Date.now() - lookupStarted, status: lookup.status, found: lookup.stdout?.trim() }));
   const launch = () => electron.launch({ args: [entry], env: {
-    ...inherited, Path: [bin, ...pathEntries].join(";"), LOCALAPPDATA: path.join(root, "local-app-data"),
+    ...inherited, Path: searchPath, LOCALAPPDATA: path.join(root, "local-app-data"),
     CODEX_HOME: path.join(root, "codex-home"), HM_HOME: path.join(root, "hm-home"),
     MULTI_CLI_WORK_USER_DATA: userData, MULTI_CLI_WORK_REGISTRY_PATH: path.join(root, "projects.json"),
     MULTI_CLI_WORK_AGENTS_PATH: path.join(root, "agents.json"), MULTI_CLI_WORK_WORK_PROJECTS_PATH: path.join(root, "work-projects.json"),

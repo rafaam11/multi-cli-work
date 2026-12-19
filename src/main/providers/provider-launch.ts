@@ -122,7 +122,10 @@ export async function findOnPath(
 ): Promise<string | null> {
   try {
     const locator = platform === "win32" ? "where.exe" : "which";
-    const { stdout } = await execFileAsync(locator, [command], { env, windowsHide: true, timeout: 3_000 });
+    // The app looks each CLI up once per run, so a lookup that times out shows an installed CLI as
+    // missing until restart. `where.exe` usually answers in milliseconds, but a busy cold start (a CI
+    // runner's first launch, a PC still logging in) can stretch it past a few seconds.
+    const { stdout } = await execFileAsync(locator, [command], { env, windowsHide: true, timeout: 10_000 });
     const candidates = stdout.split(/\r?\n/).filter(Boolean);
     return platform === "win32" ? pickWindowsExecutable(candidates) : candidates[0] ?? null;
   } catch {
