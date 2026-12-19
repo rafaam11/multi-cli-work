@@ -45,6 +45,50 @@ export interface ShellRelease {
 
 export interface RemoteAttentionState { generation: number; seenThrough: number }
 
+/** 세션 목록에 마지막 요청·답을 싣는다(목록에는 앞부분만, 전문은 turn 요청으로). */
+export const REMOTE_TURNS_CAPABILITY = "turns-v1";
+/** 승인 대기 세션에 무엇을 승인하는지 싣는다. */
+export const REMOTE_PENDING_CAPABILITY = "pending-v1";
+/** 붙지 않고 카드에서 허용·거절·글 답을 보낼 수 있다. */
+export const REMOTE_ANSWER_CAPABILITY = "answer-v1";
+export const REMOTE_TURN_PREVIEW_MAX = 300;
+export const REMOTE_PENDING_SUMMARY_MAX = 500;
+export const REMOTE_ANSWER_TEXT_MAX = 4000;
+
+/** 목록에 싣는 마지막 턴의 앞부분. 본문이 없으면 그 필드가 없다. */
+export interface RemoteTurnPreview {
+  prompt?: string;
+  promptAt?: string;
+  reply?: string;
+  replyAt?: string;
+  replyMatchesPrompt: boolean;
+}
+
+/** turn 요청의 답. 기록이 없으면 둘 다 null이다. */
+export interface RemoteTurn {
+  prompt: { text: string; at: string; truncated: boolean } | null;
+  reply: { text: string; at: string; truncated: boolean } | null;
+  replyMatchesPrompt: boolean;
+}
+
+/** 승인 대기 중인 요청. answerable이 false면 카드에서 허용·거절하지 않고 터미널에서 답한다. */
+export interface RemotePending {
+  tool: string | null;
+  summary: string | null;
+  answerable: boolean;
+}
+
+export type RemoteAnswerAction = "approve" | "deny" | "text";
+/** sent: 키를 넣었다 · stale: 그 대기가 이미 지나갔다 · unsupported: 카드로 답할 수 없는 창 · failed: 넣다가 실패 */
+export type RemoteAnswerResult = "sent" | "stale" | "unsupported" | "failed";
+
+/** UTF-16 코드 단위로 자르되 서로게이트 쌍을 쪼개지 않는다. */
+export function clipText(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const last = text.charCodeAt(limit - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? limit - 1 : limit);
+}
+
 export interface RemoteSessionSummary {
   attention?: RemoteAttentionState;
   id: string;
@@ -62,6 +106,10 @@ export interface RemoteSessionSummary {
   projectRootPath?: string;
   /** 사용자가 단 "이어서"·"끝" 표시. 없으면 표시가 없다. */
   followUp?: SessionFollowUp;
+  /** 마지막 요청·답의 앞부분(turns-v1). 기록이 없으면 없다. */
+  turn?: RemoteTurnPreview;
+  /** 승인 대기일 때만(pending-v1). */
+  pending?: RemotePending;
 }
 
 /** 호스트 메인 창의 두 선반. 세션은 둘 중 하나에만 있다. */
@@ -107,7 +155,11 @@ export type RemoteClientMessage =
   | { type: "assistants-subscribe" }
   | { type: "assistants-unsubscribe" }
   // 우편 넣기. 답을 못 받으면 같은 requestId로 다시 보낸다. mail의 속은 비서 원천이 검사한다.
-  | { type: "assistants-send"; requestId: string; run: string; mail: unknown };
+  | { type: "assistants-send"; requestId: string; run: string; mail: unknown }
+  // 마지막 요청·답의 전문(turns-v1). 붙지 않아도 된다.
+  | { type: "turn"; sessionId: string }
+  // 카드에서 보낸 답(answer-v1). generation은 폰이 본 대기의 attention.generation이다. 답을 못 받으면 같은 requestId로 다시 보낸다.
+  | { type: "answer"; sessionId: string; generation: number; action: RemoteAnswerAction; text?: string; requestId: string };
 
 /**
  * 새 세션을 어디에 무엇으로 띄울 수 있는지. 숨긴 폴더와 실행 파일이 없는 에이전트는 들어 있지 않다.
@@ -142,7 +194,8 @@ export type RemoteServerMessage =
     }
   | { type: "data"; sessionId: string; data: string; sequence: number }
   /** presence는 v1.37.0 호스트부터 싣는다. 없으면 클라이언트는 away로 본다. */
-  | { type: "status"; sessionId: string; status: TerminalStatus; presence?: DesktopPresence; attention?: RemoteAttentionState }
+  /** pending(pending-v1): 승인 대기로 들어가면 그 내용, 승인 대기에서 나오면 null, 그 밖에는 없다. */
+  | { type: "status"; sessionId: string; status: TerminalStatus; presence?: DesktopPresence; attention?: RemoteAttentionState; pending?: RemotePending | null }
   | { type: "seen"; sessionId: string; attention: RemoteAttentionState }
   | { type: "title"; sessionId: string; title: string }
   | { type: "exit"; sessionId: string; exitCode: number }
@@ -163,6 +216,10 @@ export type RemoteServerMessage =
   | { type: "assistants"; assistants: RemoteAssistantSnapshot }
   /** assistants-send의 결과. 보낸 연결에만 간다. */
   | { type: "assistants-sent"; requestId: string; result: RemoteSendResult }
+  /** turn 요청의 답(turns-v1). 요청한 연결에만 간다. */
+  | { type: "turn"; sessionId: string; turn: RemoteTurn }
+  /** answer의 결과(answer-v1). 보낸 연결에만 간다. */
+  | { type: "answered"; requestId: string; sessionId: string; result: RemoteAnswerResult; message?: string }
   | { type: "error"; code: RemoteErrorCode; message: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -221,6 +278,21 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
       return typeof value.requestId === "string" && REQUEST_ID_PATTERN.test(value.requestId) && text(value.run) && isRecord(value.mail)
         ? { type: "assistants-send", requestId: value.requestId, run: value.run, mail: value.mail }
         : null;
+    case "turn":
+      return text(value.sessionId) ? { type: "turn", sessionId: value.sessionId } : null;
+    case "answer": {
+      const { sessionId, generation, action, requestId } = value;
+      if (!text(sessionId) || typeof requestId !== "string" || !REQUEST_ID_PATTERN.test(requestId)) return null;
+      if (typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 0) return null;
+      if (action === "text") {
+        return typeof value.text === "string" && value.text.length > 0 && value.text.length <= REMOTE_ANSWER_TEXT_MAX
+          ? { type: "answer", sessionId, generation, action, text: value.text, requestId }
+          : null;
+      }
+      return (action === "approve" || action === "deny") && value.text === undefined
+        ? { type: "answer", sessionId, generation, action, requestId }
+        : null;
+    }
     case "create":
       if (!text(value.projectId) || typeof value.kind !== "string" || !AGENT_ID_PATTERN.test(value.kind)) return null;
       return {

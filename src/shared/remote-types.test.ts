@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseRemoteClientMessage, REMOTE_PROTOCOL_VERSION } from "./remote-types";
+import { clipText, parseRemoteClientMessage, REMOTE_PROTOCOL_VERSION } from "./remote-types";
 
 describe("parseRemoteClientMessage", () => {
   it("accepts every well-formed client message", () => {
@@ -146,5 +146,47 @@ describe("parseRemoteClientMessage detach keepSize", () => {
   it("parses keepSize only when it is true", () => {
     expect(parseRemoteClientMessage('{"type":"detach","sessionId":"s","keepSize":true}')).toEqual({ type: "detach", sessionId: "s", keepSize: true });
     expect(parseRemoteClientMessage('{"type":"detach","sessionId":"s","keepSize":1}')).toEqual({ type: "detach", sessionId: "s" });
+  });
+});
+
+describe("turn and answer messages", () => {
+  const base = { type: "answer", sessionId: "s1", generation: 3, requestId: "abcd1234" };
+
+  it("parses a turn request", () => {
+    expect(parseRemoteClientMessage('{"type":"turn","sessionId":"s1"}')).toEqual({ type: "turn", sessionId: "s1" });
+    expect(parseRemoteClientMessage('{"type":"turn"}')).toBeNull();
+  });
+
+  it("parses approve, deny and text answers", () => {
+    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "approve" }))).toEqual({ ...base, action: "approve" });
+    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "deny" }))).toEqual({ ...base, action: "deny" });
+    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "text", text: "A로" }))).toEqual({ ...base, action: "text", text: "A로" });
+    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "text", text: "x".repeat(4000) }))).not.toBeNull();
+  });
+
+  it("rejects malformed answers", () => {
+    for (const bad of [
+      { ...base, action: "always" },
+      { ...base, action: "text" },
+      { ...base, action: "text", text: "" },
+      { ...base, action: "text", text: "x".repeat(4001) },
+      { ...base, action: "approve", generation: -1 },
+      { ...base, action: "approve", generation: 1.5 },
+      { ...base, action: "approve", requestId: "short" },
+      { ...base, action: "approve", text: "extra" },
+      { ...base, action: "approve", sessionId: "" },
+    ]) expect(parseRemoteClientMessage(JSON.stringify(bad))).toBeNull();
+  });
+});
+
+describe("clipText", () => {
+  it("keeps short text and cuts long text at the limit", () => {
+    expect(clipText("abc", 3)).toBe("abc");
+    expect(clipText("abcd", 3)).toBe("abc");
+  });
+
+  it("does not split a surrogate pair", () => {
+    expect(clipText("ab😀", 3)).toBe("ab");
+    expect(clipText("ab😀c", 4)).toBe("ab😀");
   });
 });
