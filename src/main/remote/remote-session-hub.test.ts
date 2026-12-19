@@ -1168,7 +1168,8 @@ describe("RemoteSessionHub card answers", () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-hub-answer-"));
     dirs.push(dir);
     const attention = new MobileAttentionStore(path.join(dir, "attention.json"));
-    const t = setup(attention, undefined, undefined, { answers: { sleep: async () => undefined } });
+    const sleep = vi.fn(async (_ms: number) => undefined);
+    const t = setup(attention, undefined, undefined, { answers: { sleep } });
     t.gateway.list.mockReturnValue([view("s1", { status })]);
     const settle = vi.fn((_id: string, _status: string) => undefined);
     let current = initial;
@@ -1184,7 +1185,7 @@ describe("RemoteSessionHub card answers", () => {
         type: "answer", sessionId: "s1", generation: 1, action: "approve", requestId: "req-00001",
         ...(body.action === "text" ? {} : { pendingId: 1 }), ...body,
       }));
-    return { ...t, attention, settle, writes, answers, send, setPending };
+    return { ...t, attention, settle, writes, answers, send, setPending, sleep };
   }
 
   it("advertises answer-v1 only with the attention store and the answers option", async () => {
@@ -1373,6 +1374,121 @@ describe("RemoteSessionHub card answers", () => {
     await flush();
     await flush();
     expect(t.sent.length).toBe(before);
+    t.hub.dispose();
+  });
+});
+
+describe("RemoteSessionHub choice and plan cards", () => {
+  const dirs: string[] = [];
+  afterEach(async () => {
+    await Promise.all(dirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  });
+  const question = (count: number, multiSelect = false) => ({
+    question: "Q", header: "H", multiSelect,
+    options: Array.from({ length: count }, (_, index) => ({ label: `o${index + 1}`, description: "" })),
+  });
+  const QUESTION: RemotePending = { id: 1, kind: "question", tool: "AskUserQuestion", summary: null, questions: [question(3)], answerable: true };
+  const PLAN: RemotePending = { id: 1, kind: "plan", tool: "ExitPlanMode", summary: null, plan: "# 계획", answerable: true };
+
+  async function card(pending: RemotePending) {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-hub-choice-"));
+    dirs.push(dir);
+    const attention = new MobileAttentionStore(path.join(dir, "attention.json"));
+    const sleep = vi.fn(async (_ms: number) => undefined);
+    const t = setup(attention, undefined, undefined, { answers: { sleep } });
+    t.gateway.list.mockReturnValue([view("s1", { status: "awaiting-approval" })]);
+    const settle = vi.fn((_id: string, _status: string) => undefined);
+    Object.assign(t.gateway, { pending: vi.fn(() => pending), settle });
+    await t.hello();
+    await vi.waitFor(() => expect(t.sent.some((m) => m.type === "sessions")).toBe(true));
+    const writes = () => t.gateway.write.mock.calls.map((call) => (call as unknown[])[1]);
+    const answers = () => t.sent.filter((m) => m.type === "answered");
+    const send = (body: Record<string, unknown>) =>
+      t.handle.receive(JSON.stringify({ type: "answer", sessionId: "s1", generation: 1, pendingId: 1, requestId: "req-00001", ...body }));
+    const answered = async (count = 1) => {
+      await vi.waitFor(() => expect(answers()).toHaveLength(count));
+      return answers()[count - 1];
+    };
+    return { ...t, settle, sleep, writes, send, answered };
+  }
+
+  it("picks one option, pausing between keys, and marks the session working", async () => {
+    const t = await card(QUESTION);
+    t.send({ action: "choose", choices: [{ picks: [2] }] });
+    expect(await t.answered()).toMatchObject({ result: "sent" });
+    expect(t.writes()).toEqual(["2"]);
+    expect(t.settle).toHaveBeenCalledWith("s1", "working");
+    t.hub.dispose();
+  });
+
+  it("answers two questions with the keys the dialog expects", async () => {
+    const t = await card({ ...QUESTION, questions: [question(2, true), question(2)] });
+    t.send({ action: "choose", choices: [{ picks: [2] }, { text: "teal" }] });
+    expect(await t.answered()).toMatchObject({ result: "sent" });
+    expect(t.writes()).toEqual(["2", "\x1b[B", "\x1b[B", "\x1b[B", "\r", "3", "teal", "\r", "\r"]);
+    expect(t.sleep).toHaveBeenCalledTimes(t.writes().length - 1);
+    expect(t.sleep).toHaveBeenCalledWith(300);
+    t.hub.dispose();
+  });
+
+  it("approves a plan or types what to change", async () => {
+    const approve = await card(PLAN);
+    approve.send({ action: "plan", choice: 2 });
+    expect(await approve.answered()).toMatchObject({ result: "sent" });
+    expect(approve.writes()).toEqual(["2"]);
+    approve.hub.dispose();
+    const change = await card(PLAN);
+    change.send({ action: "plan", choice: 3, text: "짧게" });
+    expect(await change.answered()).toMatchObject({ result: "sent" });
+    expect(change.writes()).toEqual(["3", "짧게", "\r"]);
+    change.hub.dispose();
+  });
+
+  it("never sends approve or deny keys into a question or plan dialog", async () => {
+    for (const pending of [QUESTION, PLAN]) {
+      const t = await card(pending);
+      t.send({ action: "approve" });
+      expect(await t.answered()).toMatchObject({ result: "unsupported" });
+      expect(t.writes()).toEqual([]);
+      t.hub.dispose();
+    }
+  });
+
+  it("refuses an answer of the wrong kind, a wrong count, a cut dialog or another request", async () => {
+    const cases: Array<[RemotePending, Record<string, unknown>, string]> = [
+      [QUESTION, { action: "plan", choice: 1 }, "unsupported"],
+      [PLAN, { action: "choose", choices: [{ picks: [1] }] }, "unsupported"],
+      [QUESTION, { action: "choose", choices: [{ picks: [1] }, { picks: [1] }] }, "unsupported"],
+      [{ ...QUESTION, answerable: false, truncated: true }, { action: "choose", choices: [{ picks: [1] }] }, "unsupported"],
+      [QUESTION, { action: "choose", choices: [{ picks: [1] }], pendingId: 2 }, "stale"],
+    ];
+    for (const [pending, body, result] of cases) {
+      const t = await card(pending);
+      t.send(body);
+      expect(await t.answered()).toMatchObject({ result });
+      expect(t.writes()).toEqual([]);
+      t.hub.dispose();
+    }
+  });
+
+  it("does not answer the same wait again after a key went in and a later one failed", async () => {
+    const t = await card({ ...QUESTION, questions: [question(2), question(2)] });
+    t.gateway.write.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("pty gone"));
+    t.send({ action: "choose", choices: [{ picks: [1] }, { picks: [2] }] });
+    expect(await t.answered()).toMatchObject({ result: "failed", message: expect.stringContaining("일부만") });
+    t.send({ action: "choose", choices: [{ picks: [1] }, { picks: [2] }], requestId: "req-00002" });
+    expect(await t.answered(2)).toMatchObject({ result: "stale" });
+    expect(t.settle).not.toHaveBeenCalled();
+    t.hub.dispose();
+  });
+
+  it("lets a new request try again when the first key failed", async () => {
+    const t = await card(QUESTION);
+    t.gateway.write.mockRejectedValueOnce(new Error("pty gone"));
+    t.send({ action: "choose", choices: [{ picks: [1] }] });
+    expect(await t.answered()).toMatchObject({ result: "failed" });
+    t.send({ action: "choose", choices: [{ picks: [1] }], requestId: "req-00002" });
+    expect(await t.answered(2)).toMatchObject({ result: "sent" });
     t.hub.dispose();
   });
 });

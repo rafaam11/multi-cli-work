@@ -2,6 +2,7 @@ import type { TerminalAttachResult, TerminalSessionView } from "../../shared/api
 import type { LocalSessionRecord } from "../../shared/handoff-types";
 import { DEFAULT_TERMINAL_SIZE, type TerminalEvent, type TerminalStatus } from "../../shared/terminal-types";
 import { promptAsTerminalInput, submitTerminalInput } from "../../shared/fan-out";
+import { DIALOG_KEY_GAP_MS, planKeys, questionKeys } from "./dialog-keys";
 import {
   parseRemoteClientMessage,
   REMOTE_CLOSE,
@@ -506,7 +507,7 @@ export class RemoteSessionHub {
    */
   private async answer(message: Extract<RemoteClientMessage, { type: "answer" }>): Promise<AnswerOutcome> {
     const { sessionId, generation, action } = message;
-    const decision = await this.ordered(async (): Promise<AnswerOutcome | "text"> => {
+    const decision = await this.ordered(async (): Promise<AnswerOutcome | "text" | { keys: string[] }> => {
       const session = this.options.gateway.list().find((candidate) => candidate.id === sessionId);
       if (!session || !this.isRunning(session)) return { result: "stale" };
       const current = await this.options.attention!.current(sessionId);
@@ -522,7 +523,17 @@ export class RemoteSessionHub {
       // 카드가 보여 준 요청 번호가 지금 요청과 같을 때만 키를 넣는다.
       const pending = this.options.gateway.pending?.(sessionId, session.kind) ?? null;
       if (!pending || pending.id === undefined || pending.id !== message.pendingId) return { result: "stale" };
-      if (!pending.answerable) return { result: "unsupported" };
+      const dialog = pending.kind ?? "permission";
+      if (action === "choose" || action === "plan") {
+        // 선택형 질문·계획 승인은 고른 답을 그 창의 키로 바꿔 넣는다. 답의 종류가 창과 같아야 한다.
+        if (dialog !== (action === "choose" ? "question" : "plan") || !pending.answerable) return { result: "unsupported" };
+        const keys = action === "choose" ? questionKeys(pending.questions ?? [], message.choices ?? []) : planKeys(message.choice!, message.text);
+        if (!keys) return { result: "unsupported", message: "답이 질문과 맞지 않습니다" };
+        this.answeredGenerations.set(sessionId, generation);
+        return { keys };
+      }
+      // 허용·거절의 1·Esc는 권한 창에서만 그 뜻이다. 질문 창의 1은 첫 번째 선택지다.
+      if (dialog !== "permission" || !pending.answerable) return { result: "unsupported" };
       this.answeredGenerations.set(sessionId, generation);
       try {
         await this.options.gateway.write(sessionId, action === "approve" ? "1" : "\x1b");
@@ -533,6 +544,7 @@ export class RemoteSessionHub {
       this.options.gateway.settle?.(sessionId, action === "approve" ? "working" : "awaiting-input");
       return { result: "sent" };
     }).catch((error): AnswerOutcome => ({ result: "failed", message: errorText(error) }));
+    if (typeof decision === "object" && "keys" in decision) return this.typeKeys(sessionId, decision.keys);
     if (decision !== "text") return decision;
     try {
       await submitTerminalInput(
@@ -545,6 +557,29 @@ export class RemoteSessionHub {
       this.answeredGenerations.delete(sessionId);
       return { result: "failed", message: errorText(error) };
     }
+  }
+
+  /**
+   * 질문·계획 창에 키를 하나씩, 사이를 두고 넣는다(한꺼번에 쓰면 Claude가 붙여넣기로 받는다). 첫 키부터
+   * 실패하면 아무것도 안 들어갔으니 다시 받을 수 있게 두고, 그 뒤 실패면 일부가 들어갔으니 이 대기에는 다시
+   * 넣지 않는다. 다 넣으면 Claude가 이어서 일하므로 작업 중으로 옮긴다.
+   */
+  private async typeKeys(sessionId: string, keys: string[]): Promise<AnswerOutcome> {
+    const sleep = this.options.answers?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    for (const [index, key] of keys.entries()) {
+      if (index > 0) await sleep(DIALOG_KEY_GAP_MS);
+      try {
+        await this.options.gateway.write(sessionId, key);
+      } catch (error) {
+        if (index === 0) {
+          this.answeredGenerations.delete(sessionId);
+          return { result: "failed", message: errorText(error) };
+        }
+        return { result: "failed", message: `일부만 들어갔을 수 있습니다: ${errorText(error)}` };
+      }
+    }
+    this.options.gateway.settle?.(sessionId, "working");
+    return { result: "sent" };
   }
 
   private stopFlow(client: Client): void {
