@@ -81,7 +81,6 @@ fun WaitingCard(
 ) {
     val session = item.session
     val actions = cardActions(session, item.host.capabilities)
-    val online = item.host.link == HostLink.State.OPEN
     val accent = statusColor(session.status)
     Column(
         Modifier.fillMaxWidth().background(Mcw.colors.surface, RoundedCornerShape(McwSize.cardRadius))
@@ -100,14 +99,22 @@ fun WaitingCard(
             Text(ago(item.sinceMs.coerceAtMost(nowMs), nowMs), style = Mcw.type.caption, color = Mcw.colors.quiet)
         }
         Body(session, actions)
-        when {
-            answer?.sending == true -> Note("보내는 중…", Mcw.colors.muted)
-            answer?.result != null && answer.result == AnswerResult.Sent -> Note("✓ ${resultText(answer.result)}", Mcw.colors.green)
-            else -> {
-                if (answer?.result != null) Note(resultText(answer.result), Mcw.colors.amber)
-                if (!online) Note("PC 연결 안 됨 — 다시 연결되면 답할 수 있습니다", Mcw.colors.quiet)
-                Buttons(session, actions, enabled = online, onSend = onSend, onTerminal = onTerminal)
-            }
+        AnswerArea(item, answer, onSend, onTerminal)
+    }
+}
+
+/** A waiting session's buttons, or the result of the answer sent. The card and the reading screen share it. */
+@Composable
+fun AnswerArea(item: WaitingItem, answer: AnswerState?, onSend: (JsonObject) -> Unit, onTerminal: () -> Unit) {
+    val actions = cardActions(item.session, item.host.capabilities)
+    val online = item.host.link == HostLink.State.OPEN
+    when {
+        answer?.sending == true -> Note("보내는 중…", Mcw.colors.muted)
+        answer?.result != null && answer.result == AnswerResult.Sent -> Note("✓ ${resultText(answer.result)}", Mcw.colors.green)
+        else -> {
+            if (answer?.result != null) Note(resultText(answer.result), Mcw.colors.amber)
+            if (!online) Note("PC 연결 안 됨 — 다시 연결되면 답할 수 있습니다", Mcw.colors.quiet)
+            Buttons(item.session, actions, enabled = online, onSend = onSend, onTerminal = onTerminal)
         }
     }
 }

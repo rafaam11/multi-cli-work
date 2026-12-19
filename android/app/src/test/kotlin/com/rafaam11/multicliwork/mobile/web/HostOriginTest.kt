@@ -25,4 +25,10 @@ class HostOriginTest {
             HostOrigin.sessionUrl("100.64.0.1:47821", "s 1", 7),
         )
     }
+
+    @Test
+    fun embedsOneSessionsTerminal() {
+        assertEquals("http://100.1.2.3:47821/mobile/?ui=embed#session=s1", HostOrigin.embedUrl("100.1.2.3:47821", "s1"))
+        assertEquals("http://100.1.2.3:47821/mobile/?ui=embed#session=a%20b%2Fc", HostOrigin.embedUrl("100.1.2.3:47821", "a b/c"))
+    }
 }

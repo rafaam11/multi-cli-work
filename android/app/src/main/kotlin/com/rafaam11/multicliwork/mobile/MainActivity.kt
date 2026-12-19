@@ -30,7 +30,8 @@ import com.rafaam11.multicliwork.mobile.notify.Notifications
 import com.rafaam11.multicliwork.mobile.notify.StatusService
 import com.rafaam11.multicliwork.mobile.ui.AppScaffold
 import com.rafaam11.multicliwork.mobile.ui.MoreMenu
-import com.rafaam11.multicliwork.mobile.ui.Placeholder
+import com.rafaam11.multicliwork.mobile.ui.read.ReadScreen
+import com.rafaam11.multicliwork.mobile.ui.terminal.TerminalScreen
 import com.rafaam11.multicliwork.mobile.ui.linkText
 import com.rafaam11.multicliwork.mobile.ui.pcs.PcsScreen
 import com.rafaam11.multicliwork.mobile.ui.sessions.NewSessionSheet
@@ -58,6 +59,7 @@ class MainActivity : ComponentActivity() {
     private val pairing: PairViewModel by viewModels()
     private val app: AppViewModel by viewModels()
     private val connections get() = ShellGraph.connections(this)
+    private val terminals get() = ShellGraph.terminals(this)
     internal var update by mutableStateOf<UpdateBanner?>(null)
     private var candidate: Candidate? = null
     private var updating = false
@@ -68,7 +70,19 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // 터미널 페이지가 화면을 돌려주면(세션이 사라짐) 탭으로, PC가 이 폰을 해제하면 그 PC를 지운다.
+        // 화면에 없는 PC의 페이지가 알려 오면 무시한다 — 열려 있는 다른 화면을 닫지 않게.
+        val showing = { hostId: String -> (app.nav.route.value as? Route.Terminal)?.hostId == hostId }
+        terminals.onLeave = { host -> if (showing(host.hostId)) app.nav.back() }
+        terminals.onUnpaired = { host ->
+            ShellGraph.hosts(this).remove(host.hostId)
+            reload()
+            StatusService.refresh(this)
+            Toast.makeText(this, "${host.name}에서 이 기기를 해제했습니다. 다시 페어링하세요.", Toast.LENGTH_LONG).show()
+            if (showing(host.hostId)) app.nav.back()
+        }
         if (savedInstanceState == null) {
+            openTarget(intent)
             handlePairIntent(intent)
         } else if (pairing.pending == null) {
             // 프로세스가 죽었다 살아난 경우 — 저장해 둔 페어링 요청을 다시 확인 창으로 띄운다.
@@ -133,7 +147,7 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     },
-                    layer = { layer, _ ->
+                    layer = { layer, wide ->
                         when (layer) {
                             is Route.Pcs -> PcsScreen(
                                 onBack = { app.nav.back() },
@@ -151,7 +165,19 @@ class MainActivity : ComponentActivity() {
                                 onFixNotifyPermission = ::fixNotifyPermission,
                                 onBatterySettings = { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) },
                             )
-                            else -> Placeholder("준비 중입니다")
+                            is Route.Read -> ReadScreen(
+                                board = board,
+                                hostId = layer.hostId,
+                                sessionId = layer.sessionId,
+                                requests = connections.requests,
+                                answers = answers,
+                                wide = wide,
+                                onBack = { app.nav.back() },
+                                onTerminal = { app.nav.open(Route.Terminal(layer.hostId, layer.sessionId)) },
+                                onSend = { item, body -> app.answer(connections, item, body) },
+                            )
+                            is Route.Terminal -> TerminalScreen(hosts.firstOrNull { it.hostId == layer.hostId }, layer.sessionId, terminals)
+                            is Route.Tab -> Unit
                         }
                     },
                 )
@@ -199,6 +225,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        terminals.appForegroundChanged(true)
         reload()
         refreshNotify()
         // 페어링·삭제·설정 변경 말고도, 끊겼던 서비스를 앱을 열 때 다시 띄운다.
@@ -247,12 +274,27 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        openTarget(intent)
         handlePairIntent(intent)
+    }
+
+    /** 세션 알림을 눌러 왔으면 그 세션의 읽기 화면을 연다. 한 번 쓴 대상은 지운다. */
+    private fun openTarget(intent: Intent?) {
+        val route = OpenTarget.route(intent?.getStringExtra(OpenTarget.EXTRA_HOST_ID), intent?.getStringExtra(OpenTarget.EXTRA_SESSION_ID)) ?: return
+        intent?.removeExtra(OpenTarget.EXTRA_HOST_ID)
+        intent?.removeExtra(OpenTarget.EXTRA_SESSION_ID)
+        app.nav.open(route)
+    }
+
+    override fun onPause() {
+        terminals.appForegroundChanged(false)
+        super.onPause()
     }
 
     private fun reload() {
         hosts = ShellGraph.hosts(this).list()
         connections.hostsChanged()
+        terminals.keep(hosts.map { it.hostId }.toSet())
     }
 
 

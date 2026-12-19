@@ -18,6 +18,7 @@ import com.rafaam11.multicliwork.mobile.remote.Connections
 import com.rafaam11.multicliwork.mobile.remote.HandlerScheduler
 import com.rafaam11.multicliwork.mobile.remote.OkHttpSocketFactory
 import com.rafaam11.multicliwork.mobile.remote.SessionCache
+import com.rafaam11.multicliwork.mobile.terminal.TerminalViews
 
 /** 앱 전역에서 하나씩만 쓰는 것들. */
 object ShellGraph {
@@ -28,6 +29,12 @@ object ShellGraph {
     fun attention(context: Context, hostId: String) = AttentionLedger(PrefsStore(context, "mcw-attention", durable = true), hostId)
 
     @Volatile private var connections: Connections? = null
+    @Volatile private var terminals: TerminalViews? = null
+
+    /** PC마다 하나씩 살려 두는 터미널 WebView. 폴드를 접고 펴도 다시 로드하지 않는다. 메인 스레드에서 쓴다. */
+    fun terminals(context: Context): TerminalViews = terminals ?: synchronized(this) {
+        terminals ?: TerminalViews(context.applicationContext).also { terminals = it }
+    }
 
     /**
      * 화면과 알림 서비스가 함께 쓰는 PC 연결. 프로세스에 하나만 만들고 메인 스레드에서 쓴다. 네트워크가

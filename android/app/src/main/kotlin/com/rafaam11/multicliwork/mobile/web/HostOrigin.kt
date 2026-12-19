@@ -13,6 +13,11 @@ object HostOrigin {
     fun sessionUrl(address: String, sessionId: String, nonce: Long) =
         "${startUrl(address)}#session=${URLEncoder.encode(sessionId, "UTF-8").replace("+", "%20")}&n=$nonce"
 
+    /** 네이티브 화면에 끼워 넣는 세션 하나의 터미널(PC v1.82.0부터의 `?ui=embed`). */
+    fun embedUrl(address: String, sessionId: String) = "${startUrl(address)}?ui=embed#session=${encode(sessionId)}"
+
+    private fun encode(value: String) = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
+
     /** 토큰을 가진 브리지가 붙은 WebView는 그 PC의 origin 밖으로 나가지 않는다. */
     fun isInside(address: String, url: String): Boolean {
         val uri = runCatching { URI(url) }.getOrNull() ?: return false

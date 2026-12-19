@@ -14,7 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.rafaam11.multicliwork.mobile.MainActivity
 import com.rafaam11.multicliwork.mobile.R
-import com.rafaam11.multicliwork.mobile.SessionActivity
+import com.rafaam11.multicliwork.mobile.OpenTarget
 import com.rafaam11.multicliwork.mobile.data.Host
 
 /** 셸이 띄우는 알림들. 문구는 데스크톱 알림(runtime.ts의 NOTIFICATION_BODY)과 같다. */
@@ -62,10 +62,13 @@ object Notifications {
     fun session(context: Context, host: Host, notice: SessionNotice): Boolean {
         if (context.getSystemService(NotificationManager::class.java).getNotificationChannel(CHANNEL_SESSIONS)?.importance == NotificationManager.IMPORTANCE_NONE) return false
         val id = sessionNotificationId(host.hostId, notice.sessionId)
+        // 누르면 앱이 그 세션의 읽기 화면을 연다(셸 0.4.0부터, 그 전에는 웹 세션 화면).
         val open = PendingIntent.getActivity(
             context,
             id,
-            SessionActivity.intent(context, host.hostId, notice.sessionId)
+            Intent(context, MainActivity::class.java)
+                .putExtra(OpenTarget.EXTRA_HOST_ID, host.hostId)
+                .putExtra(OpenTarget.EXTRA_SESSION_ID, notice.sessionId)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
