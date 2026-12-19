@@ -65,6 +65,19 @@ describe("PendingRequests ids and input", () => {
     expect(pending.get("s1", "claude")).toMatchObject({ answerable: false, summary: null });
   });
 
+  it("after a card answer, drops the request and opens the prompt only for a deny", () => {
+    const pending = new PendingRequests();
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "Bash", pendingSummary: "a" }));
+    pending.inputSent("s1", "\x1b");
+    pending.settled("s1", "awaiting-input");
+    expect(pending.get("s1", "claude")).toBeNull();
+    expect(pending.promptOpen("s1")).toBe(true);
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "Bash", pendingSummary: "b" }));
+    pending.settled("s1", "working");
+    expect(pending.get("s1", "claude")).toBeNull();
+    expect(pending.promptOpen("s1")).toBe(false);
+  });
+
   it("knows the prompt box is open only after a turn ends", () => {
     const pending = new PendingRequests();
     expect(pending.promptOpen("s1")).toBe(false);

@@ -1014,7 +1014,7 @@ export async function createDesktopRuntime(
       turn: (sessionId) => toRemoteTurn(handoff.record(sessionId)),
       pending: (sessionId, kind) => pendingRequests.get(sessionId, kind),
       settle: (sessionId, status) => {
-        pendingRequests.forget(sessionId);
+        pendingRequests.settled(sessionId, status);
         coordinator.applyProviderStatus(sessionId, status);
       },
       promptOpen: (sessionId) => pendingRequests.promptOpen(sessionId),

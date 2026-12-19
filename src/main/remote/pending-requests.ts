@@ -83,6 +83,16 @@ export class PendingRequests {
     return this.openPrompts.has(sessionId);
   }
 
+  /**
+   * A card answer went in and the hub moved the session on. The request is answered either way; after a
+   * deny (Esc) Claude is back at its prompt box without any hook, so a follow-up text answer may go in.
+   */
+  settled(sessionId: string, status: string): void {
+    this.requests.delete(sessionId);
+    if (status === "awaiting-input") this.openPrompts.add(sessionId);
+    else this.openPrompts.delete(sessionId);
+  }
+
   forget(sessionId: string): void {
     this.requests.delete(sessionId);
     this.openPrompts.delete(sessionId);
