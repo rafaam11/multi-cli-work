@@ -127,17 +127,19 @@ try {
     if ($toolName) { $toolName = [regex]::Replace($toolName, '[\x00-\x1f\x7f]', ' '); $payload.toolName = $toolName.Substring(0, [Math]::Min(200, $toolName.Length)) }
     $toolInput = $inputValue.tool_input
     if ($toolInput -is [System.Management.Automation.PSCustomObject]) {
-      foreach ($key in @("command", "file_path", "path", "url", "pattern", "description")) {
+      foreach ($key in @("command", "file_path", "notebook_path", "path", "url", "query", "pattern", "skill", "description")) {
         $candidate = $toolInput.$key
         if ($candidate -is [string] -and $candidate.Trim()) {
-          $summary = [regex]::Replace($candidate, '[\x00-\x1f\x7f]', ' ')
-          if ($summary.Length -gt 500) { $cut = 500; if ([char]::IsHighSurrogate($summary[$cut - 1])) { $cut-- }; $summary = $summary.Substring(0, $cut) }
+          # Blank control, line-separator and format characters, which could reorder or hide what runs.
+          $summary = [regex]::Replace($candidate, '[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]', ' ')
+          if ($summary.Length -gt 500) { $cut = 500; if ([char]::IsHighSurrogate($summary[$cut - 1])) { $cut-- }; $summary = $summary.Substring(0, $cut); $payload.pendingTruncated = $true }
           $payload.pendingSummary = $summary
           break
         }
       }
     }
   }
+  if ($eventName -eq "Notification" -and ([string]$inputValue.notification_type) -match '^[a-z_]{1,64}$') { $payload.notificationType = [string]$inputValue.notification_type }
   try {
     [IO.File]::WriteAllText($temp, ($payload | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
     # Another hook may hold the target for a moment; the rename is retried rather than given up.
@@ -308,17 +310,22 @@ try:
         if isinstance(tool, str) and tool: payload["toolName"] = re.sub(r"[\x00-\x1f\x7f]", " ", tool)[:200]
         tool_input = value.get("tool_input")
         if isinstance(tool_input, dict):
-            for key in ("command", "file_path", "path", "url", "pattern", "description"):
+            import unicodedata
+            for key in ("command", "file_path", "notebook_path", "path", "url", "query", "pattern", "skill", "description"):
                 candidate = tool_input.get(key)
                 if isinstance(candidate, str) and candidate.strip():
-                    summary = re.sub(r"[\x00-\x1f\x7f]", " ", candidate)
+                    # Blank control, line-separator and format characters, which could reorder or hide what runs.
+                    summary = "".join(" " if ord(c) < 0x20 or 0x7f <= ord(c) <= 0x9f or c in "\u2028\u2029" or unicodedata.category(c) == "Cf" else c for c in candidate)
                     units = summary.encode("utf-16-le", "surrogatepass")
                     if len(units) > 1000:
                         cut = 1000
                         if 0xD800 <= int.from_bytes(units[cut - 2:cut], "little") <= 0xDBFF: cut -= 2
                         summary = units[:cut].decode("utf-16-le", "surrogatepass")
+                        payload["pendingTruncated"] = True
                     payload["pendingSummary"] = summary
                     break
+    if event == "Notification" and isinstance(value.get("notification_type"), str) and re.fullmatch(r"[a-z_]{1,64}", value["notification_type"]):
+        payload["notificationType"] = value["notification_type"]
     fd, temporary = tempfile.mkstemp(prefix=session_id + ".", suffix=".tmp", dir=status_dir)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as output: json.dump(payload, output, separators=(",", ":"))

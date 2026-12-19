@@ -1002,6 +1002,8 @@ export async function createDesktopRuntime(
       attach: (sessionId) => coordinator.attachForRenderer(sessionId),
       write: (sessionId, data) => {
         humanInput.note(sessionId, data);
+        // 터미널에서 누른 1·Esc는 훅 없이 승인 창에 답한다. 사람이 입력하면 카드가 본 요청은 더 맞지 않는다.
+        if (pendingRequests.inputSent(sessionId, data)) remoteTurnsChanged?.();
         return coordinator.write(sessionId, data);
       },
       onEvent: (listener) => coordinator.onEvent(listener),
@@ -1011,7 +1013,11 @@ export async function createDesktopRuntime(
       scrollback: () => settingsService.current().terminal.scrollback,
       turn: (sessionId) => toRemoteTurn(handoff.record(sessionId)),
       pending: (sessionId, kind) => pendingRequests.get(sessionId, kind),
-      settle: (sessionId, status) => coordinator.applyProviderStatus(sessionId, status),
+      settle: (sessionId, status) => {
+        pendingRequests.forget(sessionId);
+        coordinator.applyProviderStatus(sessionId, status);
+      },
+      promptOpen: (sessionId) => pendingRequests.promptOpen(sessionId),
       isSessionViewed: async (sessionId) => {
         const window = mainWindowState(host.getMainWindow());
         return window.visible && window.focused &&
@@ -1319,7 +1325,12 @@ export async function createDesktopRuntime(
       setNotify: (hostId, notify) => remoteHosts.setNotify(hostId, notify),
     },
     indicators: { snapshot: () => indicators.snapshot() },
-    humanInput: { note: (sessionId, data) => humanInput.note(sessionId, data) },
+    humanInput: {
+      note: (sessionId, data) => {
+        humanInput.note(sessionId, data);
+        if (pendingRequests.inputSent(sessionId, data)) remoteTurnsChanged?.();
+      },
+    },
     board: {
       list: (projectId) => board.list(projectId),
       post: (input) => board.post({ ...input, from: null }),

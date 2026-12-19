@@ -357,9 +357,28 @@ ${options.marker === false ? "" : LINEAR_RECORD_MARKER}
       expect(bare).not.toHaveProperty("pendingSummary");
     }, 40_000);
 
-    it("cuts the summary at 500 code units without splitting a surrogate pair", async () => {
+    it("cuts the summary at 500 code units without splitting a surrogate pair and says it was cut", async () => {
       const status = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: `${"a".repeat(499)}😀tail` } });
       expect(status.pendingSummary).toBe("a".repeat(499));
+      expect(status.pendingTruncated).toBe(true);
+      const whole = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "a".repeat(500) } });
+      expect(whole).not.toHaveProperty("pendingTruncated");
+    }, 40_000);
+
+    it("blanks characters that reorder or hide text", async () => {
+      const status = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "Bash", tool_input: { command: "echo a\u202erm\u2028b\u0085c\u200bd" } });
+      expect(status.pendingSummary).toBe("echo a rm b c d");
+    }, 20_000);
+
+    it("summarises notebook, search and skill requests", async () => {
+      expect((await statusOf({ hook_event_name: "PermissionRequest", tool_name: "NotebookEdit", tool_input: { notebook_path: "a.ipynb", new_source: "x" } })).pendingSummary).toBe("a.ipynb");
+      expect((await statusOf({ hook_event_name: "PermissionRequest", tool_name: "WebSearch", tool_input: { query: "claude hooks" } })).pendingSummary).toBe("claude hooks");
+      expect((await statusOf({ hook_event_name: "PermissionRequest", tool_name: "Skill", tool_input: { skill: "pdf" } })).pendingSummary).toBe("pdf");
+    }, 60_000);
+
+    it("records the notification type", async () => {
+      const status = await statusOf({ hook_event_name: "Notification", notification_type: "elicitation_dialog", message: "form" });
+      expect(status).toMatchObject({ status: "awaiting-input", notificationType: "elicitation_dialog" });
     }, 20_000);
 
     it("adds nothing for other events", async () => {

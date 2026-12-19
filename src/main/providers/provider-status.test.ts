@@ -61,11 +61,19 @@ describe("provider status events", () => {
   it("keeps a valid pendingSummary and drops an invalid one without throwing", () => {
     const base = { sessionId: "s1", status: "awaiting-approval", event: "PermissionRequest", at: "2026-12-19T00:00:00.000Z" };
     expect(parseProviderStatusEvent({ ...base, pendingSummary: "npm run build" }).pendingSummary).toBe("npm run build");
-    for (const bad of ["", "x".repeat(501), "a\nb", 3]) {
+    for (const bad of ["", "x".repeat(501), "a\nb", 3, "rm \u202e-rf", "a\u2028b", "a\u0085b", "a\u200bb"]) {
       const parsed = parseProviderStatusEvent({ ...base, pendingSummary: bad });
       expect(parsed.pendingSummary).toBeUndefined();
       expect(parsed.status).toBe("awaiting-approval");
     }
+  });
+
+  it("keeps pendingTruncated and a well-formed notificationType, and drops anything else", () => {
+    const base = { sessionId: "s1", status: "awaiting-input", event: "Notification", at: "2026-12-19T00:00:00.000Z" };
+    expect(parseProviderStatusEvent({ ...base, notificationType: "idle_prompt" }).notificationType).toBe("idle_prompt");
+    expect(parseProviderStatusEvent({ ...base, pendingTruncated: true }).pendingTruncated).toBe(true);
+    for (const bad of ["", "Idle Prompt", "x".repeat(65), 1]) expect(parseProviderStatusEvent({ ...base, notificationType: bad })).not.toHaveProperty("notificationType");
+    for (const bad of [false, "true", 1]) expect(parseProviderStatusEvent({ ...base, pendingTruncated: bad })).not.toHaveProperty("pendingTruncated");
   });
 
   it("rejects unsafe session ids and unknown states", () => {

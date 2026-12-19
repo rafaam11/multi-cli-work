@@ -1158,27 +1158,33 @@ describe("toRemoteTurn", () => {
 });
 
 describe("RemoteSessionHub card answers", () => {
-  const BASH: RemotePending = { tool: "Bash", summary: "npm test", answerable: true };
+  const BASH: RemotePending = { id: 1, tool: "Bash", summary: "npm test", answerable: true };
   const dirs: string[] = [];
   afterEach(async () => {
     await Promise.all(dirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
   });
 
-  async function answering(status: TerminalSessionView["status"], pending: RemotePending | null = BASH) {
+  async function answering(status: TerminalSessionView["status"], initial: RemotePending | null = BASH, promptOpen = true) {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-hub-answer-"));
     dirs.push(dir);
     const attention = new MobileAttentionStore(path.join(dir, "attention.json"));
     const t = setup(attention, undefined, undefined, { answers: { sleep: async () => undefined } });
     t.gateway.list.mockReturnValue([view("s1", { status })]);
     const settle = vi.fn((_id: string, _status: string) => undefined);
-    Object.assign(t.gateway, { pending: vi.fn(() => pending), settle });
+    let current = initial;
+    const pending = vi.fn(() => current);
+    const setPending = (next: RemotePending | null) => { current = next; };
+    Object.assign(t.gateway, { pending, settle, promptOpen: vi.fn(() => promptOpen) });
     await t.hello();
     await vi.waitFor(() => expect(t.sent.some((m) => m.type === "sessions")).toBe(true));
     const writes = () => t.gateway.write.mock.calls.map((call) => (call as unknown[])[1]);
     const answers = () => t.sent.filter((m) => m.type === "answered");
     const send = (body: Record<string, unknown>, handle = t.handle) =>
-      handle.receive(JSON.stringify({ type: "answer", sessionId: "s1", generation: 1, action: "approve", requestId: "req-00001", ...body }));
-    return { ...t, attention, settle, writes, answers, send };
+      handle.receive(JSON.stringify({
+        type: "answer", sessionId: "s1", generation: 1, action: "approve", requestId: "req-00001",
+        ...(body.action === "text" ? {} : { pendingId: 1 }), ...body,
+      }));
+    return { ...t, attention, settle, writes, answers, send, setPending };
   }
 
   it("advertises answer-v1 only with the attention store and the answers option", async () => {
@@ -1228,14 +1234,62 @@ describe("RemoteSessionHub card answers", () => {
   });
 
   it("refuses approve when the request cannot be answered from a card", async () => {
-    for (const pending of [{ tool: "AskUserQuestion", summary: null, answerable: false }, null]) {
-      const t = await answering("awaiting-approval", pending);
-      t.send({});
-      await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
-      expect(t.answers()[0]).toMatchObject({ result: "unsupported" });
-      expect(t.writes()).toEqual([]);
-      t.hub.dispose();
-    }
+    const t = await answering("awaiting-approval", { id: 1, tool: "AskUserQuestion", summary: null, answerable: false });
+    t.send({});
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.answers()[0]).toMatchObject({ result: "unsupported" });
+    expect(t.writes()).toEqual([]);
+    t.hub.dispose();
+  });
+
+  it("does not type into a request the card did not show (same wait, new prompt)", async () => {
+    const t = await answering("awaiting-approval");
+    t.setPending({ id: 2, tool: "Bash", summary: "rm -rf build", answerable: true });
+    t.send({ pendingId: 1 });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.answers()[0]).toMatchObject({ result: "stale" });
+    expect(t.writes()).toEqual([]);
+  });
+
+  it("does not type after the request was answered at a terminal", async () => {
+    // A person pressed 1 at the PC: no hook comes, the status stays awaiting-approval, the request is gone.
+    const t = await answering("awaiting-approval");
+    t.setPending(null);
+    t.send({ action: "deny" });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.answers()[0]).toMatchObject({ result: "stale" });
+    expect(t.writes()).toEqual([]);
+    t.hub.dispose();
+  });
+
+  it("refuses text when the session waits in a dialog rather than at the prompt", async () => {
+    const t = await answering("awaiting-input", null, false);
+    t.send({ action: "text", text: "A로" });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.answers()[0]).toMatchObject({ result: "stale" });
+    expect(t.writes()).toEqual([]);
+    t.hub.dispose();
+  });
+
+  it("writes once when a reconnected phone resends the same request", async () => {
+    const t = await answering("awaiting-approval");
+    // The phone's new connection is up before the old one is noticed as gone.
+    const again: RemoteServerMessage[] = [];
+    const next = t.hub.open({ send: (message) => again.push(message), close: vi.fn() });
+    next.receive(JSON.stringify({ type: "hello", token: "good", protocolVersion: REMOTE_PROTOCOL_VERSION, mode: "ui" }));
+    await vi.waitFor(() => expect(again.some((m) => m.type === "sessions")).toBe(true));
+    let release: () => void = () => undefined;
+    t.gateway.write.mockImplementationOnce(() => new Promise<undefined>((resolve) => { release = () => resolve(undefined); }));
+    t.send({});
+    await vi.waitFor(() => expect(t.writes()).toEqual(["1"]));
+    t.handle.closed();
+    t.send({}, next);
+    await flush();
+    release();
+    await vi.waitFor(() => expect(again.filter((m) => m.type === "answered")).toHaveLength(1));
+    expect(again.find((m) => m.type === "answered")).toMatchObject({ requestId: "req-00001", result: "sent" });
+    expect(t.writes()).toEqual(["1"]);
+    t.hub.dispose();
   });
 
   it("writes a text answer in two writes with the Enter last", async () => {

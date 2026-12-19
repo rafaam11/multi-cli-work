@@ -14,10 +14,10 @@ describe("PendingRequests", () => {
   it("remembers a permission request until the session leaves the approval wait", () => {
     const pending = new PendingRequests();
     expect(pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "Bash", pendingSummary: "npm test" }))).toBe(true);
-    expect(pending.get("s1", "claude")).toEqual({ tool: "Bash", summary: "npm test", answerable: true });
+    expect(pending.get("s1", "claude")).toEqual({ id: 1, tool: "Bash", summary: "npm test", answerable: true });
     // Claude sends Notification(permission_prompt) about six seconds later, without the tool.
     expect(pending.note(event("Notification", "awaiting-approval"))).toBe(false);
-    expect(pending.get("s1", "claude")).toEqual({ tool: "Bash", summary: "npm test", answerable: true });
+    expect(pending.get("s1", "claude")).toEqual({ id: 1, tool: "Bash", summary: "npm test", answerable: true });
     expect(pending.note(event("PostToolUse", "working"))).toBe(true);
     expect(pending.get("s1", "claude")).toBeNull();
   });
@@ -35,7 +35,56 @@ describe("PendingRequests", () => {
   it("records a request without a summary as unsummarised", () => {
     const pending = new PendingRequests();
     pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "AskUserQuestion" }));
-    expect(pending.get("s1", "claude")).toEqual({ tool: "AskUserQuestion", summary: null, answerable: false });
+    expect(pending.get("s1", "claude")).toEqual({ id: 1, tool: "AskUserQuestion", summary: null, answerable: false });
+  });
+});
+
+describe("PendingRequests ids and input", () => {
+  it("numbers each request, so a card can say which one it answers", () => {
+    const pending = new PendingRequests();
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "Bash", pendingSummary: "a" }));
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "Bash", pendingSummary: "b" }));
+    expect(pending.get("s1", "claude")).toMatchObject({ id: 2, summary: "b" });
+  });
+
+  it("drops the request once a person types into the session, but not for focus reports", () => {
+    const pending = new PendingRequests();
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "Bash", pendingSummary: "a" }));
+    expect(pending.inputSent("s1", "\x1b[I\x1b[O")).toBe(false);
+    expect(pending.get("s1", "claude")).not.toBeNull();
+    expect(pending.inputSent("s1", "1")).toBe(true);
+    expect(pending.get("s1", "claude")).toBeNull();
+    expect(pending.inputSent("s1", "1")).toBe(false);
+  });
+
+  it("does not offer a card answer for a summary that was cut or is missing", () => {
+    const pending = new PendingRequests();
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "Bash", pendingSummary: "a", pendingTruncated: true }));
+    expect(pending.get("s1", "claude")).toMatchObject({ answerable: false, truncated: true });
+    pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "mcp__x__y" }));
+    expect(pending.get("s1", "claude")).toMatchObject({ answerable: false, summary: null });
+  });
+
+  it("knows the prompt box is open only after a turn ends", () => {
+    const pending = new PendingRequests();
+    expect(pending.promptOpen("s1")).toBe(false);
+    pending.note(event("Stop", "awaiting-input"));
+    expect(pending.promptOpen("s1")).toBe(true);
+    pending.note(event("UserPromptSubmit", "working"));
+    expect(pending.promptOpen("s1")).toBe(false);
+    pending.note(event("Interrupt", "awaiting-input"));
+    expect(pending.promptOpen("s1")).toBe(true);
+    pending.note(event("Notification", "awaiting-input", { notificationType: "idle_prompt" }));
+    expect(pending.promptOpen("s1")).toBe(true);
+    pending.note(event("Notification", "awaiting-input", { notificationType: "elicitation_dialog" }));
+    expect(pending.promptOpen("s1")).toBe(false);
+    pending.note(event("StopFailure", "awaiting-input"));
+    expect(pending.promptOpen("s1")).toBe(true);
+    pending.inputSent("s1", "x");
+    expect(pending.promptOpen("s1")).toBe(false);
+    pending.note(event("Stop", "awaiting-input"));
+    pending.forget("s1");
+    expect(pending.promptOpen("s1")).toBe(false);
   });
 });
 

@@ -81,6 +81,8 @@ export interface RemoteHubGateway {
    * 훅도 보내지 않아(2026-12-19 실기) 그대로 두면 같은 카드의 버튼이 입력창에 글자를 넣을 수 있다.
    */
   settle?(sessionId: string, status: TerminalStatus): void;
+  /** 턴이 끝난 뒤 아무도 입력하지 않아 에이전트의 입력창이 열려 있다. 대화 상자(MCP 양식 등)에서 기다리면 false. */
+  promptOpen?(sessionId: string): boolean;
 }
 
 export interface RemoteHubDevices {
@@ -510,12 +512,17 @@ export class RemoteSessionHub {
       const current = await this.options.attention!.current(sessionId);
       if (current.generation !== generation || this.answeredGenerations.get(sessionId) === generation) return { result: "stale" };
       if (action === "text") {
-        if (session.status !== "awaiting-input") return { result: "stale" };
+        // awaiting-input도 대화 상자일 수 있다 — 글과 Enter가 그 양식을 채워 내지 않게, 입력창이 열렸을 때만 넣는다.
+        if (session.status !== "awaiting-input" || !this.options.gateway.promptOpen?.(sessionId)) return { result: "stale" };
         this.answeredGenerations.set(sessionId, generation);
         return "text";
       }
       if (session.status !== "awaiting-approval") return { result: "stale" };
-      if (!this.pendingOf(sessionId, session.kind)?.answerable) return { result: "unsupported" };
+      // 같은 대기 세대 안에서도 승인 창은 바뀌거나(새 요청) 터미널에서 이미 답해졌을 수 있다(요청이 지워짐).
+      // 카드가 보여 준 요청 번호가 지금 요청과 같을 때만 키를 넣는다.
+      const pending = this.options.gateway.pending?.(sessionId, session.kind) ?? null;
+      if (!pending || pending.id === undefined || pending.id !== message.pendingId) return { result: "stale" };
+      if (!pending.answerable) return { result: "unsupported" };
       this.answeredGenerations.set(sessionId, generation);
       try {
         await this.options.gateway.write(sessionId, action === "approve" ? "1" : "\x1b");

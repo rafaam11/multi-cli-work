@@ -73,10 +73,17 @@ export interface RemoteTurn {
 
 /** 승인 대기 중인 요청. answerable이 false면 카드에서 허용·거절하지 않고 터미널에서 답한다. */
 export interface RemotePending {
+  /** 이 PC가 승인 요청마다 매기는 번호. 카드의 허용·거절은 이 번호를 pendingId로 보낸다. 기록이 없으면 없다. */
+  id?: number;
   tool: string | null;
   summary: string | null;
   answerable: boolean;
+  /** 요약이 500자에서 잘렸다. 잘린 요청은 카드로 답하지 않는다. */
+  truncated?: true;
 }
+
+/** 승인 요약에서 빈칸으로 바꾸는 글자: 제어 문자, 줄 나눔, 글자 순서를 뒤집거나 숨기는 서식 문자. */
+export const REMOTE_SUMMARY_HIDDEN = /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]/u;
 
 export type RemoteAnswerAction = "approve" | "deny" | "text";
 /** sent: 키를 넣었다 · stale: 그 대기가 이미 지나갔다 · unsupported: 카드로 답할 수 없는 창 · failed: 넣다가 실패 */
@@ -159,7 +166,8 @@ export type RemoteClientMessage =
   // 마지막 요청·답의 전문(turns-v1). 붙지 않아도 된다.
   | { type: "turn"; sessionId: string }
   // 카드에서 보낸 답(answer-v1). generation은 폰이 본 대기의 attention.generation이다. 답을 못 받으면 같은 requestId로 다시 보낸다.
-  | { type: "answer"; sessionId: string; generation: number; action: RemoteAnswerAction; text?: string; requestId: string };
+  // 허용·거절은 카드가 보여 준 요청의 번호(pending.id)를 pendingId로 함께 보낸다.
+  | { type: "answer"; sessionId: string; generation: number; action: RemoteAnswerAction; text?: string; pendingId?: number; requestId: string };
 
 /**
  * 새 세션을 어디에 무엇으로 띄울 수 있는지. 숨긴 폴더와 실행 파일이 없는 에이전트는 들어 있지 않다.
@@ -285,12 +293,14 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
       if (!text(sessionId) || typeof requestId !== "string" || !REQUEST_ID_PATTERN.test(requestId)) return null;
       if (typeof generation !== "number" || !Number.isSafeInteger(generation) || generation < 0) return null;
       if (action === "text") {
-        return typeof value.text === "string" && value.text.length > 0 && value.text.length <= REMOTE_ANSWER_TEXT_MAX
+        return typeof value.text === "string" && value.text.length > 0 && value.text.length <= REMOTE_ANSWER_TEXT_MAX && value.pendingId === undefined
           ? { type: "answer", sessionId, generation, action, text: value.text, requestId }
           : null;
       }
-      return (action === "approve" || action === "deny") && value.text === undefined
-        ? { type: "answer", sessionId, generation, action, requestId }
+      const { pendingId } = value;
+      return (action === "approve" || action === "deny") && value.text === undefined &&
+        typeof pendingId === "number" && Number.isSafeInteger(pendingId) && pendingId >= 0
+        ? { type: "answer", sessionId, generation, action, pendingId, requestId }
         : null;
     }
     case "create":

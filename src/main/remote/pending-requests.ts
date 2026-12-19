@@ -16,32 +16,75 @@ export function answerable(kind: string, tool: string | null): boolean {
   return CLAUDE_STANDARD_DIALOG_TOOLS.has(tool) || tool.startsWith("mcp__");
 }
 
+/** Events after which the agent's own prompt box is open for a typed answer. */
+const PROMPT_OPEN_EVENTS = new Set(["Stop", "StopFailure", "Interrupt"]);
+/** Terminal focus reports: xterm sends these when a pane gains or loses focus, not a person answering. */
+const FOCUS_ONLY = /^(?:\x1b\[[IO])+$/;
+
+interface Request {
+  id: number;
+  tool: string | null;
+  summary: string | null;
+  truncated: boolean;
+}
+
 /**
- * The permission request each session is waiting on, from the status hook's PermissionRequest. Claude
- * follows it about six seconds later with a Notification that has no tool, so the request is kept for as
- * long as the session stays in the approval wait and dropped as soon as any event says otherwise.
+ * The permission request each session is waiting on, from the status hook's PermissionRequest, and
+ * whether its prompt box is open. Claude follows a request about six seconds later with a Notification
+ * that has no tool, so the request is kept for as long as the session stays in the approval wait. It is
+ * dropped as soon as any event says otherwise, or a person types into the session — `1` or Esc at a
+ * terminal answers the dialog without any hook, so input is the only sign it was answered.
  */
 export class PendingRequests {
-  private readonly requests = new Map<string, { tool: string | null; summary: string | null }>();
+  private readonly requests = new Map<string, Request>();
+  private readonly openPrompts = new Set<string>();
+  private nextId = 1;
 
   /** Returns true when what a session is waiting on changed. */
   note(event: ProviderStatusEvent): boolean {
+    const open = PROMPT_OPEN_EVENTS.has(event.event) || (event.event === "Notification" && event.notificationType === "idle_prompt");
+    if (open) this.openPrompts.add(event.sessionId);
+    else this.openPrompts.delete(event.sessionId);
     if (event.event === "PermissionRequest") {
-      const next = { tool: event.toolName ?? null, summary: event.pendingSummary ?? null };
-      const previous = this.requests.get(event.sessionId);
-      this.requests.set(event.sessionId, next);
-      return previous?.tool !== next.tool || previous?.summary !== next.summary;
+      this.requests.set(event.sessionId, {
+        id: this.nextId++,
+        tool: event.toolName ?? null,
+        summary: event.pendingSummary ?? null,
+        truncated: event.pendingTruncated === true,
+      });
+      return true;
     }
     if (event.status === "awaiting-approval") return false;
     return this.requests.delete(event.sessionId);
   }
 
+  /** A person (at the PC or on a phone's terminal) wrote to the session. Returns true when a request was dropped. */
+  inputSent(sessionId: string, data: string): boolean {
+    if (FOCUS_ONLY.test(data)) return false;
+    this.openPrompts.delete(sessionId);
+    return this.requests.delete(sessionId);
+  }
+
   get(sessionId: string, kind: string): RemotePending | null {
     const request = this.requests.get(sessionId);
-    return request ? { ...request, answerable: answerable(kind, request.tool) } : null;
+    if (!request) return null;
+    return {
+      id: request.id,
+      tool: request.tool,
+      summary: request.summary,
+      // A card must show the whole of what it approves: no summary, or a cut one, goes to the terminal.
+      answerable: answerable(kind, request.tool) && request.summary !== null && !request.truncated,
+      ...(request.truncated ? { truncated: true as const } : {}),
+    };
+  }
+
+  /** The turn ended and nothing has been typed since, so a text answer goes into the prompt box. */
+  promptOpen(sessionId: string): boolean {
+    return this.openPrompts.has(sessionId);
   }
 
   forget(sessionId: string): void {
     this.requests.delete(sessionId);
+    this.openPrompts.delete(sessionId);
   }
 }

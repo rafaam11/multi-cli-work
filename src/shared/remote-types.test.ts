@@ -158,8 +158,8 @@ describe("turn and answer messages", () => {
   });
 
   it("parses approve, deny and text answers", () => {
-    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "approve" }))).toEqual({ ...base, action: "approve" });
-    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "deny" }))).toEqual({ ...base, action: "deny" });
+    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "approve", pendingId: 7 }))).toEqual({ ...base, action: "approve", pendingId: 7 });
+    expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "deny", pendingId: 0 }))).toEqual({ ...base, action: "deny", pendingId: 0 });
     expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "text", text: "A로" }))).toEqual({ ...base, action: "text", text: "A로" });
     expect(parseRemoteClientMessage(JSON.stringify({ ...base, action: "text", text: "x".repeat(4000) }))).not.toBeNull();
   });
@@ -170,11 +170,16 @@ describe("turn and answer messages", () => {
       { ...base, action: "text" },
       { ...base, action: "text", text: "" },
       { ...base, action: "text", text: "x".repeat(4001) },
-      { ...base, action: "approve", generation: -1 },
-      { ...base, action: "approve", generation: 1.5 },
-      { ...base, action: "approve", requestId: "short" },
-      { ...base, action: "approve", text: "extra" },
+      { ...base, action: "approve", pendingId: 1, generation: -1 },
+      { ...base, action: "approve", pendingId: 1, generation: 1.5 },
+      { ...base, action: "approve", pendingId: 1, requestId: "short" },
+      { ...base, action: "approve", pendingId: 1, text: "extra" },
       { ...base, action: "approve", sessionId: "" },
+      // approve and deny must name the request the card showed; text must not.
+      { ...base, action: "approve" },
+      { ...base, action: "deny", pendingId: -1 },
+      { ...base, action: "approve", pendingId: "1" },
+      { ...base, action: "text", text: "A", pendingId: 1 },
     ]) expect(parseRemoteClientMessage(JSON.stringify(bad))).toBeNull();
   });
 });
