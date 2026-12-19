@@ -154,7 +154,8 @@ import { createSummonShortcut } from "./summon-shortcut";
 import { RemoteAccess } from "./remote/remote-access";
 import { RemoteDeviceStore } from "./remote/device-store";
 import { PairingCodes } from "./remote/pairing-codes";
-import { RemoteSessionHub } from "./remote/remote-session-hub";
+import { RemoteSessionHub, toRemoteTurn } from "./remote/remote-session-hub";
+import { PendingRequests } from "./remote/pending-requests";
 import { RemoteAssistantFeed } from "./remote/remote-assistant-feed";
 import { FLOW_BOARD_LIMIT, RemoteFlowFeed } from "./remote/remote-flow-feed";
 import type { RemoteMirror } from "../shared/remote-types";
@@ -661,6 +662,9 @@ export async function createDesktopRuntime(
 
   // Created after remoteDevices; HandoffService changes and the shutdown stage reach it through this binding.
   let crossPc: CrossPcService | null = null;
+  // Set once the remote hub exists: a turn record or a permission request changed, so paired phones get a new list.
+  let remoteTurnsChanged: (() => void) | null = null;
+  const pendingRequests = new PendingRequests();
   const logCrossPc = (message: string, error?: unknown) => console.error(`[cross-pc] ${message}`, error);
   const handoff = new HandoffService({
     turnDir: sessionTurnDir,
@@ -671,6 +675,7 @@ export async function createDesktopRuntime(
       sendToMainWindow(host.getMainWindow(), "handoff:local-changed");
       crossPc?.notify();
       remoteFlow?.notify();
+      remoteTurnsChanged?.();
     },
   });
   void handoff.start().catch((error) => console.error("[handoff] start failed", error));
@@ -702,6 +707,8 @@ export async function createDesktopRuntime(
   });
 
   const statusWatcher = await startProviderStatusWatcher(claudeIntegration.statusDir, (event) => {
+    // Before the status itself, so the remote hub can put the request on the status it forwards.
+    if (pendingRequests.note(event)) remoteTurnsChanged?.();
     coordinator.applyProviderStatus(event);
   });
   const activity = new ActivityJournal(path.join(userData, "activity-events"), path.join(userData, "activity"), event => coordinator.ownsActivity(event));
@@ -981,6 +988,7 @@ export async function createDesktopRuntime(
   });
   coordinator.onEvent((event) => {
     if (event.type !== "data") remoteFlow?.notify();
+    if (event.type === "removed") pendingRequests.forget(event.sessionId);
   });
   const remoteHub = new RemoteSessionHub({
     flow: remoteFlow,
@@ -998,6 +1006,8 @@ export async function createDesktopRuntime(
       worktreeBranch: async (worktreeId) => (await worktrees.get(worktreeId))?.branch ?? null,
       projectRootPath: async (projectId) => (await getProject(projectId))?.rootPath ?? null,
       scrollback: () => settingsService.current().terminal.scrollback,
+      turn: (sessionId) => toRemoteTurn(handoff.record(sessionId)),
+      pending: (sessionId, kind) => pendingRequests.get(sessionId, kind),
       isSessionViewed: async (sessionId) => {
         const window = mainWindowState(host.getMainWindow());
         return window.visible && window.focused &&
@@ -1046,6 +1056,7 @@ export async function createDesktopRuntime(
     hostName: os.hostname(),
     shellLatest: () => shellArtifact?.release ?? null,
   });
+  remoteTurnsChanged = () => remoteHub.turnsChanged();
   const remoteAccess = new RemoteAccess({
     hub: remoteHub,
     devices: remoteDevices,

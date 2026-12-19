@@ -194,6 +194,20 @@ describe("HandoffService", () => {
     expect((await readStore()).sessions).toEqual(service.local().sessions);
   });
 
+  it("returns one session's record by id, or null", async () => {
+    sessions = [makeSession()];
+    const { service, onChange } = create();
+    await service.start();
+    expect(service.record(SID)).toBeNull();
+    const afterStart = onChange.mock.calls.length;
+    await writeTurn(SID, "prompt", { prompt: "요청 1" });
+    watchListener?.(`${SID}.prompt.json`);
+    await vi.advanceTimersByTimeAsync(2025);
+    await until(() => onChange.mock.calls.length > afterStart);
+    expect(service.record(SID)).toEqual(service.local().sessions[0]);
+    expect(service.record("missing")).toBeNull();
+  });
+
   it("records a shell pane only once it has turn files", async () => {
     sessions = [makeSession({ kind: "powershell", name: null })];
     const { service, onChange, writeFile } = create();

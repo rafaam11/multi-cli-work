@@ -11,9 +11,12 @@ import {
   REMOTE_CLOSE,
   REMOTE_PROTOCOL_VERSION,
   type RemoteMirror,
+  type RemotePending,
   type RemoteServerMessage,
+  type RemoteSessionSummary,
+  type RemoteTurn,
 } from "../../shared/remote-types";
-import { RemoteSessionHub, type RemoteHubFlowSource, type RemoteHubOptions } from "./remote-session-hub";
+import { RemoteSessionHub, toRemoteTurn, type RemoteHubFlowSource, type RemoteHubOptions } from "./remote-session-hub";
 import type { RemoteFlowListener } from "./remote-flow-feed";
 import type { RemoteFlowSnapshot } from "../../shared/remote-flow-types";
 import type { RemoteAssistantSnapshot, RemoteSendResult } from "../../shared/remote-assistant-types";
@@ -39,7 +42,7 @@ const view = (id: string, overrides: Partial<TerminalSessionView> = {}): Termina
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-function setup(attention?: MobileAttentionStore, flow?: RemoteHubFlowSource, assistants?: RemoteHubOptions["assistants"]) {
+function setup(attention?: MobileAttentionStore, flow?: RemoteHubFlowSource, assistants?: RemoteHubOptions["assistants"], extra: Partial<RemoteHubOptions> = {}) {
   const listeners = new Set<(event: TerminalEvent) => void>();
   let resolveAttach: ((value: { session: TerminalSessionView; replay: string; sequence: number }) => void) | null = null;
   const gateway = {
@@ -78,7 +81,7 @@ function setup(attention?: MobileAttentionStore, flow?: RemoteHubFlowSource, ass
   };
   const resize = vi.fn(async () => undefined);
   const sizes = new TerminalSizeArbiter(resize);
-  const hub = new RemoteSessionHub({ gateway, devices, sizes, attention, flow, assistants, hostId: async () => "host-1", hostName: "PC", helloTimeoutMs: 50, shellLatest: () => ({ versionCode: 2, versionName: "0.2.0", sha256: "c".repeat(64) }) });
+  const hub = new RemoteSessionHub({ gateway, devices, sizes, attention, flow, assistants, hostId: async () => "host-1", hostName: "PC", helloTimeoutMs: 50, shellLatest: () => ({ versionCode: 2, versionName: "0.2.0", sha256: "c".repeat(64) }), ...extra });
   const sent: RemoteServerMessage[] = [];
   const close = vi.fn();
   const handle = hub.open({ send: (message) => sent.push(message), close });
@@ -1016,5 +1019,140 @@ describe("비서 보기", () => {
       );
       if (assistants) expect(assistants.send).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("RemoteSessionHub turns and pending", () => {
+  const turnOf = (prompt: string | null, reply: string | null): RemoteTurn => ({
+    prompt: prompt === null ? null : { text: prompt, at: "2026-12-19T01:00:00.000Z", truncated: false },
+    reply: reply === null ? null : { text: reply, at: "2026-12-19T01:01:00.000Z", truncated: false },
+    replyMatchesPrompt: prompt !== null && reply !== null,
+  });
+  const BASH: RemotePending = { tool: "Bash", summary: "npm test", answerable: true };
+  const listed = (sent: RemoteServerMessage[]): RemoteSessionSummary[] => {
+    const message = sent.filter((m) => m.type === "sessions").at(-1);
+    if (message?.type !== "sessions") throw new Error("no session list");
+    return message.sessions;
+  };
+  const statuses = (sent: RemoteServerMessage[]) => sent.filter((m) => m.type === "status");
+
+  it("advertises turns and pending only when the gateway provides them", async () => {
+    const plain = setup();
+    await plain.hello();
+    expect(plain.sent[0]).not.toHaveProperty("capabilities");
+    const rich = setup();
+    Object.assign(rich.gateway, { turn: vi.fn(() => null), pending: vi.fn(() => null) });
+    await rich.hello();
+    expect(rich.sent[0]).toMatchObject({ capabilities: ["turns-v1", "pending-v1"] });
+  });
+
+  it("puts a clipped turn preview and the pending request on the session list", async () => {
+    const t = setup();
+    t.gateway.list.mockReturnValue([view("s1", { status: "awaiting-approval" })]);
+    const pending = vi.fn((_id: string, _kind: string) => BASH);
+    Object.assign(t.gateway, { turn: vi.fn(() => turnOf("가".repeat(400), "답")), pending });
+    await t.hello();
+    const [session] = listed(t.sent);
+    expect(session.turn).toEqual({
+      prompt: "가".repeat(300), promptAt: "2026-12-19T01:00:00.000Z",
+      reply: "답", replyAt: "2026-12-19T01:01:00.000Z", replyMatchesPrompt: true,
+    });
+    expect(session.pending).toEqual(BASH);
+    expect(pending).toHaveBeenCalledWith("s1", "claude");
+  });
+
+  it("sends an unanswerable pending when nothing was recorded, and none when not waiting", async () => {
+    const t = setup();
+    t.gateway.list.mockReturnValue([view("s1", { status: "awaiting-approval" }), view("s2", { status: "working" })]);
+    Object.assign(t.gateway, { pending: vi.fn(() => null) });
+    await t.hello();
+    const [waiting, working] = listed(t.sent);
+    expect(waiting.pending).toEqual({ tool: null, summary: null, answerable: false });
+    expect(working).not.toHaveProperty("pending");
+  });
+
+  it("omits turn for a session without a record", async () => {
+    const t = setup();
+    t.gateway.list.mockReturnValue([view("s1"), view("s2")]);
+    Object.assign(t.gateway, { turn: vi.fn((id: string) => (id === "s1" ? null : turnOf(null, null))) });
+    await t.hello();
+    for (const session of listed(t.sent)) expect(session).not.toHaveProperty("turn");
+  });
+
+  it("sends pending on entering the approval wait and null on leaving it", async () => {
+    const t = setup();
+    Object.assign(t.gateway, { pending: vi.fn(() => BASH) });
+    await t.hello();
+    t.emit({ type: "status", sessionId: "s1", status: "awaiting-approval" });
+    t.emit({ type: "status", sessionId: "s1", status: "working" });
+    t.emit({ type: "status", sessionId: "s1", status: "awaiting-input" });
+    await vi.waitFor(() => expect(statuses(t.sent)).toHaveLength(3));
+    const [entering, leaving, other] = statuses(t.sent);
+    expect(entering).toMatchObject({ status: "awaiting-approval", pending: BASH });
+    expect(leaving).toMatchObject({ status: "working", pending: null });
+    expect(other).not.toHaveProperty("pending");
+  });
+
+  it("puts turn and pending on a created session", async () => {
+    const t = setup();
+    Object.assign(t.gateway, { turn: vi.fn(() => turnOf("시작", null)), pending: vi.fn(() => BASH) });
+    await t.hello();
+    t.emit({ type: "created", sessionId: "s9", session: view("s9", { status: "awaiting-approval" }) });
+    await vi.waitFor(() => expect(t.sent.some((m) => m.type === "created")).toBe(true));
+    const created = t.sent.find((m) => m.type === "created");
+    expect(created).toMatchObject({ session: { id: "s9", pending: BASH, turn: { prompt: "시작" } } });
+  });
+
+  it("answers a turn request with the full text, attached or not", async () => {
+    const t = setup();
+    const reply = "b".repeat(12000);
+    Object.assign(t.gateway, { turn: vi.fn(() => turnOf("요청", reply)) });
+    await t.hello();
+    t.handle.receive('{"type":"turn","sessionId":"s1"}');
+    await vi.waitFor(() => expect(t.sent.at(-1)).toMatchObject({ type: "turn", sessionId: "s1" }));
+    expect(t.sent.at(-1)).toEqual({ type: "turn", sessionId: "s1", turn: turnOf("요청", reply) });
+  });
+
+  it("answers a turn request without a record with empty content, and refuses an unknown session", async () => {
+    const t = setup();
+    Object.assign(t.gateway, { turn: vi.fn(() => null) });
+    await t.hello();
+    t.handle.receive('{"type":"turn","sessionId":"s1"}');
+    await vi.waitFor(() => expect(t.sent.at(-1)).toEqual({ type: "turn", sessionId: "s1", turn: { prompt: null, reply: null, replyMatchesPrompt: false } }));
+    t.handle.receive('{"type":"turn","sessionId":"nope"}');
+    await vi.waitFor(() => expect(t.sent.at(-1)).toMatchObject({ type: "error", code: "failed" }));
+  });
+
+  it("coalesces turnsChanged into one list a second", async () => {
+    const t = setup();
+    Object.assign(t.gateway, { turn: vi.fn(() => null) });
+    await t.hello();
+    vi.useFakeTimers();
+    const before = t.sent.filter((m) => m.type === "sessions").length;
+    t.hub.turnsChanged();
+    t.hub.turnsChanged();
+    t.hub.turnsChanged();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(t.sent.filter((m) => m.type === "sessions").length).toBe(before);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.sent.filter((m) => m.type === "sessions").length).toBe(before + 1);
+    t.hub.dispose();
+  });
+});
+
+describe("toRemoteTurn", () => {
+  it("maps a turn record and drops a reply that has no text", () => {
+    expect(toRemoteTurn(null)).toBeNull();
+    const record = {
+      lastPrompt: { text: "요청", at: "2026-12-19T01:00:00.000Z", turnKey: "p1", truncated: true },
+      lastReply: { text: null, at: "2026-12-19T01:01:00.000Z", event: "interrupt", turnKey: "p1", truncated: false },
+      replyMatchesPrompt: true,
+    };
+    expect(toRemoteTurn(record)).toEqual({
+      prompt: { text: "요청", at: "2026-12-19T01:00:00.000Z", truncated: true },
+      reply: null,
+      replyMatchesPrompt: true,
+    });
+    expect(toRemoteTurn({ ...record, lastReply: { ...record.lastReply, text: "답" } })?.reply).toEqual({ text: "답", at: "2026-12-19T01:01:00.000Z", truncated: false });
   });
 });

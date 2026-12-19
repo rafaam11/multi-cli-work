@@ -1,4 +1,5 @@
 import type { TerminalAttachResult, TerminalSessionView } from "../../shared/api-types";
+import type { LocalSessionRecord } from "../../shared/handoff-types";
 import { DEFAULT_TERMINAL_SIZE, type TerminalEvent } from "../../shared/terminal-types";
 import {
   parseRemoteClientMessage,
@@ -11,8 +12,15 @@ import {
   type RemoteMirror,
   type RemoteServerMessage,
   type RemoteSessionSummary,
+  type RemotePending,
   type RemoteShelf,
+  type RemoteTurn,
+  type RemoteTurnPreview,
   type ShellRelease,
+  clipText,
+  REMOTE_PENDING_CAPABILITY,
+  REMOTE_TURN_PREVIEW_MAX,
+  REMOTE_TURNS_CAPABILITY,
 } from "../../shared/remote-types";
 import type { RemoteDevice } from "./device-store";
 import type { SizeState, TerminalSizeArbiter } from "./size-arbiter";
@@ -61,6 +69,10 @@ export interface RemoteHubGateway {
   /** 빈 이름이면 사용자가 붙인 이름을 지운다. */
   rename?(sessionId: string, name: string): Promise<void>;
   isSessionViewed?(sessionId: string): Promise<boolean>;
+  /** 마지막 요청·답(턴 기록). 있으면 호스트는 turns-v1을 알린다. */
+  turn?(sessionId: string): RemoteTurn | null;
+  /** 승인 대기 중인 요청. 기록이 없으면 null. 있으면 호스트는 pending-v1을 알린다. */
+  pending?(sessionId: string, kind: string): RemotePending | null;
 }
 
 export interface RemoteHubDevices {
@@ -74,6 +86,10 @@ export interface RemoteConnection {
   /** 소켓에 쌓여 아직 못 보낸 바이트. 없으면 흐름 제어를 하지 않는다. */
   bufferedAmount?(): number;
 }
+
+/** 턴 기록이 바뀌었다는 알림을 이만큼 모아 목록을 한 번 보낸다. */
+const TURNS_COALESCE_MS = 1_000;
+const NO_TURN: RemoteTurn = { prompt: null, reply: null, replyMatchesPrompt: false };
 
 /** 폰이 이만큼 못 받고 밀리면 끊는다 — 다시 붙으면 replay가 화면을 되살린다. */
 const MAX_BUFFERED_BYTES = 4 * 1024 * 1024;
@@ -143,6 +159,29 @@ export function toSessionSummary(
   };
 }
 
+/** 턴 기록(HandoffService)을 원격 모양으로. 본문 없이 끝난 턴(중단)의 답은 없는 것으로 본다. */
+export function toRemoteTurn(
+  record: Pick<LocalSessionRecord, "lastPrompt" | "lastReply" | "replyMatchesPrompt"> | null,
+): RemoteTurn | null {
+  if (!record) return null;
+  const { lastPrompt, lastReply } = record;
+  return {
+    prompt: lastPrompt ? { text: lastPrompt.text, at: lastPrompt.at, truncated: lastPrompt.truncated } : null,
+    reply: lastReply?.text ? { text: lastReply.text, at: lastReply.at, truncated: lastReply.truncated } : null,
+    replyMatchesPrompt: record.replyMatchesPrompt,
+  };
+}
+
+/** 목록에 싣는 앞부분. 요청도 답도 없으면 싣지 않는다. */
+function preview(turn: RemoteTurn | null): RemoteTurnPreview | null {
+  if (!turn || (!turn.prompt && !turn.reply)) return null;
+  return {
+    ...(turn.prompt ? { prompt: clipText(turn.prompt.text, REMOTE_TURN_PREVIEW_MAX), promptAt: turn.prompt.at } : {}),
+    ...(turn.reply ? { reply: clipText(turn.reply.text, REMOTE_TURN_PREVIEW_MAX), replyAt: turn.reply.at } : {}),
+    replyMatchesPrompt: turn.replyMatchesPrompt,
+  };
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
@@ -155,6 +194,9 @@ export class RemoteSessionHub {
   private readonly clients = new Set<Client>();
   private readonly unsubscribes: Array<() => void>;
   private events: Promise<unknown> = Promise.resolve();
+  /** 세션마다 마지막으로 보낸 상태. 승인 대기에서 나오는 status에 pending: null을 싣는 데 쓴다. */
+  private readonly lastStatus = new Map<string, string>();
+  private turnsTimer: ReturnType<typeof setTimeout> | null = null;
 
   private ordered<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.events.then(operation);
@@ -224,7 +266,18 @@ export class RemoteSessionHub {
     }
   }
 
+  /** 턴 기록이나 승인 내용이 바뀌었다. 붙어 있는 화면에 목록을 다시 보낸다(1초 안의 알림은 하나로 모은다). */
+  turnsChanged(): void {
+    if (this.turnsTimer) return;
+    this.turnsTimer = setTimeout(() => {
+      this.turnsTimer = null;
+      this.broadcastSessions();
+    }, TURNS_COALESCE_MS);
+  }
+
   dispose(): void {
+    if (this.turnsTimer) clearTimeout(this.turnsTimer);
+    this.turnsTimer = null;
     for (const unsubscribe of this.unsubscribes) unsubscribe();
     for (const client of this.clients) {
       clearTimeout(client.helloTimer);
@@ -359,6 +412,10 @@ export class RemoteSessionHub {
         if (!this.options.gateway.rename) throw new Error("이 호스트는 이름 변경을 지원하지 않습니다");
         await this.options.gateway.rename(message.sessionId, message.name);
         return;
+      case "turn":
+        this.requireSession(message.sessionId);
+        client.connection.send({ type: "turn", sessionId: message.sessionId, turn: this.options.gateway.turn?.(message.sessionId) ?? NO_TURN });
+        return;
       case "flow-subscribe": {
         const flow = this.options.flow;
         if (!flow) throw new Error("이 호스트는 흐름 보기를 지원하지 않습니다");
@@ -485,6 +542,8 @@ export class RemoteSessionHub {
       ...(this.options.attention ? ["session-seen-v1"] : []),
       ...(this.options.flow ? [REMOTE_FLOW_CAPABILITY] : []),
       ...(this.assistants() ? [REMOTE_ASSISTANTS_CAPABILITY] : []),
+      ...(this.options.gateway.turn ? [REMOTE_TURNS_CAPABILITY] : []),
+      ...(this.options.gateway.pending ? [REMOTE_PENDING_CAPABILITY] : []),
     ];
   }
 
@@ -535,8 +594,34 @@ export class RemoteSessionHub {
         hidden.has(view.id),
         view.projectId ? roots.get(view.projectId) ?? null : null,
       ),
+      ...this.extras(view),
       ...(this.options.attention ? { attention: await this.options.attention.observe(view.id, view.status, await this.options.gateway.isSessionViewed?.(view.id) ?? false) } : {}),
     })));
+  }
+
+  /** 목록의 한 세션에 더하는 마지막 턴과 승인 내용. */
+  private extras(view: Pick<TerminalSessionView, "id" | "kind" | "status">): Pick<RemoteSessionSummary, "turn" | "pending"> {
+    const turn = this.options.gateway.turn ? preview(this.options.gateway.turn(view.id)) : null;
+    const pending = view.status === "awaiting-approval" ? this.pendingOf(view.id, view.kind) : null;
+    return { ...(turn ? { turn } : {}), ...(pending ? { pending } : {}) };
+  }
+
+  /** 기록이 없어도 승인 대기는 알린다 — 카드는 그때 터미널로만 답하게 한다. */
+  private pendingOf(sessionId: string, kind: string): RemotePending | null {
+    if (!this.options.gateway.pending) return null;
+    return this.options.gateway.pending(sessionId, kind) ?? { tool: null, summary: null, answerable: false };
+  }
+
+  /** status에 싣는 pending: 승인 대기로 들어가면 내용, 나오면(또는 앞 상태를 모르면) null, 그 밖에는 없음. */
+  private statusPending(sessionId: string, status: string): { pending?: RemotePending | null } {
+    const previous = this.lastStatus.get(sessionId);
+    this.lastStatus.set(sessionId, status);
+    if (!this.options.gateway.pending) return {};
+    if (status === "awaiting-approval") {
+      const kind = this.options.gateway.list().find((session) => session.id === sessionId)?.kind ?? "";
+      return { pending: this.pendingOf(sessionId, kind) };
+    }
+    return previous === undefined || previous === "awaiting-approval" ? { pending: null } : {};
   }
 
   /** 목록 전체가 바뀌는 변화(선반 이동)를 붙어 있는 모든 화면에 알린다. */
@@ -577,12 +662,13 @@ export class RemoteSessionHub {
         return;
       case "status": {
         const presence = this.options.gateway.presence?.();
+        const pending = this.statusPending(event.sessionId, event.status);
         if (this.options.attention) return (async () => {
           const viewed = await this.options.gateway.isSessionViewed?.(event.sessionId) ?? false;
           const attention = await this.options.attention!.observe(event.sessionId, event.status, viewed);
-          this.broadcast({ type: "status", sessionId: event.sessionId, status: event.status, attention, ...(presence ? { presence } : {}) });
+          this.broadcast({ type: "status", sessionId: event.sessionId, status: event.status, attention, ...(presence ? { presence } : {}), ...pending });
         })();
-        this.broadcast({ type: "status", sessionId: event.sessionId, status: event.status, ...(presence ? { presence } : {}) });
+        this.broadcast({ type: "status", sessionId: event.sessionId, status: event.status, ...(presence ? { presence } : {}), ...pending });
         return;
       }
       case "title":
@@ -594,6 +680,7 @@ export class RemoteSessionHub {
       case "removed":
         for (const client of this.clients) client.attached.delete(event.sessionId);
         this.options.sizes.forget(event.sessionId);
+        this.lastStatus.delete(event.sessionId);
         this.broadcast({ type: "removed", sessionId: event.sessionId });
         return this.options.attention?.remove(event.sessionId);
       case "created":
@@ -606,7 +693,7 @@ export class RemoteSessionHub {
         ])
           .then(async ([name, branch, root]) => {
             const attention = this.options.attention ? await this.options.attention.observe(event.session.id, event.session.status, await this.options.gateway.isSessionViewed?.(event.session.id) ?? false) : undefined;
-            this.broadcast({ type: event.type, session: { ...toSessionSummary(event.session, name, branch, this.options.gateway.hiddenSessionIds?.().has(event.session.id) ?? false, root), ...(attention ? { attention } : {}) } });
+            this.broadcast({ type: event.type, session: { ...toSessionSummary(event.session, name, branch, this.options.gateway.hiddenSessionIds?.().has(event.session.id) ?? false, root), ...this.extras(event.session), ...(attention ? { attention } : {}) } });
           });
       }
       case "follow-up":

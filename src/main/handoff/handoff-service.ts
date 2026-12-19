@@ -146,6 +146,11 @@ export class HandoffService {
     };
   }
 
+  /** One session's record, or null when it has none yet. */
+  record(sessionId: string): LocalSessionRecord | null {
+    return this.records.get(sessionId) ?? null;
+  }
+
   private sortedRecords(): LocalSessionRecord[] {
     return [...this.records.values()].sort((a, b) => instant(b.updatedAt) - instant(a.updatedAt));
   }
