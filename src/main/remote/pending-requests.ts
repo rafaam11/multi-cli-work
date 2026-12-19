@@ -47,6 +47,8 @@ function dialogKind(tool: string | null): NonNullable<RemotePending["kind"]> {
 export class PendingRequests {
   private readonly requests = new Map<string, Request>();
   private readonly openPrompts = new Set<string>();
+  /** How many times a person wrote to each session. A card typing several keys checks no one else did meanwhile. */
+  private readonly inputs = new Map<string, number>();
   private nextId = 1;
 
   /** Returns true when what a session is waiting on changed. */
@@ -72,6 +74,7 @@ export class PendingRequests {
   /** A person (at the PC or on a phone's terminal) wrote to the session. Returns true when a request was dropped. */
   inputSent(sessionId: string, data: string): boolean {
     if (FOCUS_ONLY.test(data)) return false;
+    this.inputs.set(sessionId, (this.inputs.get(sessionId) ?? 0) + 1);
     this.openPrompts.delete(sessionId);
     return this.requests.delete(sessionId);
   }
@@ -111,8 +114,14 @@ export class PendingRequests {
     else this.openPrompts.delete(sessionId);
   }
 
+  /** Writes to the session through the human paths (the PC window, a phone's terminal, card answers). */
+  inputCount(sessionId: string): number {
+    return this.inputs.get(sessionId) ?? 0;
+  }
+
   forget(sessionId: string): void {
     this.requests.delete(sessionId);
     this.openPrompts.delete(sessionId);
+    this.inputs.delete(sessionId);
   }
 }

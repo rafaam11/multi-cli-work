@@ -57,6 +57,18 @@ describe("PendingRequests ids and input", () => {
     expect(pending.inputSent("s1", "1")).toBe(false);
   });
 
+  it("counts what people type into each session, leaving out focus reports", () => {
+    const pending = new PendingRequests();
+    expect(pending.inputCount("s1")).toBe(0);
+    pending.inputSent("s1", "1");
+    pending.inputSent("s1", "\x1b[I");
+    pending.inputSent("s1", "abc");
+    pending.inputSent("s2", "x");
+    expect(pending.inputCount("s1")).toBe(2);
+    pending.forget("s1");
+    expect(pending.inputCount("s1")).toBe(0);
+  });
+
   it("does not offer a card answer for a summary that was cut or is missing", () => {
     const pending = new PendingRequests();
     pending.note(event("PermissionRequest", "awaiting-approval", { toolName: "Bash", pendingSummary: "a", pendingTruncated: true }));

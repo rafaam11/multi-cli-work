@@ -84,6 +84,8 @@ export interface RemoteHubGateway {
   settle?(sessionId: string, status: TerminalStatus): void;
   /** 턴이 끝난 뒤 아무도 입력하지 않아 에이전트의 입력창이 열려 있다. 대화 상자(MCP 양식 등)에서 기다리면 false. */
   promptOpen?(sessionId: string): boolean;
+  /** 사람이 이 세션에 쓴 횟수(PC 창, 폰 터미널, 카드 답 모두). 카드가 키를 여럿 넣는 사이 다른 입력이 끼었는지 본다. */
+  inputCount?(sessionId: string): number;
 }
 
 export interface RemoteHubDevices {
@@ -544,7 +546,7 @@ export class RemoteSessionHub {
       this.options.gateway.settle?.(sessionId, action === "approve" ? "working" : "awaiting-input");
       return { result: "sent" };
     }).catch((error): AnswerOutcome => ({ result: "failed", message: errorText(error) }));
-    if (typeof decision === "object" && "keys" in decision) return this.typeKeys(sessionId, decision.keys);
+    if (typeof decision === "object" && "keys" in decision) return this.typeKeys(sessionId, decision.keys, generation);
     if (decision !== "text") return decision;
     try {
       await submitTerminalInput(
@@ -562,12 +564,18 @@ export class RemoteSessionHub {
   /**
    * 질문·계획 창에 키를 하나씩, 사이를 두고 넣는다(한꺼번에 쓰면 Claude가 붙여넣기로 받는다). 첫 키부터
    * 실패하면 아무것도 안 들어갔으니 다시 받을 수 있게 두고, 그 뒤 실패면 일부가 들어갔으니 이 대기에는 다시
-   * 넣지 않는다. 다 넣으면 Claude가 이어서 일하므로 작업 중으로 옮긴다.
+   * 넣지 않는다. 다 넣으면 Claude가 이어서 일하므로 작업 중으로 옮긴다. 키 사이마다 세션이 그대로인지, 창이
+   * 바뀌지 않았는지, 다른 입력이 끼지 않았는지 다시 보고, 아니면 남은 키를 넣지 않는다.
    */
-  private async typeKeys(sessionId: string, keys: string[]): Promise<AnswerOutcome> {
+  private async typeKeys(sessionId: string, keys: string[], generation: number): Promise<AnswerOutcome> {
     const sleep = this.options.answers?.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+    const typedBefore = this.options.gateway.inputCount?.(sessionId);
     for (const [index, key] of keys.entries()) {
-      if (index > 0) await sleep(DIALOG_KEY_GAP_MS);
+      if (index > 0) {
+        await sleep(DIALOG_KEY_GAP_MS);
+        const reason = await this.keysInterrupted(sessionId, generation, typedBefore, index);
+        if (reason) return { result: "failed", message: `일부만 들어갔을 수 있습니다: ${reason}` };
+      }
       try {
         await this.options.gateway.write(sessionId, key);
       } catch (error) {
@@ -580,6 +588,16 @@ export class RemoteSessionHub {
     }
     this.options.gateway.settle?.(sessionId, "working");
     return { result: "sent" };
+  }
+
+  /** 키를 넣는 사이에 생긴 일. 없으면 null. `written`은 이 답이 지금까지 넣은 키 수다. */
+  private async keysInterrupted(sessionId: string, generation: number, typedBefore: number | undefined, written: number): Promise<string | null> {
+    const session = this.options.gateway.list().find((candidate) => candidate.id === sessionId);
+    if (!session || !this.isRunning(session)) return "세션이 끝났습니다";
+    if ((await this.options.attention!.current(sessionId)).generation !== generation) return "창이 그사이 바뀌었습니다";
+    const typed = this.options.gateway.inputCount?.(sessionId);
+    if (typedBefore !== undefined && typed !== undefined && typed - typedBefore > written) return "다른 입력이 끼어들었습니다";
+    return null;
   }
 
   private stopFlow(client: Client): void {

@@ -1409,7 +1409,7 @@ describe("RemoteSessionHub choice and plan cards", () => {
       await vi.waitFor(() => expect(answers()).toHaveLength(count));
       return answers()[count - 1];
     };
-    return { ...t, settle, sleep, writes, send, answered };
+    return { ...t, settle, sleep, writes, send, answered, attention };
   }
 
   it("picks one option, pausing between keys, and marks the session working", async () => {
@@ -1479,6 +1479,33 @@ describe("RemoteSessionHub choice and plan cards", () => {
     t.send({ action: "choose", choices: [{ picks: [1] }, { picks: [2] }], requestId: "req-00002" });
     expect(await t.answered(2)).toMatchObject({ result: "stale" });
     expect(t.settle).not.toHaveBeenCalled();
+    t.hub.dispose();
+  });
+
+  it("stops typing when someone else types into the session between keys", async () => {
+    const t = await card({ ...QUESTION, questions: [question(2), question(2)] });
+    let typed = 0;
+    Object.assign(t.gateway, { inputCount: vi.fn(() => typed) });
+    t.gateway.write.mockImplementation(async () => { typed += 1; });
+    // A person presses a key at the PC while the hub waits between its own keys.
+    t.sleep.mockImplementationOnce(async () => { typed += 1; });
+    t.send({ action: "choose", choices: [{ picks: [1] }, { picks: [2] }] });
+    expect(await t.answered()).toMatchObject({ result: "failed", message: expect.stringContaining("일부만") });
+    expect(t.writes()).toEqual(["1"]);
+    expect(t.settle).not.toHaveBeenCalled();
+    t.hub.dispose();
+  });
+
+  it("stops typing when the dialog moved on between keys", async () => {
+    const t = await card({ ...QUESTION, questions: [question(2), question(2)] });
+    t.sleep.mockImplementationOnce(async () => {
+      // Claude finished the dialog some other way: its turn ended.
+      t.emit({ type: "status", sessionId: "s1", status: "awaiting-input" });
+      await vi.waitFor(async () => expect((await t.attention.current("s1")).generation).toBe(2));
+    });
+    t.send({ action: "choose", choices: [{ picks: [1] }, { picks: [2] }] });
+    expect(await t.answered()).toMatchObject({ result: "failed", message: expect.stringContaining("일부만") });
+    expect(t.writes()).toEqual(["1"]);
     t.hub.dispose();
   });
 

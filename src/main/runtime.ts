@@ -1037,6 +1037,7 @@ export async function createDesktopRuntime(
         coordinator.applyProviderStatus(sessionId, status);
       },
       promptOpen: (sessionId) => pendingRequests.promptOpen(sessionId),
+      inputCount: (sessionId) => pendingRequests.inputCount(sessionId),
       isSessionViewed: async (sessionId) => {
         const window = mainWindowState(host.getMainWindow());
         return window.visible && window.focused &&
