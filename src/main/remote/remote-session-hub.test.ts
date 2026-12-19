@@ -1156,3 +1156,169 @@ describe("toRemoteTurn", () => {
     expect(toRemoteTurn({ ...record, lastReply: { ...record.lastReply, text: "답" } })?.reply).toEqual({ text: "답", at: "2026-12-19T01:01:00.000Z", truncated: false });
   });
 });
+
+describe("RemoteSessionHub card answers", () => {
+  const BASH: RemotePending = { tool: "Bash", summary: "npm test", answerable: true };
+  const dirs: string[] = [];
+  afterEach(async () => {
+    await Promise.all(dirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  });
+
+  async function answering(status: TerminalSessionView["status"], pending: RemotePending | null = BASH) {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-hub-answer-"));
+    dirs.push(dir);
+    const attention = new MobileAttentionStore(path.join(dir, "attention.json"));
+    const t = setup(attention, undefined, undefined, { answers: { sleep: async () => undefined } });
+    t.gateway.list.mockReturnValue([view("s1", { status })]);
+    const settle = vi.fn((_id: string, _status: string) => undefined);
+    Object.assign(t.gateway, { pending: vi.fn(() => pending), settle });
+    await t.hello();
+    await vi.waitFor(() => expect(t.sent.some((m) => m.type === "sessions")).toBe(true));
+    const writes = () => t.gateway.write.mock.calls.map((call) => (call as unknown[])[1]);
+    const answers = () => t.sent.filter((m) => m.type === "answered");
+    const send = (body: Record<string, unknown>, handle = t.handle) =>
+      handle.receive(JSON.stringify({ type: "answer", sessionId: "s1", generation: 1, action: "approve", requestId: "req-00001", ...body }));
+    return { ...t, attention, settle, writes, answers, send };
+  }
+
+  it("advertises answer-v1 only with the attention store and the answers option", async () => {
+    const t = await answering("awaiting-approval");
+    expect(t.sent[0]).toMatchObject({ capabilities: expect.arrayContaining(["answer-v1"]) });
+    const bare = setup(undefined, undefined, undefined, { answers: {} });
+    await bare.hello();
+    expect(bare.sent[0]).not.toHaveProperty("capabilities");
+    t.hub.dispose();
+  });
+
+  it("writes 1 for approve and marks the session working", async () => {
+    const t = await answering("awaiting-approval");
+    t.send({});
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.writes()).toEqual(["1"]);
+    expect(t.settle).toHaveBeenCalledWith("s1", "working");
+    expect(t.answers()[0]).toEqual({ type: "answered", requestId: "req-00001", sessionId: "s1", result: "sent" });
+    t.hub.dispose();
+  });
+
+  it("writes Esc for deny and marks the session waiting for input", async () => {
+    const t = await answering("awaiting-approval");
+    t.send({ action: "deny" });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.writes()).toEqual(["\x1b"]);
+    expect(t.settle).toHaveBeenCalledWith("s1", "awaiting-input");
+    t.hub.dispose();
+  });
+
+  it("does not write for an older wait", async () => {
+    const t = await answering("awaiting-approval");
+    t.send({ generation: 0 });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.answers()[0]).toMatchObject({ result: "stale" });
+    expect(t.writes()).toEqual([]);
+    t.hub.dispose();
+  });
+
+  it("does not write when the session is no longer waiting for approval", async () => {
+    const t = await answering("working");
+    t.send({ generation: 0 });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.answers()[0]).toMatchObject({ result: "stale" });
+    expect(t.writes()).toEqual([]);
+    t.hub.dispose();
+  });
+
+  it("refuses approve when the request cannot be answered from a card", async () => {
+    for (const pending of [{ tool: "AskUserQuestion", summary: null, answerable: false }, null]) {
+      const t = await answering("awaiting-approval", pending);
+      t.send({});
+      await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+      expect(t.answers()[0]).toMatchObject({ result: "unsupported" });
+      expect(t.writes()).toEqual([]);
+      t.hub.dispose();
+    }
+  });
+
+  it("writes a text answer in two writes with the Enter last", async () => {
+    const t = await answering("awaiting-input");
+    t.send({ action: "text", text: "A로" });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.writes()).toEqual(["A로", "\r"]);
+    expect(t.answers()[0]).toMatchObject({ result: "sent" });
+    expect(t.settle).not.toHaveBeenCalled();
+    t.hub.dispose();
+  });
+
+  it("refuses text while waiting for approval", async () => {
+    const t = await answering("awaiting-approval");
+    t.send({ action: "text", text: "A로" });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.answers()[0]).toMatchObject({ result: "stale" });
+    expect(t.writes()).toEqual([]);
+    t.hub.dispose();
+  });
+
+  it("handles a repeated requestId once and repeats its result", async () => {
+    const t = await answering("awaiting-approval");
+    t.send({});
+    t.send({});
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(2));
+    expect(t.writes()).toEqual(["1"]);
+    expect(t.answers().map((m) => (m.type === "answered" ? m.result : null))).toEqual(["sent", "sent"]);
+    t.hub.dispose();
+  });
+
+  it("takes one answer per wait: a second request for the same wait is stale", async () => {
+    const t = await answering("awaiting-approval");
+    t.send({});
+    t.send({ action: "deny", requestId: "req-00002" });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(2));
+    expect(t.writes()).toEqual(["1"]);
+    expect(t.answers()[1]).toMatchObject({ requestId: "req-00002", result: "stale" });
+    t.hub.dispose();
+  });
+
+  it("treats the same requestId from another device as its own request", async () => {
+    const t = await answering("awaiting-approval");
+    t.devices.verify.mockImplementation(async (token: string) =>
+      token === "good" || token === "other"
+        ? { deviceId: token === "good" ? "phone" : "tablet", name: token, tokenHash: "", createdAt: "", lastSeenAt: null }
+        : null,
+    );
+    const otherSent: RemoteServerMessage[] = [];
+    const other = t.hub.open({ send: (message) => otherSent.push(message), close: vi.fn() });
+    other.receive(JSON.stringify({ type: "hello", token: "other", protocolVersion: REMOTE_PROTOCOL_VERSION, mode: "ui" }));
+    await vi.waitFor(() => expect(otherSent.some((m) => m.type === "sessions")).toBe(true));
+    t.send({});
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    t.send({}, other);
+    await vi.waitFor(() => expect(otherSent.filter((m) => m.type === "answered")).toHaveLength(1));
+    expect(otherSent.find((m) => m.type === "answered")).toMatchObject({ result: "stale" });
+    expect(t.writes()).toEqual(["1"]);
+    t.hub.dispose();
+  });
+
+  it("reports a write failure and lets a new request try again", async () => {
+    const t = await answering("awaiting-approval");
+    t.gateway.write.mockRejectedValueOnce(new Error("pty gone"));
+    t.send({});
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(1));
+    expect(t.answers()[0]).toMatchObject({ result: "failed", message: "pty gone" });
+    expect(t.settle).not.toHaveBeenCalled();
+    t.send({ requestId: "req-00002" });
+    await vi.waitFor(() => expect(t.answers()).toHaveLength(2));
+    expect(t.answers()[1]).toMatchObject({ result: "sent" });
+    t.hub.dispose();
+  });
+
+  it("answers without being attached and stays quiet after the connection closed", async () => {
+    const t = await answering("awaiting-approval");
+    t.handle.closed();
+    await flush();
+    const before = t.sent.length;
+    t.send({});
+    await flush();
+    await flush();
+    expect(t.sent.length).toBe(before);
+    t.hub.dispose();
+  });
+});

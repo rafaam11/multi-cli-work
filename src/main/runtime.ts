@@ -992,6 +992,7 @@ export async function createDesktopRuntime(
   });
   const remoteHub = new RemoteSessionHub({
     flow: remoteFlow,
+    answers: {},
     assistants: remoteAssistants,
     attention: new MobileAttentionStore(path.join(userData, "mobile-attention.json")),
     gateway: {
@@ -1008,6 +1009,7 @@ export async function createDesktopRuntime(
       scrollback: () => settingsService.current().terminal.scrollback,
       turn: (sessionId) => toRemoteTurn(handoff.record(sessionId)),
       pending: (sessionId, kind) => pendingRequests.get(sessionId, kind),
+      settle: (sessionId, status) => coordinator.applyProviderStatus(sessionId, status),
       isSessionViewed: async (sessionId) => {
         const window = mainWindowState(host.getMainWindow());
         return window.visible && window.focused &&

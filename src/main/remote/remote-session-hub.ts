@@ -1,6 +1,7 @@
 import type { TerminalAttachResult, TerminalSessionView } from "../../shared/api-types";
 import type { LocalSessionRecord } from "../../shared/handoff-types";
-import { DEFAULT_TERMINAL_SIZE, type TerminalEvent } from "../../shared/terminal-types";
+import { DEFAULT_TERMINAL_SIZE, type TerminalEvent, type TerminalStatus } from "../../shared/terminal-types";
+import { promptAsTerminalInput, submitTerminalInput } from "../../shared/fan-out";
 import {
   parseRemoteClientMessage,
   REMOTE_CLOSE,
@@ -12,12 +13,14 @@ import {
   type RemoteMirror,
   type RemoteServerMessage,
   type RemoteSessionSummary,
+  type RemoteAnswerResult,
   type RemotePending,
   type RemoteShelf,
   type RemoteTurn,
   type RemoteTurnPreview,
   type ShellRelease,
   clipText,
+  REMOTE_ANSWER_CAPABILITY,
   REMOTE_PENDING_CAPABILITY,
   REMOTE_TURN_PREVIEW_MAX,
   REMOTE_TURNS_CAPABILITY,
@@ -73,6 +76,11 @@ export interface RemoteHubGateway {
   turn?(sessionId: string): RemoteTurn | null;
   /** 승인 대기 중인 요청. 기록이 없으면 null. 있으면 호스트는 pending-v1을 알린다. */
   pending?(sessionId: string, kind: string): RemotePending | null;
+  /**
+   * 카드 답을 넣은 뒤의 상태로 바로 옮긴다. Claude는 `1`(허용) 뒤 도구가 끝날 때까지, Esc(거절) 뒤에는 아무
+   * 훅도 보내지 않아(2026-12-19 실기) 그대로 두면 같은 카드의 버튼이 입력창에 글자를 넣을 수 있다.
+   */
+  settle?(sessionId: string, status: TerminalStatus): void;
 }
 
 export interface RemoteHubDevices {
@@ -118,7 +126,17 @@ export interface RemoteHubOptions {
   flow?: RemoteHubFlowSource;
   /** 비서 보기(remote-assistant-feed.ts). 없거나 꺼져 있으면 호스트는 assistants-v1을 알리지 않는다. */
   assistants?: Pick<RemoteAssistantFeed, "enabled" | "subscribe" | "send">;
+  /** 카드 답(answer). attention과 함께 있어야 answer-v1을 알린다 — 대기 세대로 지나간 답을 거른다. */
+  answers?: { sleep?: (ms: number) => Promise<void> };
 }
+
+interface AnswerOutcome {
+  result: RemoteAnswerResult;
+  message?: string;
+}
+
+/** 기기와 요청 번호로 기억하는 카드 답의 결과 수. 연결이 끊긴 폰이 다시 보내는 동안이면 충분하다. */
+const ANSWER_MEMORY = 200;
 
 interface Client {
   connection: RemoteConnection;
@@ -197,6 +215,10 @@ export class RemoteSessionHub {
   /** 세션마다 마지막으로 보낸 상태. 승인 대기에서 나오는 status에 pending: null을 싣는 데 쓴다. */
   private readonly lastStatus = new Map<string, string>();
   private turnsTimer: ReturnType<typeof setTimeout> | null = null;
+  /** `${deviceId} ${requestId}` → 그 카드 답의 결과. 같은 요청이 다시 와도 키는 한 번만 넣는다. */
+  private readonly answerResults = new Map<string, Promise<AnswerOutcome>>();
+  /** 세션마다 이미 답을 넣은 대기 세대. 한 대기에는 답을 하나만 받는다. */
+  private readonly answeredGenerations = new Map<string, number>();
 
   private ordered<T>(operation: () => Promise<T>): Promise<T> {
     const result = this.events.then(operation);
@@ -412,6 +434,22 @@ export class RemoteSessionHub {
         if (!this.options.gateway.rename) throw new Error("이 호스트는 이름 변경을 지원하지 않습니다");
         await this.options.gateway.rename(message.sessionId, message.name);
         return;
+      case "answer": {
+        const key = `${deviceId} ${message.requestId}`;
+        let outcome = this.answerResults.get(key);
+        if (!outcome) {
+          outcome = this.answer(message);
+          this.answerResults.set(key, outcome);
+          if (this.answerResults.size > ANSWER_MEMORY) this.answerResults.delete(this.answerResults.keys().next().value!);
+        }
+        // 기다리지 않는다. 글 답은 Enter 앞에서 잠시 쉬는데, 그동안 이 연결의 다른 입력이 막히면 안 된다.
+        void outcome.then(({ result, message: text }) => {
+          if (!client.closed) {
+            client.connection.send({ type: "answered", requestId: message.requestId, sessionId: message.sessionId, result, ...(text ? { message: text } : {}) });
+          }
+        });
+        return;
+      }
       case "turn":
         this.requireSession(message.sessionId);
         client.connection.send({ type: "turn", sessionId: message.sessionId, turn: this.options.gateway.turn?.(message.sessionId) ?? NO_TURN });
@@ -457,6 +495,48 @@ export class RemoteSessionHub {
         else void assistants.send(deviceId, requestId, message.run, message.mail).then(answer);
         return;
       }
+    }
+  }
+
+  /**
+   * 카드 답 하나. 판단은 상태 이벤트와 같은 줄(ordered)에서 해서, 폰이 본 대기가 아직 그대로일 때만 넣는다.
+   * 허용·거절 키는 그 줄 안에서 넣고 상태를 옮긴다. 글 답은 넣기로 정한 뒤 줄 밖에서 넣는다(Enter 앞 대기).
+   */
+  private async answer(message: Extract<RemoteClientMessage, { type: "answer" }>): Promise<AnswerOutcome> {
+    const { sessionId, generation, action } = message;
+    const decision = await this.ordered(async (): Promise<AnswerOutcome | "text"> => {
+      const session = this.options.gateway.list().find((candidate) => candidate.id === sessionId);
+      if (!session || !this.isRunning(session)) return { result: "stale" };
+      const current = await this.options.attention!.current(sessionId);
+      if (current.generation !== generation || this.answeredGenerations.get(sessionId) === generation) return { result: "stale" };
+      if (action === "text") {
+        if (session.status !== "awaiting-input") return { result: "stale" };
+        this.answeredGenerations.set(sessionId, generation);
+        return "text";
+      }
+      if (session.status !== "awaiting-approval") return { result: "stale" };
+      if (!this.pendingOf(sessionId, session.kind)?.answerable) return { result: "unsupported" };
+      this.answeredGenerations.set(sessionId, generation);
+      try {
+        await this.options.gateway.write(sessionId, action === "approve" ? "1" : "\x1b");
+      } catch (error) {
+        this.answeredGenerations.delete(sessionId);
+        return { result: "failed", message: errorText(error) };
+      }
+      this.options.gateway.settle?.(sessionId, action === "approve" ? "working" : "awaiting-input");
+      return { result: "sent" };
+    }).catch((error): AnswerOutcome => ({ result: "failed", message: errorText(error) }));
+    if (decision !== "text") return decision;
+    try {
+      await submitTerminalInput(
+        (data) => this.options.gateway.write(sessionId, data),
+        promptAsTerminalInput(message.text!),
+        this.options.answers?.sleep,
+      );
+      return { result: "sent" };
+    } catch (error) {
+      this.answeredGenerations.delete(sessionId);
+      return { result: "failed", message: errorText(error) };
     }
   }
 
@@ -544,6 +624,7 @@ export class RemoteSessionHub {
       ...(this.assistants() ? [REMOTE_ASSISTANTS_CAPABILITY] : []),
       ...(this.options.gateway.turn ? [REMOTE_TURNS_CAPABILITY] : []),
       ...(this.options.gateway.pending ? [REMOTE_PENDING_CAPABILITY] : []),
+      ...(this.options.answers && this.options.attention ? [REMOTE_ANSWER_CAPABILITY] : []),
     ];
   }
 
@@ -681,6 +762,7 @@ export class RemoteSessionHub {
         for (const client of this.clients) client.attached.delete(event.sessionId);
         this.options.sizes.forget(event.sessionId);
         this.lastStatus.delete(event.sessionId);
+        this.answeredGenerations.delete(event.sessionId);
         this.broadcast({ type: "removed", sessionId: event.sessionId });
         return this.options.attention?.remove(event.sessionId);
       case "created":
