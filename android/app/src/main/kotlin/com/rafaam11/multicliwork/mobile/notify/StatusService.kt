@@ -14,8 +14,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.rafaam11.multicliwork.mobile.ShellGraph
 import com.rafaam11.multicliwork.mobile.data.Host
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
+import com.rafaam11.multicliwork.mobile.remote.HandlerScheduler
+import com.rafaam11.multicliwork.mobile.remote.OkHttpSocketFactory
 
 /**
  * 폰이 잠겨 있어도 PC 세션의 입력·승인 대기를 알리는 포그라운드 서비스. 등록된 PC마다 상태 연결
@@ -27,7 +27,8 @@ import java.util.concurrent.TimeUnit
 class StatusService : Service(), HostLink.Listener {
     private val handler = Handler(Looper.getMainLooper())
     private val links = mutableMapOf<String, HostLink>()
-    private lateinit var client: OkHttpClient
+    private val scheduler = HandlerScheduler(handler)
+    private lateinit var factory: OkHttpSocketFactory
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var ongoingText: String? = null
 
@@ -42,8 +43,7 @@ class StatusService : Service(), HostLink.Listener {
             val link = links[hostId]
             if (link != null) link.viewedLegacy(sessionId, status) else ShellGraph.attention(this, hostId).legacySeen(sessionId, status)
         }
-        // 호스트도 30초마다 ping한다. 이쪽 ping은 Doze 뒤처럼 조용히 죽은 연결을 알아채려는 것이다.
-        client = OkHttpClient.Builder().pingInterval(45, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+        factory = OkHttpSocketFactory()
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 handler.post { links.values.forEach(HostLink::networkAvailable) }
@@ -81,7 +81,7 @@ class StatusService : Service(), HostLink.Listener {
         links.clear()
         networkCallback?.let { getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(it) }
         networkCallback = null
-        client.dispatcher.executorService.shutdown()
+        factory.shutdown()
         super.onDestroy()
     }
 
@@ -101,7 +101,7 @@ class StatusService : Service(), HostLink.Listener {
             }
         }
         for ((hostId, host) in hosts) {
-            if (hostId !in links) links[hostId] = HostLink(host, client, handler, this, StatusTracker(ShellGraph.attention(this, hostId))).also(HostLink::start)
+            if (hostId !in links) links[hostId] = HostLink(host, factory, scheduler, this, StatusTracker(ShellGraph.attention(this, hostId))).also(HostLink::start)
         }
         onChanged()
     }
