@@ -8,6 +8,8 @@ import com.rafaam11.multicliwork.mobile.notify.StatusTracker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.util.UUID
 
 /** How the connections reach the phone's notifications. The app's version checks settings and permissions. */
@@ -102,6 +104,22 @@ class Connections(
     fun networkAvailable() = links.values.forEach(HostLink::networkAvailable)
 
     fun send(hostId: String, message: JsonObject): Boolean = links[hostId]?.send(message) ?: false
+
+    /**
+     * Marks a session seen from a native screen (ReadScreen) without attaching a terminal: updates local
+     * notification tracking and, when the host advertises `mark-seen-v1`, notifies the PC so desktop unread
+     * badges clear too.
+     */
+    fun markSeen(hostId: String, sessionId: String, generation: Long?): Boolean {
+        viewed(hostId, sessionId, generation)
+        val host = state.value.host(hostId) ?: return false
+        if (host.link != HostLink.State.OPEN || "mark-seen-v1" !in host.capabilities) return false
+        return send(hostId, buildJsonObject {
+            put("type", "mark-seen")
+            put("sessionId", sessionId)
+            if (generation != null) put("generation", generation)
+        })
+    }
 
     /** The phone showed this session; false when that PC has no link, so the caller records it itself. */
     fun viewed(hostId: String, sessionId: String, generation: Long?): Boolean {

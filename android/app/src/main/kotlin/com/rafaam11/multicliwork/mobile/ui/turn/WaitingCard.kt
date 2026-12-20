@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.rafaam11.multicliwork.mobile.AnswerState
+import com.rafaam11.multicliwork.mobile.choiceDraftKey
 import com.rafaam11.multicliwork.mobile.notify.HostLink
 import com.rafaam11.multicliwork.mobile.notify.SessionSummary
 import com.rafaam11.multicliwork.mobile.remote.AnswerResult
@@ -75,6 +76,8 @@ fun WaitingCard(
     item: WaitingItem,
     nowMs: Long,
     answer: AnswerState?,
+    choiceDrafts: Map<String, ChoiceDraft> = emptyMap(),
+    onChoiceDraft: (String, ChoiceDraft) -> Unit = { _, _ -> },
     onSend: (JsonObject) -> Unit,
     onOpen: () -> Unit,
     onTerminal: () -> Unit,
@@ -99,13 +102,20 @@ fun WaitingCard(
             Text(ago(item.sinceMs.coerceAtMost(nowMs), nowMs), style = Mcw.type.caption, color = Mcw.colors.quiet)
         }
         Body(session, actions)
-        AnswerArea(item, answer, onSend, onTerminal)
+        AnswerArea(item, answer, choiceDrafts, onChoiceDraft, onSend, onTerminal)
     }
 }
 
 /** A waiting session's buttons, or the result of the answer sent. The card and the reading screen share it. */
 @Composable
-fun AnswerArea(item: WaitingItem, answer: AnswerState?, onSend: (JsonObject) -> Unit, onTerminal: () -> Unit) {
+fun AnswerArea(
+    item: WaitingItem,
+    answer: AnswerState?,
+    choiceDrafts: Map<String, ChoiceDraft> = emptyMap(),
+    onChoiceDraft: (String, ChoiceDraft) -> Unit = { _, _ -> },
+    onSend: (JsonObject) -> Unit,
+    onTerminal: () -> Unit,
+) {
     val actions = cardActions(item.session, item.host.capabilities)
     val online = item.host.link == HostLink.State.OPEN
     when {
@@ -114,7 +124,7 @@ fun AnswerArea(item: WaitingItem, answer: AnswerState?, onSend: (JsonObject) -> 
         else -> {
             if (answer?.result != null) Note(resultText(answer.result), Mcw.colors.amber)
             if (!online) Note("PC 연결 안 됨 — 다시 연결되면 답할 수 있습니다", Mcw.colors.quiet)
-            Buttons(item.session, actions, enabled = online, onSend = onSend, onTerminal = onTerminal)
+            Buttons(item.host.hostId, item.session, actions, enabled = online, choiceDrafts = choiceDrafts, onChoiceDraft = onChoiceDraft, onSend = onSend, onTerminal = onTerminal)
         }
     }
 }
@@ -159,14 +169,23 @@ private fun Note(text: String, color: Color) {
 }
 
 @Composable
-private fun Buttons(session: SessionSummary, actions: CardActions, enabled: Boolean, onSend: (JsonObject) -> Unit, onTerminal: () -> Unit) {
+private fun Buttons(
+    hostId: String,
+    session: SessionSummary,
+    actions: CardActions,
+    enabled: Boolean,
+    choiceDrafts: Map<String, ChoiceDraft>,
+    onChoiceDraft: (String, ChoiceDraft) -> Unit,
+    onSend: (JsonObject) -> Unit,
+    onTerminal: () -> Unit,
+) {
     when (actions) {
         is CardActions.Permission -> ButtonRow {
             CardButton("허용", primary = true, enabled = enabled, modifier = Modifier.weight(1f)) { onSend(Answers.permission(session, actions.pendingId, approve = true)) }
             CardButton("거절", enabled = enabled, modifier = Modifier.weight(1f)) { onSend(Answers.permission(session, actions.pendingId, approve = false)) }
             TerminalButton(onTerminal)
         }
-        is CardActions.Choose -> ChoosePanel(session, actions, enabled, onSend, onTerminal)
+        is CardActions.Choose -> ChoosePanel(hostId, session, actions, enabled, choiceDrafts, onChoiceDraft, onSend, onTerminal)
         is CardActions.Plan -> PlanPanel(session, actions, enabled, onSend, onTerminal)
         CardActions.Reply -> ReplyRow(enabled, onTerminal) { onSend(Answers.reply(session, it)) }
         CardActions.TerminalOnly -> ButtonRow {
@@ -178,12 +197,28 @@ private fun Buttons(session: SessionSummary, actions: CardActions, enabled: Bool
 
 /** Options are picked first and sent with 보내기: a mistaken tap must not answer the dialog. */
 @Composable
-private fun ChoosePanel(session: SessionSummary, actions: CardActions.Choose, enabled: Boolean, onSend: (JsonObject) -> Unit, onTerminal: () -> Unit) {
-    var draft by remember(actions.pendingId) { mutableStateOf(ChoiceDraft.start(actions.questions)) }
+private fun ChoosePanel(
+    hostId: String,
+    session: SessionSummary,
+    actions: CardActions.Choose,
+    enabled: Boolean,
+    choiceDrafts: Map<String, ChoiceDraft>,
+    onChoiceDraft: (String, ChoiceDraft) -> Unit,
+    onSend: (JsonObject) -> Unit,
+    onTerminal: () -> Unit,
+) {
+    val draftKey = choiceDraftKey(hostId, session.id, actions.pendingId)
+    val saved = choiceDrafts[draftKey]?.takeIf { it.questions == actions.questions }
+    var localDraft by remember(draftKey) { mutableStateOf(saved ?: ChoiceDraft.start(actions.questions)) }
+    val draft = saved ?: localDraft
+    val updateDraft: (ChoiceDraft) -> Unit = { next ->
+        localDraft = next
+        onChoiceDraft(draftKey, next)
+    }
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         actions.questions.forEachIndexed { index, question ->
             if (actions.questions.size > 1) Text("${index + 1}. ${question.question}", style = Mcw.type.secondaryStrong, color = Mcw.colors.text)
-            QuestionOptions(question, draft, index, enabled) { draft = it }
+            QuestionOptions(question, draft, index, enabled, updateDraft)
         }
     }
     ButtonRow {

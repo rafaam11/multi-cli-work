@@ -69,7 +69,7 @@ fun SessionsScreen(
                         style = Mcw.type.caption, color = Mcw.colors.muted, modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp))
                 }
                 for (group in section.groups) {
-                    item(key = "group/${section.host.hostId}/${group.title}") {
+                    item(key = "group/${section.host.hostId}/${group.kind.name}/${group.title}") {
                         Text(group.title, style = Mcw.type.caption, color = Mcw.colors.muted, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp))
                     }
                     for (session in group.sessions) {

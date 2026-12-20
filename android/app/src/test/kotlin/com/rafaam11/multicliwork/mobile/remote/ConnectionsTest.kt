@@ -119,4 +119,24 @@ class ConnectionsTest {
         assertEquals("list", kotlinx.serialization.json.Json.parseToJsonElement(factory.sockets[0].sent.last())
             .let { (it as kotlinx.serialization.json.JsonObject)["type"].toString().trim('"') })
     }
+
+    @Test
+    fun markSeenSendsMarkSeenMessageWhenHostAdvertisesMarkSeenV1() {
+        val connections = connections()
+        connections.acquire("ui")
+        val events = factory.sockets[0].events
+        events.opened()
+        events.message("""{"type":"welcome","hostId":"work","hostName":"회사","capabilities":["session-seen-v1","mark-seen-v1"]}""")
+        assertTrue(connections.markSeen("work", "s1", 3L))
+        val sent = kotlinx.serialization.json.Json.parseToJsonElement(factory.sockets[0].sent.last()) as kotlinx.serialization.json.JsonObject
+        assertEquals("mark-seen", sent["type"].toString().trim('"'))
+        assertEquals("s1", sent["sessionId"].toString().trim('"'))
+        assertEquals("3", sent["generation"].toString())
+
+        // Without mark-seen-v1, markSeen does not send a wire message.
+        welcome(1, "home")
+        val beforeHome = factory.sockets[1].sent.size
+        assertEquals(false, connections.markSeen("home", "s2", 1L))
+        assertEquals(beforeHome, factory.sockets[1].sent.size)
+    }
 }

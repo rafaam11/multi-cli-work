@@ -107,13 +107,14 @@ class MainActivity : ComponentActivity() {
                 val route by app.nav.route.collectAsState()
                 val filter by app.hostFilter.collectAsState()
                 val answers by app.answers.collectAsState()
+                val choiceDrafts by app.choiceDrafts.collectAsState()
+                val newSession by app.newSessionOpen.collectAsState()
                 val nowMs by produceState(System.currentTimeMillis()) {
                     while (true) {
                         delay(30_000)
                         value = System.currentTimeMillis()
                     }
                 }
-                var newSession by remember { mutableStateOf(false) }
                 val menu = @Composable {
                     MoreMenu(board.hosts, onPcs = { app.nav.open(Route.Pcs) }, onOldScreen = { startActivity(SessionActivity.intent(this, it)) })
                 }
@@ -128,6 +129,8 @@ class MainActivity : ComponentActivity() {
                                 hostFilter = filter,
                                 onFilter = { app.hostFilter.value = it },
                                 answers = answers,
+                                choiceDrafts = choiceDrafts,
+                                onChoiceDraft = app::updateChoiceDraft,
                                 nowMs = nowMs,
                                 onSend = { item, body -> app.answer(connections, item, body) },
                                 onOpen = { app.nav.open(Route.Read(it.host.hostId, it.session.id)) },
@@ -142,7 +145,7 @@ class MainActivity : ComponentActivity() {
                                 wide = wide,
                                 selected = selected,
                                 onOpen = { hostId, sessionId -> app.nav.open(Route.Read(hostId, sessionId)) },
-                                onNew = { newSession = true },
+                                onNew = { app.newSessionOpen.value = true },
                                 menu = menu,
                             )
                         }
@@ -171,6 +174,9 @@ class MainActivity : ComponentActivity() {
                                 sessionId = layer.sessionId,
                                 requests = connections.requests,
                                 answers = answers,
+                                choiceDrafts = choiceDrafts,
+                                onChoiceDraft = app::updateChoiceDraft,
+                                onMarkSeen = { hostId, sessionId, generation -> connections.markSeen(hostId, sessionId, generation) },
                                 wide = wide,
                                 onBack = { app.nav.back() },
                                 onTerminal = { app.nav.open(Route.Terminal(layer.hostId, layer.sessionId)) },
@@ -186,10 +192,10 @@ class MainActivity : ComponentActivity() {
                         board = board,
                         requests = connections.requests,
                         onCreated = { hostId, sessionId ->
-                            newSession = false
+                            app.newSessionOpen.value = false
                             app.nav.open(Route.Terminal(hostId, sessionId))
                         },
-                        onDismiss = { newSession = false },
+                        onDismiss = { app.newSessionOpen.value = false },
                     )
                 }
                 pairing.pending?.let { request ->

@@ -21,6 +21,7 @@ import com.rafaam11.multicliwork.mobile.remote.Board
 import com.rafaam11.multicliwork.mobile.remote.WaitingItem
 import com.rafaam11.multicliwork.mobile.ui.HostFilterChip
 import com.rafaam11.multicliwork.mobile.ui.ScreenHeader
+import com.rafaam11.multicliwork.mobile.ui.cards.ChoiceDraft
 import com.rafaam11.multicliwork.mobile.ui.linkText
 import com.rafaam11.multicliwork.mobile.ui.theme.Mcw
 import kotlinx.serialization.json.JsonObject
@@ -35,6 +36,8 @@ fun TurnScreen(
     hostFilter: String?,
     onFilter: (String?) -> Unit,
     answers: Map<String, AnswerState>,
+    choiceDrafts: Map<String, ChoiceDraft> = emptyMap(),
+    onChoiceDraft: (String, ChoiceDraft) -> Unit = { _, _ -> },
     nowMs: Long,
     onSend: (WaitingItem, JsonObject) -> Unit,
     onOpen: (WaitingItem) -> Unit,
@@ -43,7 +46,7 @@ fun TurnScreen(
 ) {
     val waiting = board.waiting(hostFilter)
     val waitingKeys = waiting.map { answerKey(it.host.hostId, it.session.id, it.session.attention?.generation) }.toSet()
-    val answered = recentlyAnswered(answers, waitingKeys, nowMs)
+    val answered = recentlyAnswered(answers, waitingKeys, nowMs, hostFilter)
     val offline = board.hosts.filter { (hostFilter == null || it.hostId == hostFilter) && it.link != HostLink.State.OPEN }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("내 차례", subtitle = waiting.size.toString()) {
@@ -60,7 +63,7 @@ fun TurnScreen(
             }
             items(waiting, key = { "${it.host.hostId}/${it.session.id}" }) { item ->
                 val key = answerKey(item.host.hostId, item.session.id, item.session.attention?.generation)
-                WaitingCard(item, nowMs, answers[key], onSend = { onSend(item, it) }, onOpen = { onOpen(item) }, onTerminal = { onTerminal(item) })
+                WaitingCard(item, nowMs, answers[key], choiceDrafts, onChoiceDraft, onSend = { onSend(item, it) }, onOpen = { onOpen(item) }, onTerminal = { onTerminal(item) })
             }
             items(answered, key = { it.key }) { AnsweredRow(it.state) }
             if (waiting.isEmpty() && answered.isEmpty()) item { Empty("지금 답할 일이 없습니다") }

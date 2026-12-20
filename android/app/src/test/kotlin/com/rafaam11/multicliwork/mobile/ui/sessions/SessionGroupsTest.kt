@@ -34,4 +34,24 @@ class SessionGroupsTest {
     fun showsOnePcWhenFiltered() {
         assertEquals(listOf("home"), sessionSections(board, "home").map { it.host.hostId })
     }
+
+    @Test
+    fun keepsCaseDifferentProjectsDistinctAndDistinguishesReservedGroupNames() {
+        val tricky = Board(listOf(
+            host("work",
+                SessionSummary("1", "1", "idle", projectName = "App"),
+                SessionSummary("2", "2", "idle", projectName = "app"),
+                SessionSummary("3", "3", "idle", projectName = "숨김"),
+                SessionSummary("4", "4", "idle", projectName = "mcw", hidden = true),
+                SessionSummary("5", "5", "idle", projectName = "프로젝트 없음"),
+                SessionSummary("6", "6", "idle", projectName = null),
+            ),
+        ))
+        val groups = sessionSections(tricky, null).single().groups
+        assertEquals(listOf("App", "app", "숨김", "프로젝트 없음", "프로젝트 없음", "숨김"), groups.map { it.title })
+        assertEquals(
+            listOf(GroupKind.PROJECT, GroupKind.PROJECT, GroupKind.PROJECT, GroupKind.PROJECT, GroupKind.NO_PROJECT, GroupKind.HIDDEN),
+            groups.map { it.kind },
+        )
+    }
 }

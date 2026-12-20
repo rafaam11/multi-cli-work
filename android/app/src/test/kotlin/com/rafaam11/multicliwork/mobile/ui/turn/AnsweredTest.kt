@@ -27,4 +27,14 @@ class AnsweredTest {
         assertEquals(listOf("multi-cli-work"), rows.map { it.state.title })
         assertEquals(1, rows.size)
     }
+
+    @Test
+    fun respectsHostFilterOnAnsweredRows() {
+        val answers = mapOf(
+            "work/s1/1" to AnswerState("회사", "mcw", sending = false, result = AnswerResult.Sent, atMs = 1000, hostId = "work"),
+            "home/s2/1" to AnswerState("집", "bolt", sending = false, result = AnswerResult.Sent, atMs = 1000, hostId = "home"),
+        )
+        assertEquals(listOf("mcw"), recentlyAnswered(answers, emptySet(), nowMs = 2000, hostFilter = "work").map { it.state.title })
+        assertEquals(2, recentlyAnswered(answers, emptySet(), nowMs = 2000, hostFilter = null).size)
+    }
 }

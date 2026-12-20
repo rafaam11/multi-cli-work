@@ -31,6 +31,7 @@ import com.rafaam11.multicliwork.mobile.remote.WaitingItem
 import com.rafaam11.multicliwork.mobile.ui.Divider
 import com.rafaam11.multicliwork.mobile.ui.Placeholder
 import com.rafaam11.multicliwork.mobile.ui.ScreenHeader
+import com.rafaam11.multicliwork.mobile.ui.cards.ChoiceDraft
 import com.rafaam11.multicliwork.mobile.ui.theme.Mcw
 import com.rafaam11.multicliwork.mobile.ui.turn.AnswerArea
 import com.rafaam11.multicliwork.mobile.ui.turn.CardButton
@@ -54,6 +55,9 @@ fun ReadScreen(
     sessionId: String,
     requests: Requests,
     answers: Map<String, AnswerState>,
+    choiceDrafts: Map<String, ChoiceDraft> = emptyMap(),
+    onChoiceDraft: (String, ChoiceDraft) -> Unit = { _, _ -> },
+    onMarkSeen: (hostId: String, sessionId: String, generation: Long?) -> Unit = { _, _, _ -> },
     wide: Boolean,
     onBack: () -> Unit,
     onTerminal: () -> Unit,
@@ -69,6 +73,17 @@ fun ReadScreen(
         return
     }
     var turn by remember(hostId, sessionId) { mutableStateOf<Turn?>(null) }
+    var seenNoGen by remember(hostId, sessionId) { mutableStateOf(false) }
+    LaunchedEffect(hostId, sessionId, session.attention?.generation, session.attention?.seenThrough, host.link) {
+        if (host.link != HostLink.State.OPEN) return@LaunchedEffect
+        val attention = session.attention
+        if (attention != null) {
+            if (attention.seenThrough < attention.generation) onMarkSeen(hostId, sessionId, attention.generation)
+        } else if (!seenNoGen) {
+            seenNoGen = true
+            onMarkSeen(hostId, sessionId, null)
+        }
+    }
     LaunchedEffect(hostId, sessionId, session.turn?.promptAt, session.turn?.replyAt, host.link) {
         if (host.link == HostLink.State.OPEN && "turns-v1" in host.capabilities) requests.turn(hostId, sessionId)?.let { turn = it }
     }
@@ -110,7 +125,7 @@ fun ReadScreen(
         Divider(vertical = false)
         if (isWaiting(session.status)) {
             val item = WaitingItem(host, session, 0)
-            AnswerArea(item, answers[answerKey(hostId, sessionId, session.attention?.generation)], { onSend(item, it) }, onTerminal)
+            AnswerArea(item, answers[answerKey(hostId, sessionId, session.attention?.generation)], choiceDrafts, onChoiceDraft, { onSend(item, it) }, onTerminal)
         } else {
             Row(Modifier.fillMaxWidth().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 CardButton("터미널", modifier = Modifier.fillMaxWidth(), onClick = onTerminal)
