@@ -6,6 +6,10 @@ import { canSend, editDraft, NEW_ROOM, sendDraft, useCompose, type ComposeDraft,
 const failure = ({ to, file, error }: SendMailResult) =>
   error === "conflict" ? `쓰다가 끊긴 파일이 있어 넣지 않았습니다: ${file}` : `${ASSISTANTS[to].name}에게 넣지 못했습니다.`;
 
+/** 공유 회의록을 켰을 때의 안내. 비서 서비스마다 같은 내용이 복제되므로 민감한 방에서는 끄게 한다. */
+export const SHARED_COMPOSE_NOTE =
+  "받는 비서가 이 방에서 다른 비서와 주고받은 우편까지 읽습니다. 회사·병원·개인 자료가 오간 방에서는 끄세요.";
+
 /** Esc는 쓰던 글을 닫지 않는다. */
 const keepOpen = (event: KeyboardEvent) => {
   if (event.key === "Escape") event.stopPropagation();
@@ -76,6 +80,13 @@ export function ComposeFields({ draftKey }: ComposeFieldsProps) {
         <input type="checkbox" checked={draft.urgent} disabled={sending} onChange={(event) => edit({ urgent: event.target.checked })} />
         급함
       </label>
+      {inRoom ? (
+        <label className="orchestra-check">
+          <input type="checkbox" checked={draft.shared} disabled={sending} onChange={(event) => edit({ shared: event.target.checked })} />
+          공유 회의록
+        </label>
+      ) : null}
+      {inRoom && draft.shared ? <p className="orchestra-reply-note">{SHARED_COMPOSE_NOTE}</p> : null}
     </div>
   );
 }

@@ -24,6 +24,11 @@ export interface SendMailInput {
   group?: string;
   /** 이어 말하는 방의 번호. 없으면 새 방의 첫 우편이다. */
   room?: string;
+  /**
+   * 공유 회의록으로 넣는다. 방에서만 쓴다. 켜면 받는 비서에게 이 방에서 다른 비서와 주고받은 우편의 이름도 적는다.
+   * 빼거나 false면 지금처럼 그 비서와 주고받은 우편만 적는다.
+   */
+  shared?: boolean;
 }
 
 export interface SendMailResult {
@@ -43,8 +48,13 @@ export interface SendMailOutcome {
 export interface FollowUp {
   /** 방의 첫 우편 번호(`<묶음 번호>-<비서 id>`). */
   parent: string;
-  /** 이 비서와 이 방에서 주고받은 우편의 파일 이름, 오래된 것부터. null이면 이 방에서 처음 받는 비서다. */
+  /**
+   * 이 비서와 이 방에서 주고받은 우편의 파일 이름, 오래된 것부터. null이면 이 방에서 처음 받는 비서다.
+   * 공유 회의록이면 다른 비서와 주고받은 우편까지 방의 모든 우편이고, 처음 받는 비서에게도 null이 아니다.
+   */
   files: string[] | null;
+  /** 공유 회의록으로 넣는 우편이다. */
+  shared?: boolean;
 }
 
 export interface MailDraft {
@@ -149,18 +159,30 @@ const writtenBody = (text: string) => closeFence(escapeHeadings(text));
 
 /** 이어 말하는 우편에 적는 앞 우편의 수. 더 오래된 것은 적지 않는다. */
 const RELATED_LIMIT = 20;
+/** 공유 회의록에 적는 앞 우편의 수. 비서 여럿의 우편이 섞이므로 더 넉넉하게 둔다. */
+const SHARED_RELATED_LIMIT = 40;
+
+/**
+ * 공유 회의록 우편의 "현재까지 확인한 내용" 첫 문장. 읽는 쪽(방 화면)이 이 문장으로 공유 우편을 알아본다.
+ * 문구를 바꾸면 이미 넣은 우편을 알아보지 못하므로 바꾸지 않는다.
+ */
+export const SHARED_NOTE = "공유 회의록으로 이어 말하는 우편이다.";
+const SHARED_KNOWN = `${SHARED_NOTE} 이 방에서 다른 비서와 주고받은 우편도 아래 관련 자료에 있으니 읽고 이어서 답한다. 다른 비서 앞 요청은 그 비서의 일이므로 대신 하지 않는다.`;
 const NOTHING_RELATED = "할 말에 적힌 것 외에는 없음";
 
 /** 첫 우편과 이어 말하는 우편이 다른 네 자리. 문구는 단톡방 설계 문서의 "우편 형식"이 정한다. */
 function placesOf(followUp: FollowUp | undefined) {
   if (!followUp) return { parent: "", known: "없음", related: NOTHING_RELATED, room: "" };
-  const { parent, files } = followUp;
+  const { parent, files, shared = false } = followUp;
+  const limit = shared ? SHARED_RELATED_LIMIT : RELATED_LIMIT;
   return {
     parent: ` ${parent}`,
-    known: files
-      ? "같은 방에서 이어 말하는 우편이다. 앞에서 주고받은 우편은 아래 관련 자료에 있다."
-      : "이 방에서 처음 받는 우편이다.",
-    related: files ? [...files.slice(-RELATED_LIMIT), "Handoff에 없으면 Handoff/아카이브에 있다."].join("\n") : NOTHING_RELATED,
+    known: shared
+      ? SHARED_KNOWN
+      : files
+        ? "같은 방에서 이어 말하는 우편이다. 앞에서 주고받은 우편은 아래 관련 자료에 있다."
+        : "이 방에서 처음 받는 우편이다.",
+    related: files ? [...files.slice(-limit), "Handoff에 없으면 Handoff/아카이브에 있다."].join("\n") : NOTHING_RELATED,
     room: ` 머리말의 parent_task(${parent})는 방 번호이므로 답장에 옮겨 적지 않는다.`,
   };
 }

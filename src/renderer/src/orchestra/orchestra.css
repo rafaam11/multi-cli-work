@@ -1614,6 +1614,11 @@
   font: var(--type-secondary-semibold);
 }
 
+.orchestra-bubble-shared {
+  color: var(--muted);
+  font: var(--type-secondary-semibold);
+}
+
 .orchestra-bubble-words {
   overflow-wrap: anywhere;
   white-space: pre-wrap;

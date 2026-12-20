@@ -31,11 +31,14 @@ const codeOf = (error: unknown) => (error as NodeJS.ErrnoException)?.code ?? "un
 /** 한글 이름은 조합형과 완성형이 섞일 수 있고, Windows는 대소문자를 가리지 않는다. */
 const keyOf = (file: string) => file.normalize("NFC").toLowerCase();
 
-/** 방에서 이어 말하면 그 비서가 앞에서 주고받은 우편을 덧붙인다. 다시 넣을 때는 같은 묶음의 우편을 앞의 것으로 세지 않는다. */
+/**
+ * 방에서 이어 말하면 그 비서가 앞에서 주고받은 우편을 덧붙인다. 공유 회의록이면 방의 모든 우편을 덧붙인다.
+ * 다시 넣을 때는 같은 묶음의 우편을 앞의 것으로 세지 않는다.
+ */
 function draftFor(input: SendMailInput, to: AssistantId, group: string, mails: readonly AssistantMail[]): MailDraft {
   const draft: MailDraft = { group, to, title: input.title, message: input.message, urgent: input.urgent };
   if (input.room === undefined) return draft;
-  const followUp = followUpFor(mails, input.room, to, group);
+  const followUp = followUpFor(mails, input.room, to, group, input.shared === true);
   if (!followUp) throw new Error("이 방의 우편을 찾지 못했습니다. 새 방에서 쓰세요.");
   return { ...draft, followUp };
 }

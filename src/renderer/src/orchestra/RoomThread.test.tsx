@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { SHARED_NOTE } from "@shared/assistant-compose";
 import { roomsOf } from "@shared/assistant-rooms";
 import type { AssistantId, AssistantMail, AssistantReplyLinks } from "@shared/assistant-types";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
@@ -99,6 +100,17 @@ describe("말풍선", () => {
     expect(bubble(/나/).getByText(/발표 흐름을 잡아 줘/).textContent).toBe("발표 흐름을 잡아 줘\n세 쪽으로");
     expect(bubble(/Duet/).getByText("발표 흐름을 잡아 줘")).toBeTruthy();
     expect(bubble(/Duet/).getByText("duet의 답")).toBeTruthy();
+  });
+
+  it("marks what I said as a shared minutes", () => {
+    const shared = { heading: "현재까지 확인한 내용", body: `${SHARED_NOTE} 다른 비서와 주고받은 우편도 아래에 있다.` };
+    const later = mine(G2, "duet", "둘 다 읽고 정리해 줘", G1, {
+      sections: [{ heading: "요청 사항", body: "둘 다 읽고 정리해 줘" }, shared],
+    });
+    thread([mine(G1, "duet", "발표 흐름을 잡아 줘"), later]);
+    const [first, second] = screen.getAllByRole("article", { name: "나" });
+    expect(within(first).queryByText("공유")).not.toBeInTheDocument();
+    expect(within(second).getByText("공유")).toBeInTheDocument();
   });
 
   it("says when an answer does not tell what it answers", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { attentionItems } from "./assistant-attention";
-import { groupTime } from "./assistant-compose";
-import { followUpFor, keepsArchived, RECENT_DAYS, recentMails, ROOM_DAYS, roomOfMail, roomsOf, type Room } from "./assistant-rooms";
+import { groupTime, SHARED_NOTE } from "./assistant-compose";
+import { followUpFor, isSharedMail, keepsArchived, RECENT_DAYS, recentMails, ROOM_DAYS, roomOfMail, roomsOf, type Room } from "./assistant-rooms";
 import type { AssistantMail } from "./assistant-types";
 
 const NOW = new Date(2026, 11, 15, 12).getTime();
@@ -234,5 +234,51 @@ describe("followUpFor", () => {
   it("is null when the room has no mail left", () => {
     expect(followUpFor(first, G3, "duet", null)).toBeNull();
     expect(followUpFor([], G1, "duet", null)).toBeNull();
+  });
+});
+
+describe("followUpFor a shared room", () => {
+  const first = [mine(G1, "dots"), mine(G1, "duet")];
+  const answers = [answer("duet", `${G1}-duet`, 9), answer("dots", `${G1}-dots`, 10)];
+  // 한 말풍선 안에서는 비서 순서(듀엣, 닷츠, 뮤즈, 피클)다.
+  const all = [
+    `2026-12-15-jinmin-to-duet-${G1}.md`,
+    `2026-12-15-jinmin-to-dots-${G1}.md`,
+    "2026-12-15-duet-to-jinmin-9.md",
+    "2026-12-15-dots-to-jinmin-10.md",
+  ];
+
+  it("names every mail in the room, other assistants' answers too, oldest first", () => {
+    expect(followUpFor([...first, ...answers], G1, "duet", null, true)).toEqual({ parent: `${G1}-duet`, files: all, shared: true });
+  });
+
+  it("gives an assistant who joins later the whole room instead of nothing", () => {
+    expect(followUpFor([...first, ...answers], G1, "muse", null, true)).toEqual({ parent: `${G1}-duet`, files: all, shared: true });
+  });
+
+  it("stays the same when it is sent again", () => {
+    const again = [...first, ...answers, mine(G2, "muse", `${G1}-duet`), answer("muse", `${G2}-muse`, 11)];
+    expect(followUpFor(again, G1, "muse", G2, true)).toEqual({ parent: `${G1}-duet`, files: all, shared: true });
+  });
+
+  it("does not change what a room that is not shared names", () => {
+    expect(followUpFor([...first, ...answers], G1, "muse", null, false)).toEqual({ parent: `${G1}-duet`, files: null });
+  });
+});
+
+describe("shared sayings", () => {
+  const sharedSection = { heading: "현재까지 확인한 내용", body: `${SHARED_NOTE} 이 방에서 다른 비서와 주고받은 우편도 아래 관련 자료에 있으니 읽고 이어서 답한다.` };
+
+  it("knows shared mail by the sentence it was written with", () => {
+    expect(isSharedMail({ sections: [sharedSection] })).toBe(true);
+    expect(isSharedMail({ sections: [{ heading: "현재까지 확인한 내용", body: "같은 방에서 이어 말하는 우편이다." }] })).toBe(false);
+    expect(isSharedMail({ sections: [{ heading: "요청 사항", body: SHARED_NOTE }] })).toBe(false);
+  });
+
+  it("marks only the saying that was sent shared", () => {
+    const plain = mine(G1, "duet");
+    const shared = mine(G2, "duet", `${G1}-duet`, { sections: [{ heading: "요청 사항", body: "이어서" }, sharedSection] });
+    const [room] = roomsOf([plain, shared]);
+    expect(room.entries.map((entry) => entry.kind === "mine" && entry.shared)).toEqual([false, true]);
   });
 });

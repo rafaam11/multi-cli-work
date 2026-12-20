@@ -2,7 +2,8 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { mailText, RELAY_RULES_FILE, type SendMailInput } from "../../shared/assistant-compose";
+import { mailText, RELAY_RULES_FILE, SHARED_NOTE, type SendMailInput } from "../../shared/assistant-compose";
+import { isSharedMail } from "../../shared/assistant-rooms";
 import { ARCHIVE_FOLDER, MailboxReader } from "./mailbox-reader";
 import { MailboxWriter, type MailboxWriterOptions } from "./mailbox-writer";
 
@@ -185,6 +186,27 @@ describe("MailboxWriter", () => {
       expect(dots).toContain(`${DOTS}\n${fromDots}\n`);
       expect(duet).not.toMatch(/dots|닷츠/);
       expect(dots).not.toMatch(/duet|듀엣/);
+    });
+
+    it("names the whole room, others' answers too, when the room is shared", async () => {
+      await make().send(input);
+      const fromDuet = await answer("duet", `${ROOM}-duet`, "듀엣-의견");
+      const fromDots = await answer("dots", `${ROOM}-dots`, "닷츠-의견");
+
+      const { results } = await make({ now: later }).send({ ...more, to: ["dots", "muse"], shared: true });
+      expect(results.map((result) => result.error)).toEqual([null, null]);
+      const [dots, muse] = [await text(results[0].file!), await text(results[1].file!)];
+      for (const mail of [dots, muse]) {
+        expect(mail).toContain(SHARED_NOTE);
+        expect(mail).toContain(fromDuet);
+        expect(mail).toContain(fromDots);
+        expect(mail).toContain(DUET);
+      }
+      expect(dots).toContain(`\nparent_task: ${ROOM}-dots\n`);
+      expect(muse).toContain(`\nparent_task: ${ROOM}-duet\n`);
+      await reader.refresh();
+      const sent = reader.snapshot().mails.filter((mail) => mail.taskId?.startsWith(NEXT));
+      expect(sent.map((mail) => isSharedMail(mail))).toEqual([true, true]);
     });
 
     it("gives an assistant new to the room the room number", async () => {

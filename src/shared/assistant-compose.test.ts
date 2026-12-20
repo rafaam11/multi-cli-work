@@ -11,6 +11,7 @@ import {
   nextGroup,
   roomIdOf,
   sameMail,
+  SHARED_NOTE,
   unescapeHeadings,
   type MailDraft,
 } from "./assistant-compose";
@@ -121,6 +122,26 @@ describe("mail that follows up in a room", () => {
     expect(sameMail(mailText({ ...draft, followUp: { parent: FIRST, files: files.slice(0, 1) } }), text)).toBe(true);
     expect(sameMail(mailText({ ...draft, message: "표 4를 확인해 주세요.", followUp }), text)).toBe(false);
     expect(sameMail(mailText({ ...draft, followUp: { ...followUp, parent: "20261215-090000-dots" } }), text)).toBe(false);
+  });
+
+  it("asks to read the whole room when it is shared", () => {
+    const text = mailText({ ...draft, to: "muse", followUp: { parent: FIRST, files, shared: true } });
+    expect(text).toContain(`# 현재까지 확인한 내용\n${SHARED_NOTE} 이 방에서 다른 비서와 주고받은 우편도`);
+    expect(text).toContain("다른 비서 앞 요청은 그 비서의 일이므로 대신 하지 않는다.");
+    expect(text).toContain(`# 관련 자료 및 근거 링크\n${files.join("\n")}\nHandoff에 없으면`);
+    expect(text).toContain(`\nparent_task: ${FIRST}\n`);
+  });
+
+  it("names the latest forty files when it is shared", () => {
+    const many = Array.from({ length: 45 }, (_, index) => `2026-12-15-jinmin-to-duet-${index + 1}.md`);
+    const text = mailText({ ...draft, followUp: { parent: FIRST, files: many, shared: true } });
+    expect(text).toContain(`# 관련 자료 및 근거 링크\n${many.slice(5).join("\n")}\nHandoff에 없으면`);
+    expect(text).not.toContain("to-duet-5.md");
+  });
+
+  it("is another mail when sharing is turned on or off", () => {
+    const text = mailText({ ...draft, followUp: { parent: FIRST, files } });
+    expect(sameMail(mailText({ ...draft, followUp: { parent: FIRST, files, shared: true } }), text)).toBe(false);
   });
 
   it("does not take a heading I typed for the related files", () => {

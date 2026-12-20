@@ -15,6 +15,8 @@ export interface ComposeDraft {
   title: string;
   message: string;
   urgent: boolean;
+  /** 공유 회의록으로 넣는다. 방에서만 보이고 기본은 꺼짐이다. 넣은 뒤에도 그 방에서는 켜 둔 채로 남는다. */
+  shared: boolean;
 }
 
 /** 쓰던 글 하나. 방마다 따로 있다. */
@@ -43,7 +45,7 @@ interface Store extends Shared {
   sending: DraftKey | null;
 }
 
-const EMPTY_DRAFT: ComposeDraft = { to: [], title: "", message: "", urgent: false };
+const EMPTY_DRAFT: ComposeDraft = { to: [], title: "", message: "", urgent: false, shared: false };
 const EMPTY_SLOT: Slot = { draft: EMPTY_DRAFT, retry: null, error: null };
 const EMPTY: Store = { slots: {}, sending: null, openGroup: null, justSent: null };
 
@@ -99,11 +101,14 @@ export function startRoomDraft(room: string, start: Pick<ComposeDraft, "to" | "t
 /** 지금 글 그대로의 요청. 일부만 들어갔던 묶음이면 같은 묶음으로 나머지를 넣는다. */
 export function draftInput(key: DraftKey = NEW_ROOM): SendMailInput {
   const { draft, retry } = slotOf(key);
+  const { shared, ...rest } = draft;
+  const inRoom = key !== NEW_ROOM;
   return {
-    ...draft,
+    ...rest,
     to: inOrder(draft.to),
     ...(retry ? { group: retry.group } : {}),
-    ...(key === NEW_ROOM ? {} : { room: key }),
+    ...(inRoom ? { room: key } : {}),
+    ...(inRoom && shared ? { shared: true } : {}),
   };
 }
 
