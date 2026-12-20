@@ -5,6 +5,16 @@ import type { PromptEntry, WorkbenchSnapshot, WorkbenchState } from "@shared/wor
 const COMMANDS: Record<string, { command: string; label: string }[]> = {
   codex: [{ command: "/config", label: "설정" }, { command: "/model", label: "모델·추론" }, { command: "/permissions", label: "권한" }, { command: "/presets", label: "프리셋" }],
   claude: [{ command: "/rewind", label: "되감기" }, { command: "/compact", label: "대화 압축" }, { command: "/model", label: "모델" }, { command: "/effort", label: "추론 수준" }],
+  agy: [
+    { command: "/plan", label: "계획 모드" },
+    { command: "/compact", label: "대화 압축" },
+    { command: "/goal", label: "목표 자율 실행" },
+    { command: "/schedule", label: "예약·타이머" },
+    { command: "/browser", label: "브라우저" },
+    { command: "/grill-me", label: "설계 인터뷰" },
+    { command: "/learn", label: "규칙 학습" },
+    { command: "/boost", label: "깊은 분석" },
+  ],
 };
 export function PromptWorkbench({ hidden, sessions, onFocusSession }: {
   hidden: boolean; sessions: TerminalSessionView[]; onFocusSession(session: TerminalSessionView): void;
@@ -90,7 +100,7 @@ export function PromptWorkbench({ hidden, sessions, onFocusSession }: {
       })}>{editingId ? "프롬프트 수정 저장" : "새 프롬프트 저장"}</button>
       <button type="button" className="text-button compact" disabled={busy} onClick={() => { setEditingId(null); setName(""); setTags(""); }}>새 항목으로 작성</button>
     </details>
-    {selected && COMMANDS[selected.kind] ? <details><summary>{selected.kind === "codex" ? "Codex" : "Claude Code"} 명령 도우미</summary><p>명령을 복사한 뒤 터미널에서 실행합니다. 설치된 CLI의 지원 여부는 /help에서 확인하세요.</p><div className="delivery-actions">{COMMANDS[selected.kind].map(item =>
+    {selected && COMMANDS[selected.kind] ? <details><summary>{selected.kind === "codex" ? "Codex" : selected.kind === "agy" ? "Antigravity" : "Claude Code"} 명령 도우미</summary><p>명령을 복사한 뒤 터미널에서 실행합니다. 설치된 CLI의 지원 여부는 /help에서 확인하세요.</p><div className="delivery-actions">{COMMANDS[selected.kind].map(item =>
       <button key={item.command} type="button" className="text-button compact" disabled={busy} title={item.command} onClick={() => void perform(async () => { await window.multiCliWork.clipboard.writeText(item.command); onFocusSession(selected); setNotice(`${item.command} 복사됨`); })}>{item.label}</button>)}</div></details> : null}
   </section>;
 }

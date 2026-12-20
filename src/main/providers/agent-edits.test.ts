@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { claudeProjectSlug } from "./session-title";
-import { AgentEditReader, parseClaudeEditedPaths, parseCodexEditedPaths } from "./agent-edits";
+import { AgentEditReader, parseAgyEditedPaths, parseClaudeEditedPaths, parseCodexEditedPaths } from "./agent-edits";
 
 const roots: string[] = [];
 
@@ -251,5 +251,43 @@ describe("AgentEditReader", () => {
     await expect(
       reader.refresh({ titleSource: "claude-transcript", cwd: "C:\\Work", providerConversationId: null }),
     ).resolves.toBe(false);
+  });
+
+  it("collects edited paths from Antigravity (agy) transcripts including JSON-quoted Path args", async () => {
+    const transcript = jsonl([
+      {
+        type: "PLANNER_RESPONSE",
+        tool_calls: [
+          { name: "read_file", args: { Path: "\"C:\\\\repo\\\\ignored.ts\"" } },
+          { name: "edit_file", args: { Path: "\"C:\\\\repo\\\\src\\\\a.ts\"" } },
+          { name: "write_file", args: { Path: "C:\\repo\\src\\b.ts" } },
+          { name: "replace_file_content", args: { TargetFile: "\"C:\\\\repo\\\\src\\\\c.ts\"" } },
+        ],
+      },
+    ]);
+    expect(parseAgyEditedPaths(transcript)).toEqual([
+      "C:\\repo\\src\\a.ts",
+      "C:\\repo\\src\\b.ts",
+      "C:\\repo\\src\\c.ts",
+    ]);
+
+    const root = await tempRoot();
+    const convId = "90d14ba1-ddba-43f5-b27f-743e9eb92803";
+    const file = path.join(root, convId, ".system_generated", "logs", "transcript.jsonl");
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, transcript, "utf8");
+
+    const reader = new AgentEditReader();
+    await expect(
+      reader.refresh(
+        { agentId: "agy", titleSource: "osc7501", cwd: "C:\\repo", providerConversationId: convId },
+        { agyBrainDirectory: root },
+      ),
+    ).resolves.toBe(true);
+    expect([...reader.entries().keys()]).toEqual([
+      path.normalize("C:\\repo\\src\\a.ts"),
+      path.normalize("C:\\repo\\src\\b.ts"),
+      path.normalize("C:\\repo\\src\\c.ts"),
+    ]);
   });
 });

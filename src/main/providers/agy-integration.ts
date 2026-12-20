@@ -83,6 +83,7 @@ function link(sessionId, event) {
   if (!dir) return;
   writeAtomic(path.join(dir, sessionId + ".json"), {
     conversationId: event.conversationId,
+    ...(typeof event.transcriptPath === "string" && event.transcriptPath ? { transcriptPath: event.transcriptPath } : {}),
     generation: process.env.MULTI_CLI_WORK_GENERATION || null,
     at: new Date().toISOString(),
   });

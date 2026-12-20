@@ -1266,7 +1266,7 @@ export class TerminalCoordinator {
   private editCandidates(): Array<{ session: TerminalSessionView; agent: AgentDefinition }> {
     return this.list().flatMap((session) => {
       const agent = this.options.getAgent(session.kind);
-      if (!agent || !isTranscriptTitleSource(agent.titleSource)) return [];
+      if (!agent || (!isTranscriptTitleSource(agent.titleSource) && agent.id !== "agy")) return [];
       if (session.pid === null || session.status === "exited" || session.status === "error") return [];
       return [{ session, agent }];
     });

@@ -12,6 +12,12 @@ import { stripTerminalControls } from "../../shared/terminal-text";
  */
 
 export const AGY_CONVERSATIONS_DIR = path.join(os.homedir(), ".gemini", "antigravity-cli", "conversations");
+export const AGY_BRAIN_DIR = path.join(os.homedir(), ".gemini", "antigravity-cli", "brain");
+
+/** Standard compact JSONL transcript written by Antigravity CLI per conversation. */
+export function agyTranscriptPath(conversationId: string, brainDir = AGY_BRAIN_DIR): string {
+  return path.join(brainDir, conversationId, ".system_generated", "logs", "transcript.jsonl");
+}
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const FOOTER = new RegExp(`agy(?:\\.exe)? --conversation=(${UUID})`, "gi");
@@ -86,6 +92,20 @@ export async function readAgyConversationLink(dir: string, sessionId: string, si
     const value = JSON.parse(await fs.readFile(file, "utf8")) as { conversationId?: unknown };
     return typeof value.conversationId === "string" && new RegExp(`^${UUID}$`, "i").test(value.conversationId)
       ? value.conversationId.toLowerCase()
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Exact transcript path recorded by the agy hook for this session, if any. */
+export async function readAgyTranscriptLink(dir: string, sessionId: string): Promise<string | null> {
+  if (!/^[a-zA-Z0-9-]+$/.test(sessionId)) return null;
+  const file = path.join(dir, `${sessionId}.json`);
+  try {
+    const value = JSON.parse(await fs.readFile(file, "utf8")) as { transcriptPath?: unknown };
+    return typeof value.transcriptPath === "string" && path.isAbsolute(value.transcriptPath)
+      ? value.transcriptPath
       : null;
   } catch {
     return null;

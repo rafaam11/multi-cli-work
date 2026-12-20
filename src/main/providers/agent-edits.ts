@@ -7,6 +7,7 @@ import {
   type TranscriptTailState,
 } from "./transcript-tail";
 import { isTranscriptTitleSource } from "../../shared/agent-types";
+import { AGY_BRAIN_DIR, agyTranscriptPath } from "./agy-conversation";
 import { findClaudeTranscript, type SessionTitleOptions, type SessionTitleSource } from "./session-title";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -14,6 +15,53 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 const CLAUDE_EDIT_TOOL_NAMES = new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
+const AGY_EDIT_TOOL_NAMES = new Set([
+  "edit_file",
+  "write_file",
+  "replace_file_content",
+  "multi_replace_file_content",
+  "write_to_file",
+]);
+
+function decodeAgyPathArg(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  let value = raw.trim();
+  // Compact agy transcripts store each tool arg value as a JSON-serialized string (e.g. `"\"C:\\\\repo\\\\a.ts\""`).
+  if (value.startsWith('"') && value.endsWith('"')) {
+    try {
+      const parsed: unknown = JSON.parse(value);
+      if (typeof parsed === "string") value = parsed.trim();
+    } catch {
+      // Keep raw string if not valid JSON.
+    }
+  }
+  return value.length > 0 ? value : null;
+}
+
+/**
+ * Antigravity CLI records tool calls on `PLANNER_RESPONSE` transcript entries (`tool_calls[].name`
+ * and `tool_calls[].args.Path` / `TargetFile`).
+ */
+export function parseAgyEditedPaths(chunk: string): string[] {
+  const paths: string[] = [];
+  for (const line of chunk.split(/\r?\n/)) {
+    if (!line.includes('"tool_calls"')) continue;
+    try {
+      const entry: unknown = JSON.parse(line);
+      if (!isRecord(entry) || entry.type !== "PLANNER_RESPONSE" || !Array.isArray(entry.tool_calls)) continue;
+      for (const call of entry.tool_calls) {
+        if (!isRecord(call) || typeof call.name !== "string" || !AGY_EDIT_TOOL_NAMES.has(call.name)) continue;
+        const args = call.args;
+        if (!isRecord(args)) continue;
+        const filePath = decodeAgyPathArg(args.Path ?? args.TargetFile ?? args.path ?? args.target_file);
+        if (filePath) paths.push(filePath);
+      }
+    } catch {
+      // Partial trailing line while agy is still appending.
+    }
+  }
+  return paths;
+}
 
 /**
  * Claude's `tool_use` entries carry the edited file's absolute path in `input.file_path`, but key
@@ -113,23 +161,35 @@ export class AgentEditReader {
   }
 
   /** True when this call found at least one new edit — the coordinator only publishes an event then. */
-  async refresh(session: SessionTitleSource, options: SessionTitleOptions = {}): Promise<boolean> {
-    if (!isTranscriptTitleSource(session.titleSource) || !session.providerConversationId) return false;
-    const baseDirectory = session.titleSource === "claude-transcript"
-      ? options.claudeProjectsDirectory ?? path.join(os.homedir(), ".claude", "projects")
-      : options.codexSessionsDirectory ?? path.join(os.homedir(), ".codex", "sessions");
+  async refresh(
+    session: SessionTitleSource & { agentId?: string },
+    options: SessionTitleOptions & { agyBrainDirectory?: string } = {},
+  ): Promise<boolean> {
+    const isAgy = session.agentId === "agy";
+    if (!isAgy && !isTranscriptTitleSource(session.titleSource)) return false;
+    if (!session.providerConversationId && !(isAgy && session.transcriptPath)) return false;
+    const baseDirectory = isAgy
+      ? options.agyBrainDirectory ?? AGY_BRAIN_DIR
+      : session.titleSource === "claude-transcript"
+        ? options.claudeProjectsDirectory ?? path.join(os.homedir(), ".claude", "projects")
+        : options.codexSessionsDirectory ?? path.join(os.homedir(), ".codex", "sessions");
     const sourceKey = JSON.stringify([
-      session.titleSource, baseDirectory, session.cwd, session.providerConversationId,
+      isAgy ? "agy" : session.titleSource, baseDirectory, session.cwd, session.providerConversationId,
     ]);
     let transcript = session.transcriptPath && path.isAbsolute(session.transcriptPath)
       ? path.normalize(session.transcriptPath)
       : this.transcriptPaths.get(sourceKey);
     if (!transcript) {
-      // Same rule as SessionTitleReader: Codex ownership comes from the SessionStart hook only, a
-      // recursive filename match could otherwise claim an unrelated CLI launched concurrently.
-      if (session.titleSource === "codex-transcript") return false;
-      transcript = await findClaudeTranscript(this.io, baseDirectory, session.cwd, session.providerConversationId) ?? undefined;
-      if (!transcript) return false;
+      if (isAgy) {
+        if (!session.providerConversationId) return false;
+        transcript = agyTranscriptPath(session.providerConversationId, baseDirectory);
+      } else {
+        // Same rule as SessionTitleReader: Codex ownership comes from the SessionStart hook only, a
+        // recursive filename match could otherwise claim an unrelated CLI launched concurrently.
+        if (session.titleSource === "codex-transcript") return false;
+        transcript = await findClaudeTranscript(this.io, baseDirectory, session.cwd, session.providerConversationId!) ?? undefined;
+        if (!transcript) return false;
+      }
     }
     this.transcriptPaths.set(sourceKey, transcript);
 
@@ -137,9 +197,11 @@ export class AgentEditReader {
     if (!tail || !tail.changed) return false;
     this.tails.set(transcript, tail.state);
 
-    const paths = session.titleSource === "claude-transcript"
-      ? parseClaudeEditedPaths(tail.complete)
-      : parseCodexEditedPaths(tail.complete);
+    const paths = isAgy
+      ? parseAgyEditedPaths(tail.complete)
+      : session.titleSource === "claude-transcript"
+        ? parseClaudeEditedPaths(tail.complete)
+        : parseCodexEditedPaths(tail.complete);
     if (paths.length === 0) return false;
     const at = Date.now();
     for (const filePath of paths) this.edits.set(path.normalize(filePath), { at, kind: "file" });

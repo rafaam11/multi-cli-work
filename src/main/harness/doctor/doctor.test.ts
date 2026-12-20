@@ -228,4 +228,17 @@ describe("doctor", () => {
     expect(cardState([check("ok"), check("info"), check("skipped")])).toBe("ok");
     expect(cardState([check("info")])).toBe("info");
   });
+
+  it("툴체인: 선택 CLI인 Antigravity(agy)의 미설치(info)·정상(ok)·실행 실패(error)를 진단한다", async () => {
+    expect(checksOf(await runDoctorWith(ctx), "toolchain")["tools.agy"]).toMatchObject({ state: "info" });
+
+    onPath.agy = "C:\\Users\\me\\AppData\\Local\\agy\\bin\\agy.exe";
+    expect(checksOf(await runDoctorWith(ctx), "toolchain")["tools.agy"]).toMatchObject({
+      state: "ok",
+      detail: "1.2.3 · C:\\Users\\me\\AppData\\Local\\agy\\bin\\agy.exe",
+    });
+
+    ctx.readVersion = async () => null;
+    expect(checksOf(await runDoctorWith(ctx), "toolchain")["tools.agy"]).toMatchObject({ state: "error" });
+  });
 });

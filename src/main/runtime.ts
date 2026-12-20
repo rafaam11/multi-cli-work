@@ -21,7 +21,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { type AgentDefinition, isCodingAgentId } from "../shared/agent-types";
-import { findAgyConversation, readAgyConversationLink } from "./providers/agy-conversation";
+import { findAgyConversation, readAgyConversationLink, readAgyTranscriptLink } from "./providers/agy-conversation";
 import { AGY_JK_MCP_SCRIPT_ENV, AGY_LINK_DIR_ENV, ensureAgyIntegration } from "./providers/agy-integration";
 import type { AgentsSnapshot, ProviderAvailability } from "../shared/api-types";
 import type { TerminalEvent } from "../shared/terminal-types";
@@ -595,19 +595,23 @@ export async function createDesktopRuntime(
           ...(codexSessionsDirectory ? { codexSessionsDirectory } : {}),
         },
       ),
-    readAgentEdits: (session, agent, transcriptPath) =>
-      agentEditReader.refresh(
+    readAgentEdits: async (session, agent, transcriptPath) => {
+      const resolvedTranscript =
+        transcriptPath ?? (agent.id === "agy" ? (await readAgyTranscriptLink(agyLinkDir, session.id)) ?? undefined : undefined);
+      return agentEditReader.refresh(
         {
+          agentId: agent.id,
           titleSource: agent.titleSource,
           cwd: session.cwd,
           providerConversationId: session.providerConversationId,
-          ...(transcriptPath ? { transcriptPath } : {}),
+          ...(resolvedTranscript ? { transcriptPath: resolvedTranscript } : {}),
         },
         {
           ...(claudeProjectsDirectory ? { claudeProjectsDirectory } : {}),
           ...(codexSessionsDirectory ? { codexSessionsDirectory } : {}),
         },
-      ),
+      );
+    },
     env: sessionEnvironment,
     idFactory: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),

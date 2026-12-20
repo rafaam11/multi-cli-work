@@ -24,7 +24,7 @@ import type {
 } from "@shared/harness/manifest-types";
 import { APP_SETTINGS_FILE, APP_STATE_DIR, CLAUDE_HOME, CLAUDE_JSON, CODEX_HOME, HM_USER_HOME } from "../config.js";
 import { SetupProfileStore } from "../setup-profiles.js";
-import { findOnPath } from "../../providers/provider-launch.js";
+import { findOnPath, knownInstallLocations } from "../../providers/provider-launch.js";
 import { refreshWindowsEnvironment } from "../lib/windows-env.js";
 import { inspectNodeRuntime, type NodeRuntimeState } from "../node-runtime.js";
 import { powershellProfilePath, readGitConfig, resolveDocumentsDir, stripBom, type GitConfigScope } from "../dotfiles.js";
@@ -192,13 +192,51 @@ async function toolCheck(ctx: DoctorContext, tool: ToolEntry | undefined, fallba
   const verify = tool && !("path" in tool.verify) ? tool.verify : { command: fallbackCommand, args: [] };
   const command = verify.command;
   const title = tool?.name ?? command;
-  const found = await ctx.findExecutable(command);
+  const found =
+    (await ctx.findExecutable(command)) ??
+    (command === "agy" ? await findKnownLocation("agy", ctx.env) : null);
   if (!found) return { id: `tools.${tool?.id ?? command}`, title, state: "missing", detail: `PATH에서 ${command}를 찾지 못했습니다` };
   const version = tool && verify.args.includes("--version") ? await ctx.readVersion(found, verify.args) : null;
   if (tool && verify.args.includes("--version") && !version) {
     return { id: `tools.${tool.id}`, title, state: "error", detail: `${tildify(found, ctx.home)}는 있지만 실행 검증에 실패했습니다. Node·PATH 등 실행 의존성을 확인하세요` };
   }
   return { id: `tools.${tool?.id ?? command}`, title, state: "ok", detail: version ? `${version} · ${tildify(found, ctx.home)}` : tildify(found, ctx.home) };
+}
+
+async function findKnownLocation(command: "agy", env: NodeJS.ProcessEnv): Promise<string | null> {
+  for (const candidate of knownInstallLocations(command, process.platform, env)) {
+    if (await exists(candidate)) return candidate;
+  }
+  return null;
+}
+
+async function checkOptionalAgy(ctx: DoctorContext, manifests: Manifests): Promise<DoctorCheck | null> {
+  // manifest에 이미 agy가 등록되어 있으면 기본 toolCheck가 검사한다.
+  if (manifests.tools.some((tool) => tool.id === "agy")) return null;
+  const found = (await ctx.findExecutable("agy")) ?? (await findKnownLocation("agy", ctx.env));
+  if (!found) {
+    return {
+      id: "tools.agy",
+      title: "Antigravity CLI (선택)",
+      state: "info",
+      detail: "설치되지 않음 — 선택 CLI (PATH 또는 %LOCALAPPDATA%\\agy\\bin\\agy.exe)",
+    };
+  }
+  const version = await ctx.readVersion(found, ["--version"]);
+  if (!version) {
+    return {
+      id: "tools.agy",
+      title: "Antigravity CLI (선택)",
+      state: "error",
+      detail: `${tildify(found, ctx.home)}는 있지만 실행 검증(--version)에 실패했습니다`,
+    };
+  }
+  return {
+    id: "tools.agy",
+    title: "Antigravity CLI (선택)",
+    state: "ok",
+    detail: `${version} · ${tildify(found, ctx.home)}`,
+  };
 }
 
 /** 전용 카드가 따로 검사하는 도구. 나머지 tools 항목은 툴체인 카드가 맡는다 — install step도 툴체인 섹션에 둔다. */
@@ -212,6 +250,7 @@ async function checkToolchain(ctx: DoctorContext, manifests: Manifests): Promise
         ? toolCheck(ctx, tool, tool.id)
         : { id: `tools.${tool.id}`, title: tool.name, state: "skipped", detail: `프로필 ${tool.profiles.join("·")}` },
     );
+  const optionalAgy = checkOptionalAgy(ctx, manifests);
   const packages = Promise.all(
     manifests.packages.map(async (entry): Promise<DoctorCheck> => {
       const id = `packages.${entry.source}.${entry.id}`;
@@ -237,7 +276,8 @@ async function checkToolchain(ctx: DoctorContext, manifests: Manifests): Promise
         : { id, title, state: "missing", detail: `PATH에서 ${entry.bin}을(를) 찾지 못했습니다` };
     }),
   );
-  return [...(await packages), ...(await Promise.all(tools))];
+  const agyCheck = await optionalAgy;
+  return [...(await packages), ...(await Promise.all(tools)), ...(agyCheck ? [agyCheck] : [])];
 }
 
 /**
