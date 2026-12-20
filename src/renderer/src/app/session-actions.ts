@@ -272,7 +272,14 @@ export function createSessionActions(context: SessionContext) {
     // 이어서 할 세션(🔒)은 한 번 더 묻는다. 눌린 뒤에 표시가 바뀌었을 수 있어 최신 목록에서 다시 읽는다.
     const latest = sessions.find((candidate) => candidate.id === session.id) ?? session;
     if (latest.followUp === "continue") {
-      const confirmed = await confirm({ title: "이어서 할 세션입니다. 삭제할까요?", confirmLabel: "삭제", danger: true });
+      const agentLabel = findAgent(agents, latest.kind)?.label ?? latest.kind;
+      const customName = latest.name?.trim() || latest.title?.trim() || null;
+      const targetName = customName && customName !== agentLabel ? `${agentLabel} · ${customName}` : agentLabel;
+      const confirmed = await confirm({
+        title: `${targetName} — 이어서 할 세션입니다. 삭제할까요?`,
+        confirmLabel: "삭제",
+        danger: true,
+      });
       if (!confirmed) return;
     }
     await whilePending(async () => {

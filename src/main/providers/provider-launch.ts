@@ -33,6 +33,7 @@ function requireExecutable(value: string | null | undefined, label: string): str
 const TOOL_SHELL_COMMANDS: Record<ToolCommand, string> = {
   "claude-update": "claude update",
   "codex-update": "codex update",
+  "agy-update": "agy update",
 };
 
 /**

@@ -40,8 +40,22 @@ export function DeliveryPanel({ hidden, sessions, onFocusSession }: {
     } catch (cause) { setError(String(cause)); }
     finally { setBusy(false); }
   };
+  const heldCount = records.filter(record => record.state === "held").length;
+  const sendAll = async () => {
+    setBusy(true); setError(null);
+    try {
+      await window.multiCliWork.deliveries.sendAll();
+      const list = await window.multiCliWork.deliveries.list();
+      setRecords(list);
+      setEditing(null);
+    } catch (cause) { setError(String(cause)); }
+    finally { setBusy(false); }
+  };
   return <section className="delivery-panel" hidden={hidden} aria-label="보류 메시지 관리">
-    <header><h2>메시지 전달</h2><p>모든 폴더 · 보류 {records.filter(record => record.state === "held").length}개 · 전달됨은 CLI의 실행 완료를 뜻하지 않습니다.</p></header>
+    <header>
+      <div><h2>메시지 전달</h2><p>모든 폴더 · 보류 {heldCount}개 · 전달됨은 CLI의 실행 완료를 뜻하지 않습니다.</p></div>
+      {heldCount > 0 ? <button type="button" className="text-button compact" disabled={busy} title="보류 중인 모든 메시지의 응답 중 대기만 해제합니다. 사용자 입력·승인·대화상자 보호는 유지됩니다." onClick={() => void sendAll()}>모두 지금 전달</button> : null}
+    </header>
     {error ? <p role="alert">{error}</p> : null}
     {records.length === 0 ? <p>보류하거나 전달한 메시지가 없습니다.</p> : null}
     <ol className="delivery-list">{[...records.filter(record => record.state === "held"), ...records.filter(record => record.state !== "held").reverse()].map(record => {

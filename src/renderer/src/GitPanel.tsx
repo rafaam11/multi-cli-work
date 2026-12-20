@@ -15,6 +15,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { isImeComposing } from "./ime";
 import { PullRequestPanel } from "./PullRequestPanel";
 import { errorMessage } from "./ipc-error";
 
@@ -304,7 +305,7 @@ export function GitPanel({
                       value={newBranchName}
                       onChange={(event) => setNewBranchName(event.target.value)}
                       onKeyDown={(event) => {
-                        if (event.key === "Enter") createBranch();
+                        if (event.key === "Enter" && !isImeComposing(event)) createBranch();
                       }}
                     />
                     <button

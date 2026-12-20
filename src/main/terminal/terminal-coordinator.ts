@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import fs from "node:fs/promises";
 import path from "node:path";
 import { type AgentDefinition, type AgentId, isTranscriptTitleSource } from "../../shared/agent-types";
 import {
@@ -174,6 +175,8 @@ export interface TerminalCoordinatorOptions {
   logFlushMs?: number;
   /** 없으면 켬 — 설정 도입 전과 동일. 꺼지면 lazy auto-resume만 죽고 수동 재개는 그대로다. */
   autoResumeEnabled?(): boolean;
+  /** Shell OSC cwd 검증용 디렉터리 존재 확인. 테스트에서 주입할 수 있다. */
+  isDirectory?(dirPath: string): Promise<boolean>;
   /**
    * Whether the provider saved this conversation, so it can be resumed. Absent, or for a provider
    * whose transcripts we cannot locate, every conversation is taken to exist.
@@ -431,17 +434,30 @@ export class TerminalCoordinator {
     // resuming it at the project root would put the agent in the wrong tree.
     // Maintenance sessions have no project, so their recorded cwd is authoritative.
     let cwd = saved.cwd;
+    let baseRoot: string | null = null;
     if (saved.worktreeId !== undefined) {
       const worktree = await this.requireWorktree(saved.worktreeId, saved.projectId);
+      baseRoot = worktree.path;
       cwd = worktree.path;
     } else if (saved.projectId !== null) {
       const project = await this.options.getProject(saved.projectId);
       if (!project) throw new Error(`Unknown project: ${saved.projectId}`);
+      baseRoot = project.rootPath;
       cwd = project.rootPath;
     }
     // Claude saves nothing before the first prompt, so `--resume` of a session closed before one
     // exits with "No conversation found" — on every retry. There is nothing to lose: start it fresh,
     // under the session id unless an earlier conversation (one /clear left behind) already holds it.
+    if (
+      baseRoot !== null &&
+      this.isPlainShell(saved) &&
+      saved.cwd !== baseRoot &&
+      path.isAbsolute(saved.cwd) &&
+      this.isPathInside(baseRoot, saved.cwd) &&
+      (await this.isExistingDirectory(saved.cwd))
+    ) {
+      cwd = saved.cwd;
+    }
     let resumeConversationId = saved.providerConversationId;
     let newConversationId: string | undefined;
     const hasConversation = this.options.hasProviderConversation;
@@ -1366,10 +1382,20 @@ export class TerminalCoordinator {
     const view = this.views.get(event.sessionId);
     if (!view || this.launchingSessionIds.has(event.sessionId)) {
       // A title is repeated with every later report, so one that arrives mid-launch is not kept.
-      if (this.launchingSessionIds.has(event.sessionId) && event.type !== "title") {
+      if (this.launchingSessionIds.has(event.sessionId) && event.type !== "title" && event.type !== "cwd") {
         const pending = this.pendingWorkerEvents.get(event.sessionId);
         if (event.type === "exit" || pending?.type !== "exit") this.pendingWorkerEvents.set(event.sessionId, event);
       }
+      return;
+    }
+    if (event.type === "cwd") {
+      if (!this.isPlainShell(view)) return;
+      if (!path.isAbsolute(event.cwd) || event.cwd === view.cwd) return;
+      if (!(await this.isExistingDirectory(event.cwd))) return;
+      view.cwd = event.cwd;
+      view.updatedAt = this.options.now();
+      await this.persistView(view);
+      this.publish({ type: "workspace", sessionId: view.id, session: { ...view } });
       return;
     }
     if (view && event.type === "title") {
@@ -1419,6 +1445,20 @@ export class TerminalCoordinator {
       const event: TerminalWorkerEvent = { type: "status", sessionId: view.id, status: "error" };
       this.publish(event);
     }
+  }
+
+  private isPlainShell(session: Pick<TerminalSessionView, "kind" | "tool">): boolean {
+    return (session.kind === "powershell" || session.kind === "bash") && !session.tool;
+  }
+
+  private isPathInside(root: string, target: string): boolean {
+    const rel = path.relative(path.resolve(root), path.resolve(target));
+    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  }
+
+  private async isExistingDirectory(dirPath: string): Promise<boolean> {
+    if (this.options.isDirectory) return this.options.isDirectory(dirPath);
+    return fs.stat(dirPath).then((stat) => stat.isDirectory(), () => false);
   }
 
   private handleDataEvent(event: Extract<TerminalWorkerEvent, { type: "data" }>): void {

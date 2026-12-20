@@ -37,6 +37,10 @@ const api: MultiCliWorkApi = {
     edit: (id, text) => ipcRenderer.invoke("deliveries:edit", id, text),
     drop: (id) => ipcRenderer.invoke("deliveries:drop", id),
     sendNow: (id) => ipcRenderer.invoke("deliveries:send-now", id),
+    sendAll: (sessionId) =>
+      sessionId === undefined
+        ? ipcRenderer.invoke("deliveries:send-all")
+        : ipcRenderer.invoke("deliveries:send-all", sessionId),
     move: (id, direction) => ipcRenderer.invoke("deliveries:move", id, direction),
   },
   platform: process.platform,
@@ -146,9 +150,12 @@ const api: MultiCliWorkApi = {
   workspaceFiles: {
     listDirectory: (target, relativePath) =>
       ipcRenderer.invoke("workspace-files:list-directory", target, relativePath),
+    search: (target, query) => ipcRenderer.invoke("workspace-files:search", target, query),
     readFile: (target, relativePath) => ipcRenderer.invoke("workspace-files:read-file", target, relativePath),
-    writeFile: (target, relativePath, content) =>
-      ipcRenderer.invoke("workspace-files:write-file", target, relativePath, content),
+    writeFile: (target, relativePath, content, options) =>
+      options === undefined
+        ? ipcRenderer.invoke("workspace-files:write-file", target, relativePath, content)
+        : ipcRenderer.invoke("workspace-files:write-file", target, relativePath, content, options),
     openEntry: (target, relativePath, options) =>
       ipcRenderer.invoke("workspace-files:open-entry", target, relativePath, options),
     absolutePath: (target, relativePath) => ipcRenderer.invoke("workspace-files:absolute-path", target, relativePath),

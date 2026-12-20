@@ -84,6 +84,7 @@ export const KEYMAP_ACTIONS: readonly KeymapAction[] = [
   action("notifications.snooze", "알림 1시간 끄기/다시 켜기", "세션", null),
   action("tools.claude-update", "Claude Code 업데이트", "세션", null),
   action("tools.codex-update", "Codex 업데이트", "세션", null),
+  action("tools.agy-update", "Antigravity 업데이트", "세션", null),
   action("tools.edit-agents", "에이전트 추가", "세션", null),
   // 이동 — 키와 팔레트로만. 메뉴에 올리기엔 너무 잘다.
   ...Array.from({ length: 9 }, (_, index) =>

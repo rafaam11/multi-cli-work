@@ -233,7 +233,7 @@ test.describe.serial("Multi CLI Work desktop", () => {
       fs.mkdir(path.join(tempRoot, "registry"), { recursive: true }),
       fs.mkdir(path.join(tempRoot, "codex-sessions"), { recursive: true }),
     ]);
-    // A Codex session log with a rate-limit reading, for the title bar's usage gauge.
+    // A Codex session log with a rate-limit reading, for the sidebar's usage gauge.
     const codexDay = path.join(tempRoot, "codex-sessions", "2026", "10", "09");
     await fs.mkdir(codexDay, { recursive: true });
     await fs.writeFile(
@@ -1837,14 +1837,26 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await expect(header.getByRole("progressbar", { name: "진행률" })).toHaveCount(0);
   });
 
-  test("shows Codex subscription usage in the title bar from its session log", async () => {
+  test("shows Codex subscription usage in the left sidebar from its session log", async () => {
     // No Claude login in this sandbox, so only Codex has figures — 91% of five hours, 40% of the week.
-    const gauge = page.getByRole("button", { name: /^구독 사용량: Codex 5시간 91% · 주간 40%$/ });
+    const gauge = page.locator(".project-sidebar").getByRole("button", { name: /^구독 사용량: Codex 5시간 91% · 주간 40%$/ });
     await expect(gauge).toBeVisible();
+    await expect(page.locator(".title-bar").getByRole("button", { name: /^구독 사용량:/ })).toHaveCount(0);
     await expect(gauge.locator(".usage-ring")).toHaveCount(2);
     await expect(gauge.locator(".usage-ring").first()).toHaveAttribute("data-level", "high");
+    const gaugeBox = await gauge.boundingBox();
+    const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    expect(gaugeBox).not.toBeNull();
+    expect(gaugeBox!.y).toBeGreaterThan(viewport.height / 2);
     await gauge.click();
     const popover = page.getByRole("dialog", { name: "구독 사용량" });
+    await expect(popover).toBeVisible();
+    const box = await popover.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.x).toBeGreaterThanOrEqual(0);
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
     const codex = popover.getByRole("region", { name: "Codex 사용량" });
     await expect(codex).toContainText("pro");
     // The reset was set an hour ahead in beforeAll; however long the suite took to get here, it is

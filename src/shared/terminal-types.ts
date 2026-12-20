@@ -11,7 +11,7 @@ export const DEFAULT_TERMINAL_SIZE = { cols: 80, rows: 24 } as const;
  */
 export type TerminalKind = AgentId;
 /** Maintenance commands that run in a session which belongs to no folder. */
-export type ToolCommand = "claude-update" | "codex-update";
+export type ToolCommand = "claude-update" | "codex-update" | "agy-update";
 /**
  * A progress report from the session (ConEmu `OSC 9;4`, also emitted by Windows Terminal-aware
  * tools and Claude Code) or from `jk progress`. `value` is 0–100, or null when there is none.
@@ -99,6 +99,8 @@ export type TerminalWorkerEvent = (
   | { type: "title"; sessionId: string; title: string }
   // The PTY took this size. Only the session log needs it, to record it in order with the output.
   | { type: "size"; sessionId: string; cols: number; rows: number }
+  // Shell-only OSC 9;9 / OSC 7 working directory update. Main validates and persists it.
+  | { type: "cwd"; sessionId: string; cwd: string }
 ) & { generation?: string };
 
 /**
@@ -107,7 +109,7 @@ export type TerminalWorkerEvent = (
  * itself (a lazy auto-resume in the split pane, a jk-coding-cli spawn) so its list stays complete.
  */
 export type TerminalEvent =
-  | Exclude<TerminalWorkerEvent, { type: "size" }>
+  | Exclude<TerminalWorkerEvent, { type: "size" | "cwd" }>
   | { type: "title"; sessionId: string; title: string }
   | { type: "created"; sessionId: string; session: TerminalSessionView }
   // The session is gone for good — removed here, from a folder teardown, or by a remote client.

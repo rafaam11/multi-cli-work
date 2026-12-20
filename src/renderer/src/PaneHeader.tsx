@@ -346,7 +346,7 @@ export function PaneHeader({
               onClick={onStop}
               disabled={pendingAction}
               aria-label="세션 중지"
-              title="세션 중지"
+              title={`${label} 중지`}
             >
               <CircleStop size={13} />
             </button>
@@ -359,7 +359,7 @@ export function PaneHeader({
             onClick={onRemove}
             disabled={pendingAction}
             aria-label="세션 제거"
-            title="세션 제거 (스크롤백까지 삭제)"
+            title={`${label} 제거 (스크롤백까지 삭제)`}
           >
             <Trash2 size={13} />
           </button>

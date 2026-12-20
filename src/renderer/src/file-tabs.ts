@@ -25,6 +25,10 @@ export interface OpenFileTab {
   loadError: string | null;
   saveError: string | null;
   truncated: boolean;
+  /** Last known disk mtime from read/save — used to detect external edits before overwriting. */
+  mtimeMs?: number | null;
+  /** True when the last save was rejected because the file changed on disk. */
+  saveConflict?: boolean;
 }
 
 /**

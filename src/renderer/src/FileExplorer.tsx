@@ -1,9 +1,11 @@
 import type { GitPanelData } from "@shared/api-types";
 import type { FileExplorerTarget, FileTreeEntry, WorkspaceChangedPaths } from "@shared/file-explorer-types";
-import { ChevronDown, ChevronRight, Eraser, FolderOpen, RefreshCw, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, Eraser, FolderOpen, RefreshCw, Search, TriangleAlert, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent } from "react";
 import { FileIcon, FolderIcon } from "./file-icons";
 import { fileExtensionOf } from "./file-tabs";
+import { resolveCompactFolder } from "./file-tree-compact";
+import { isImeComposing } from "./ime";
 import {
   buildChangeOverlay,
   changeOriginLabel,
@@ -31,6 +33,8 @@ export interface FileExplorerProps {
   selectedRelativePath: string | null;
   /** Greys out "VS Code로 열기" when no editor was found, exactly as the folder menu does. */
   vscodeAvailable: boolean;
+  /** Folds chains of single-child directories into one row (`a/b/c`). */
+  compactFolders?: boolean;
   /** A double-click or Enter on a file: the settings decide where it opens. */
   onOpenFile(entry: FileTreeEntry): void;
   /** Opens the entry in an in-app document pane, whatever the settings' default is. */
@@ -212,6 +216,7 @@ function DirectoryChildren({
 interface TreeNodeSharedProps {
   expandedDirs: Set<string>;
   childrenByDir: Record<string, DirectoryState>;
+  compactFolders: boolean;
   selectedRelativePath: string | null;
   git: FileTreeGitOverlay;
   changes: FileTreeChangeOverlay;
@@ -220,6 +225,7 @@ interface TreeNodeSharedProps {
   onToggleDir(relativePath: string): void;
   onSelectFile(relativePath: string): void;
   onOpenFile(entry: FileTreeEntry): void;
+  onRequestDelete(entry: FileTreeEntry): void;
   onOpenMenu(event: ReactMouseEvent, entry: FileTreeEntry): void;
   onSubmitEdit(name: string): void;
   onCancelEdit(): void;
@@ -230,6 +236,7 @@ function TreeNode({
   depth,
   expandedDirs,
   childrenByDir,
+  compactFolders,
   selectedRelativePath,
   git,
   changes,
@@ -238,51 +245,59 @@ function TreeNode({
   onToggleDir,
   onSelectFile,
   onOpenFile,
+  onRequestDelete,
   onOpenMenu,
   onSubmitEdit,
   onCancelEdit,
 }: TreeNodeSharedProps & { entry: FileTreeEntry; depth: number }) {
-  const isDirectory = entry.kind === "directory";
-  const expanded = isDirectory && expandedDirs.has(entry.relativePath);
-  const selected = !isDirectory && selectedRelativePath === entry.relativePath;
-  const renaming = editing?.mode === "rename" && editing.entry.relativePath === entry.relativePath;
+  const editingGuard = editing
+    ? { mode: editing.mode, targetPath: editing.mode === "create" ? editing.parentRelativePath : editing.entry.relativePath }
+    : null;
+  const compact = resolveCompactFolder(entry, childrenByDir, compactFolders, editingGuard);
+  const targetEntry = compact.leaf;
+  const isDirectory = targetEntry.kind === "directory";
+  const expanded = isDirectory && expandedDirs.has(targetEntry.relativePath);
+  const selected = !isDirectory && selectedRelativePath === targetEntry.relativePath;
+  const renaming = editing?.mode === "rename" && editing.entry.relativePath === targetEntry.relativePath;
   const rowClass = [
     "file-tree-row",
     selected ? "selected" : "",
-    menuTargetPath === entry.relativePath ? "menu-target" : "",
-    gitRowClass(git, entry.relativePath, entry.kind) ?? "",
-    changeRowClass(changes, entry.relativePath, entry.kind) ?? "",
-    freshRowClass(changes, entry.relativePath, entry.kind, expanded) ?? "",
+    menuTargetPath === targetEntry.relativePath ? "menu-target" : "",
+    gitRowClass(git, targetEntry.relativePath, targetEntry.kind) ?? "",
+    changeRowClass(changes, targetEntry.relativePath, targetEntry.kind) ?? "",
+    freshRowClass(changes, targetEntry.relativePath, targetEntry.kind, expanded) ?? "",
   ]
     .filter(Boolean)
     .join(" ");
   // Color alone never carries the meaning — the exact-match origin (not the folder rollup) also
   // goes into the row's title, alongside the plain file name.
-  const changeOrigin = changes.originByPath.get(entry.relativePath);
-  const rowTitle = changeOrigin ? `${entry.name} · ${changeOriginLabel(changeOrigin)}` : entry.name;
+  const changeOrigin = changes.originByPath.get(targetEntry.relativePath);
+  const rowTitle = changeOrigin ? `${compact.displayName} · ${changeOriginLabel(changeOrigin)}` : compact.displayName;
   return (
     <li>
       {renaming ? (
-        <FileTreeNameInput kind={entry.kind} initialName={entry.name} onSubmit={onSubmitEdit} onCancel={onCancelEdit} />
+        <FileTreeNameInput kind={targetEntry.kind} initialName={targetEntry.name} onSubmit={onSubmitEdit} onCancel={onCancelEdit} />
       ) : (
         <button
           type="button"
           className={rowClass}
           // A folder opens on one click, as in VS Code; a file only gets selected, and opens on a
           // double-click or Enter, as in the Windows file explorer.
-          onClick={() => (isDirectory ? onToggleDir(entry.relativePath) : onSelectFile(entry.relativePath))}
-          onDoubleClick={isDirectory ? undefined : () => onOpenFile(entry)}
-          onKeyDown={
-            isDirectory
-              ? undefined
-              : (event) => {
-                  if (event.key !== "Enter") return;
-                  // Without this the button's own Enter would also fire the select-only click.
-                  event.preventDefault();
-                  onOpenFile(entry);
-                }
-          }
-          onContextMenu={(event) => onOpenMenu(event, entry)}
+          onClick={() => (isDirectory ? onToggleDir(targetEntry.relativePath) : onSelectFile(targetEntry.relativePath))}
+          onDoubleClick={isDirectory ? undefined : () => onOpenFile(targetEntry)}
+          onKeyDown={(event) => {
+            if (event.key === "Delete" && !editing) {
+              event.preventDefault();
+              onRequestDelete(targetEntry);
+              return;
+            }
+            if (!isDirectory && event.key === "Enter" && !isImeComposing(event)) {
+              // Without this the button's own Enter would also fire the select-only click.
+              event.preventDefault();
+              onOpenFile(targetEntry);
+            }
+          }}
+          onContextMenu={(event) => onOpenMenu(event, targetEntry)}
           title={rowTitle}
         >
           {isDirectory ? (
@@ -293,20 +308,21 @@ function TreeNode({
             <span className="file-tree-toggle" aria-hidden="true" />
           )}
           {isDirectory ? (
-            <FolderIcon name={entry.name} open={expanded} size={16} />
+            <FolderIcon name={targetEntry.name} open={expanded} size={16} />
           ) : (
-            <FileIcon name={entry.name} extension={entry.extension} size={16} />
+            <FileIcon name={targetEntry.name} extension={targetEntry.extension} size={16} />
           )}
-          <span className="file-tree-name">{entry.name}</span>
+          <span className="file-tree-name">{compact.displayName}</span>
         </button>
       )}
       {isDirectory && expanded ? (
         <DirectoryChildren
-          state={childrenByDir[entry.relativePath]}
+          state={childrenByDir[targetEntry.relativePath]}
           depth={depth + 1}
-          dirPath={entry.relativePath}
+          dirPath={targetEntry.relativePath}
           expandedDirs={expandedDirs}
           childrenByDir={childrenByDir}
+          compactFolders={compactFolders}
           selectedRelativePath={selectedRelativePath}
           git={git}
           changes={changes}
@@ -315,6 +331,7 @@ function TreeNode({
           onToggleDir={onToggleDir}
           onSelectFile={onSelectFile}
           onOpenFile={onOpenFile}
+          onRequestDelete={onRequestDelete}
           onOpenMenu={onOpenMenu}
           onSubmitEdit={onSubmitEdit}
           onCancelEdit={onCancelEdit}
@@ -331,6 +348,7 @@ export function FileExplorer({
   unavailableReason = null,
   selectedRelativePath,
   vscodeAvailable,
+  compactFolders = true,
   onOpenFile,
   onOpenFileInApp,
   onOpenFileExternal,
@@ -346,6 +364,12 @@ export function FileExplorer({
   const [editing, setEditing] = useState<EditingState | null>(null);
   const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchResults, setSearchResults] = useState<FileTreeEntry[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchGeneration = useRef(0);
   /** The file a single click selected; it outranks the open tab until another target is shown. */
   const [clicked, setClicked] = useState<{ targetKey: string; relativePath: string } | null>(null);
   const directoryRequestGenerations = useRef(new Map<string, number>());
@@ -394,6 +418,19 @@ export function FileExplorer({
       if (changed || !background) {
         directoryCache.current = { ...directoryCache.current, [relativePath]: entries };
         setChildrenByDir((current) => ({ ...current, [relativePath]: entries }));
+      }
+      if (compactFolders && relativePath !== "" && entries.length === 1 && entries[0].kind === "directory") {
+        const only = entries[0];
+        const depth = only.relativePath.split("/").length;
+        if (depth <= 12 && !directoryCache.current[only.relativePath]) {
+          setExpandedDirs((current) => {
+            if (current.has(only.relativePath)) return current;
+            const next = new Set(current);
+            next.add(only.relativePath);
+            return next;
+          });
+          void loadDirectory(loadTarget, only.relativePath, background);
+        }
       }
       return changed;
     } catch (error) {
@@ -657,12 +694,86 @@ export function FileExplorer({
       });
   };
 
+  useEffect(() => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchResults([]);
+    setSearchLoading(false);
+    searchGeneration.current += 1;
+  }, [renderedTargetKey]);
+
+  useEffect(() => {
+    if (!searchOpen || !target) return;
+    const trimmed = searchQuery.trim();
+    const generation = ++searchGeneration.current;
+    if (!trimmed) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      return;
+    }
+    setSearchLoading(true);
+    const timer = window.setTimeout(() => {
+      window.multiCliWork.workspaceFiles
+        .search(target, trimmed)
+        .then((results) => {
+          if (searchGeneration.current === generation) {
+            setSearchResults(results);
+            setSearchLoading(false);
+          }
+        })
+        .catch(() => {
+          if (searchGeneration.current === generation) {
+            setSearchResults([]);
+            setSearchLoading(false);
+          }
+        });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [searchOpen, searchQuery, target]);
+
+  const openSearch = () => {
+    if (!target) return;
+    setSearchOpen(true);
+    requestAnimationFrame(() => {
+      searchInputRef.current?.focus();
+      searchInputRef.current?.select();
+    });
+  };
+
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setSearchQuery("");
+    setSearchResults([]);
+    setSearchLoading(false);
+    searchGeneration.current += 1;
+  };
+
   if (hidden) return null;
 
   return (
-    <div className="file-explorer-body">
+    <div
+      className="file-explorer-body"
+      onKeyDown={(event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "f") {
+          event.preventDefault();
+          event.stopPropagation();
+          openSearch();
+        }
+      }}
+    >
       <div className="section-heading">
         <span>{targetLabel ?? "파일 탐색기"}</span>
+        <button
+          className="icon-button"
+          type="button"
+          onClick={() => (searchOpen ? closeSearch() : openSearch())}
+          disabled={!target}
+          aria-label="파일 검색"
+          aria-pressed={searchOpen}
+          title="파일 검색 (Ctrl+F)"
+        >
+          <Search size={16} />
+        </button>
         <button
           className="icon-button"
           type="button"
@@ -709,9 +820,68 @@ export function FileExplorer({
           </button>
         </div>
       ) : null}
+      {searchOpen && target ? (
+        <div className="file-search-bar" role="search" aria-label="파일 이름 검색">
+          <input
+            ref={searchInputRef}
+            type="search"
+            className="text-field"
+            aria-label="파일 이름 검색"
+            placeholder="파일 이름 검색…"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                closeSearch();
+              } else if (event.key === "Enter" && !isImeComposing(event) && searchResults[0]) {
+                event.preventDefault();
+                onOpenFile(searchResults[0]);
+              }
+            }}
+          />
+          <button type="button" className="icon-button" onClick={closeSearch} aria-label="파일 검색 닫기" title="닫기 (Esc)">
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
       {!target ? (
         <div className="sidebar-empty">
           <span>{unavailableReason ?? "폴더를 선택하면 파일을 볼 수 있습니다"}</span>
+        </div>
+      ) : searchOpen && searchQuery.trim() ? (
+        <div className="file-tree file-search-results" role="listbox" aria-label="파일 검색 결과">
+          {searchLoading ? (
+            <div className="sidebar-state">
+              <RefreshCw className="spin" size={14} />
+              <span>검색 중</span>
+            </div>
+          ) : searchResults.length === 0 ? (
+            <div className="sidebar-empty">
+              <span>일치하는 파일이 없습니다</span>
+            </div>
+          ) : (
+            <ul className="file-tree-list">
+              {searchResults.map((entry) => {
+                const parent = parentRelativePathOf(entry.relativePath);
+                return (
+                  <li key={entry.relativePath}>
+                    <button
+                      type="button"
+                      className="file-tree-row file-search-row"
+                      onClick={() => onOpenFile(entry)}
+                      title={entry.relativePath}
+                    >
+                      <FileIcon name={entry.name} extension={entry.extension} size={16} />
+                      <span className="file-tree-name">{entry.name}</span>
+                      {parent ? <span className="file-search-path">{parent}</span> : null}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
       ) : (
         <div
@@ -726,6 +896,7 @@ export function FileExplorer({
             dirPath=""
             expandedDirs={expandedDirs}
             childrenByDir={childrenByDir}
+            compactFolders={compactFolders}
             selectedRelativePath={
               clicked && clicked.targetKey === renderedTargetKey ? clicked.relativePath : selectedRelativePath
             }
@@ -736,6 +907,7 @@ export function FileExplorer({
             onToggleDir={toggleDir}
             onSelectFile={(relativePath) => setClicked({ targetKey: renderedTargetKey, relativePath })}
             onOpenFile={onOpenFile}
+            onRequestDelete={requestDelete}
             onOpenMenu={openMenu}
             onSubmitEdit={submitEdit}
             onCancelEdit={() => setEditing(null)}

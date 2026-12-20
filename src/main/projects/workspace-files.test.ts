@@ -16,6 +16,7 @@ import {
   renameWorkspaceEntry,
   resolveTerminalPath,
   resolveWorkspaceEntryPath,
+  searchWorkspaceFiles,
   trashWorkspaceEntry,
   workspaceEntryName,
   writeWorkspaceFile,
@@ -77,7 +78,14 @@ describe("listWorkspaceDirectory", () => {
 describe("readWorkspaceFile", () => {
   it("reads a text file as utf8", async () => {
     const result = await readWorkspaceFile(projectRoot, "readme.md");
-    expect(result).toEqual({ relativePath: "readme.md", encoding: "utf8", content: "# hello\n", truncated: false, sizeBytes: 8 });
+    expect(result).toEqual({
+      relativePath: "readme.md",
+      encoding: "utf8",
+      content: "# hello\n",
+      truncated: false,
+      sizeBytes: 8,
+      mtimeMs: expect.any(Number),
+    });
   });
 
   it("rejects an absolute path", async () => {
@@ -359,5 +367,55 @@ describe("resolveTerminalPath", () => {
     expect(await resolveTerminalPath(projectRoot, projectRoot, path.join(tempRoot, "secret.txt"))).toBeNull();
     expect(await resolveTerminalPath(projectRoot, projectRoot, "src")).toBeNull();
     expect(await resolveTerminalPath(projectRoot, projectRoot, "missing.ts")).toBeNull();
+  });
+});
+
+describe("writeWorkspaceFile conflict protection", () => {
+  it("writes when expectedMtimeMs matches and returns the updated mtimeMs", async () => {
+    const read = await readWorkspaceFile(projectRoot, "readme.md");
+    expect(typeof read.mtimeMs).toBe("number");
+    const saved = await writeWorkspaceFile(projectRoot, "readme.md", "# updated\n", {
+      expectedMtimeMs: read.mtimeMs,
+    });
+    expect(typeof saved.mtimeMs).toBe("number");
+    expect(await fs.readFile(path.join(projectRoot, "readme.md"), "utf8")).toBe("# updated\n");
+  });
+
+  it("rejects with MCW_FILE_CONFLICT when the file changed on disk, unless force is true", async () => {
+    const read = await readWorkspaceFile(projectRoot, "readme.md");
+    const target = path.join(projectRoot, "readme.md");
+    await fs.writeFile(target, "# edited by agent\n", "utf8");
+    const future = new Date((read.mtimeMs ?? Date.now()) + 5_000);
+    await fs.utimes(target, future, future);
+
+    await expect(
+      writeWorkspaceFile(projectRoot, "readme.md", "# stale editor\n", { expectedMtimeMs: read.mtimeMs }),
+    ).rejects.toThrow(/MCW_FILE_CONFLICT/);
+    expect(await fs.readFile(target, "utf8")).toBe("# edited by agent\n");
+
+    await writeWorkspaceFile(projectRoot, "readme.md", "# forced save\n", {
+      expectedMtimeMs: read.mtimeMs,
+      force: true,
+    });
+    expect(await fs.readFile(target, "utf8")).toBe("# forced save\n");
+  });
+});
+
+describe("searchWorkspaceFiles", () => {
+  it("finds matching files recursively, ranks exact filenames first, and skips .git and node_modules", async () => {
+    await fs.mkdir(path.join(projectRoot, "src", "nested"), { recursive: true });
+    await fs.mkdir(path.join(projectRoot, "node_modules", "pkg"), { recursive: true });
+    await fs.mkdir(path.join(projectRoot, ".git"), { recursive: true });
+    await fs.writeFile(path.join(projectRoot, "src", "nested", "target.ts"), "export const x = 1;\n", "utf8");
+    await fs.writeFile(path.join(projectRoot, "src", "target-helper.ts"), "export const y = 2;\n", "utf8");
+    await fs.writeFile(path.join(projectRoot, "node_modules", "pkg", "target.ts"), "ignored\n", "utf8");
+    await fs.writeFile(path.join(projectRoot, ".git", "target.ts"), "ignored\n", "utf8");
+
+    const results = await searchWorkspaceFiles(projectRoot, "target.ts");
+    expect(results.map((entry) => entry.relativePath)).toEqual(["src/nested/target.ts"]);
+
+    const broader = await searchWorkspaceFiles(projectRoot, "target");
+    expect(broader.map((entry) => entry.relativePath)).toEqual(["src/nested/target.ts", "src/target-helper.ts"]);
+    expect(await searchWorkspaceFiles(projectRoot, "   ")).toEqual([]);
   });
 });

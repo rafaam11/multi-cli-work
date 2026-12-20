@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { isImeComposing } from "../../ime";
 
 interface SearchBarProps {
   /** Ctrl+F를 다시 누를 때마다 늘어난다 — 이미 열려 있으면 입력 칸으로 돌아간다. */
@@ -42,7 +43,7 @@ export function SearchBar({ focusRequest, findNext, findPrevious, onClose }: Sea
           setMissed(false);
         }}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === "Enter" && !isImeComposing(event)) {
             event.preventDefault();
             find(event.shiftKey);
           } else if (event.key === "Escape") {

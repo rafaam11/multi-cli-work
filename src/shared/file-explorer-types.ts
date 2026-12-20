@@ -38,7 +38,20 @@ export interface WorkspaceFileContent {
   /** True when the file was larger than the preview cap and `content` was cut short. */
   truncated: boolean;
   sizeBytes: number;
+  /** Last modification time from `fs.stat` when read — used for optimistic conflict detection on save. */
+  mtimeMs?: number;
 }
+
+export interface WorkspaceFileWriteOptions {
+  expectedMtimeMs?: number;
+  force?: boolean;
+}
+
+export interface WorkspaceFileWriteResult {
+  mtimeMs: number;
+}
+
+export const WORKSPACE_FILE_CONFLICT_CODE = "MCW_FILE_CONFLICT";
 
 /** Extensions read as base64 and rendered with an <img>, in both the main-process reader and the renderer's category picker. */
 export const IMAGE_EXTENSIONS: readonly string[] = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "svg"];

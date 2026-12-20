@@ -90,6 +90,8 @@ export interface NotificationSettings {
   quietHours: QuietHours;
   /** 트레이·설정의 "1시간 끄기"가 정한 해제 시각(ISO). 지나면 저절로 풀린다. */
   snoozedUntil: string | null;
+  /** 데스크톱 알림을 꺼 둔 폴더(프로젝트) ID 목록. 사이드바 배지는 유지된다. */
+  mutedProjectIds: string[];
 }
 
 export interface ProjectCategorySetting {
@@ -137,6 +139,8 @@ export interface FileSettings {
   openWith: Record<string, FileOpenTarget>;
   /** 인앱으로 열 때 미리보기가 불가능한 파일을 OS 연결 프로그램으로 넘긴다. */
   unsupportedOpensWithOs: boolean;
+  /** 탐색기에서 자식이 폴더 하나뿐인 경로를 `a/b/c` 한 줄로 접어 보인다. */
+  compactFolders: boolean;
 }
 
 export function isFileOpenTarget(value: unknown): value is FileOpenTarget {
@@ -268,13 +272,14 @@ export interface AppSettingsPatch {
     statuses?: Partial<Record<NotifiableStatus, boolean>>;
     quietHours?: Partial<QuietHours>;
     snoozedUntil?: string | null;
+    mutedProjectIds?: string[];
   };
   /** 전체 교체 — 리매핑 UI는 항상 완전한 오버라이드 맵을 보낸다. 부분 병합이면 해제가 불가능하다. */
   keybindings?: Record<string, string | null>;
   /** categories·folderTemplates는 통째 교체 — 삭제·순서 변경은 부분 병합으로 표현할 수 없다. */
   projects?: { categories?: ProjectCategorySetting[]; defaultCategory?: string; folderTemplates?: ProjectFolderTemplate[] };
   /** `openWith`은 전체 교체 — keybindings와 같은 이유로, 부분 병합이면 항목 삭제가 불가능하다. */
-  files?: { defaultOpenWith?: FileOpenTarget; openWith?: Record<string, FileOpenTarget>; unsupportedOpensWithOs?: boolean };
+  files?: { defaultOpenWith?: FileOpenTarget; openWith?: Record<string, FileOpenTarget>; unsupportedOpensWithOs?: boolean; compactFolders?: boolean };
   /** 템플릿 목록은 통째 교체 — 삭제·순서 변경을 부분 병합으로 표현할 수 없다. */
   fanOut?: { templates?: FanOutTemplate[] };
   appearance?: Partial<AppearanceSettings>;
@@ -327,10 +332,11 @@ export const DEFAULT_SETTINGS: AppSettings = {
     statuses: { "awaiting-input": true, "awaiting-approval": true, exited: false, error: false },
     quietHours: { enabled: false, start: "22:00", end: "08:00" },
     snoozedUntil: null,
+    mutedProjectIds: [],
   },
   keybindings: {},
   projects: { categories: [...DEFAULT_PROJECT_CATEGORIES], defaultCategory: "기타", folderTemplates: defaultFolderTemplates() },
-  files: { defaultOpenWith: "os", openWith: {}, unsupportedOpensWithOs: true },
+  files: { defaultOpenWith: "os", openWith: {}, unsupportedOpensWithOs: true, compactFolders: true },
   fanOut: { templates: [] },
   appearance: { theme: "dark", effects: "rich", density: "comfortable", claudeTheme: true },
   remote: { enabled: false, port: DEFAULT_REMOTE_PORT },
@@ -630,6 +636,9 @@ export function parseSettings(value: unknown): AppSettings {
         typeof notifications.snoozedUntil === "string" && Number.isFinite(Date.parse(notifications.snoozedUntil))
           ? notifications.snoozedUntil
           : null,
+      mutedProjectIds: Array.isArray(notifications.mutedProjectIds)
+        ? [...new Set(notifications.mutedProjectIds.filter((id): id is string => typeof id === "string" && id.trim().length > 0))].slice(0, 500)
+        : [],
     },
     keybindings,
     projects: readProjectSettings(raw.projects, defaults.projects),
@@ -637,6 +646,7 @@ export function parseSettings(value: unknown): AppSettings {
       defaultOpenWith: isFileOpenTarget(files.defaultOpenWith) ? files.defaultOpenWith : defaults.files.defaultOpenWith,
       openWith,
       unsupportedOpensWithOs: readBoolean(files.unsupportedOpensWithOs, defaults.files.unsupportedOpensWithOs),
+      compactFolders: readBoolean(files.compactFolders, defaults.files.compactFolders),
     },
     fanOut: { templates: readFanOutTemplates(fanOut.templates) },
     appearance: {
@@ -699,6 +709,10 @@ export function mergeSettingsPatch(current: AppSettings, patch: AppSettingsPatch
         patch.notifications?.snoozedUntil !== undefined
           ? patch.notifications.snoozedUntil
           : current.notifications.snoozedUntil,
+      mutedProjectIds:
+        patch.notifications?.mutedProjectIds !== undefined
+          ? patch.notifications.mutedProjectIds
+          : current.notifications.mutedProjectIds,
     },
     keybindings: patch.keybindings ?? current.keybindings,
     projects: { ...current.projects, ...patch.projects },
@@ -706,6 +720,7 @@ export function mergeSettingsPatch(current: AppSettings, patch: AppSettingsPatch
       defaultOpenWith: patch.files?.defaultOpenWith ?? current.files.defaultOpenWith,
       openWith: patch.files?.openWith ?? current.files.openWith,
       unsupportedOpensWithOs: patch.files?.unsupportedOpensWithOs ?? current.files.unsupportedOpensWithOs,
+      compactFolders: patch.files?.compactFolders ?? current.files.compactFolders,
     },
     fanOut: { templates: patch.fanOut?.templates ?? current.fanOut.templates },
     appearance: { ...current.appearance, ...patch.appearance },

@@ -121,6 +121,7 @@ import {
   resolveTerminalPath,
   resolveWorkspaceEntryPath,
   resolveWorkspaceFilePath,
+  searchWorkspaceFiles,
   trashWorkspaceEntry,
   withinRoot,
   writeWorkspaceFile,
@@ -785,6 +786,10 @@ export async function createDesktopRuntime(
     },
     logError: (message, error) => console.error(message, error),
     notificationSettings: () => settingsService.current().notifications,
+    isSessionMuted: (sessionId) => {
+      const projectId = coordinator.list().find((candidate) => candidate.id === sessionId)?.projectId;
+      return projectId ? settingsService.current().notifications.mutedProjectIds.includes(projectId) : false;
+    },
   });
 
   // 모바일 컴패니언: 폰은 데스크톱 렌더러와 같은 코디네이터를 쓰는 두 번째 클라이언트다.
@@ -1038,6 +1043,7 @@ export async function createDesktopRuntime(
       },
       promptOpen: (sessionId) => pendingRequests.promptOpen(sessionId),
       inputCount: (sessionId) => pendingRequests.inputCount(sessionId),
+      markSeen: (sessionId) => attention.markSeen(sessionId),
       isSessionViewed: async (sessionId) => {
         const window = mainWindowState(host.getMainWindow());
         return window.visible && window.focused &&
@@ -1464,6 +1470,7 @@ export async function createDesktopRuntime(
     projectActions,
     workspaceFiles: {
       listDirectory: listWorkspaceDirectory,
+      searchFiles: searchWorkspaceFiles,
       readFile: readWorkspaceFile,
       writeFile: writeWorkspaceFile,
       openEntry: (rootPath, relativePath, options) =>
@@ -1676,6 +1683,12 @@ export async function createDesktopRuntime(
       const span = window.kind === "5h" ? "5시간" : window.kind === "weekly" ? "주간" : "사용량";
       const reset = window.resetsAt ? ` · ${new Date(window.resetsAt).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })} 초기화` : "";
       new Notification({ title: `${name} ${span} 한도 ${Math.round(window.usedPercent)}%`, body: `한도에 가까워졌습니다${reset}` }).show();
+    },
+    notifyReset: (provider, window) => {
+      if (!Notification.isSupported() || notificationsMuted(settingsService.current().notifications, new Date())) return;
+      const name = USAGE_PROVIDER_NAMES[provider] + (window.group ? ` ${window.group}` : "");
+      const span = window.kind === "5h" ? "5시간" : window.kind === "weekly" ? "주간" : "사용량";
+      new Notification({ title: `${name} ${span} 한도가 초기화되었습니다`, body: "다시 작업을 이어갈 수 있습니다." }).show();
     },
     store: {
       read: async () => parseUsageSnapshot(await fs.readFile(usageSnapshotPath, "utf8")),

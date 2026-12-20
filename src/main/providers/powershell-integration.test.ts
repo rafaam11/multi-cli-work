@@ -45,3 +45,21 @@ it.skipIf(process.platform !== "win32")("forwards pipeline input to a native CLI
     expect(JSON.parse(failure.stdout.trim())).toEqual({ success: false, code: 7 });
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }, 10_000);
+
+it.skipIf(process.platform !== "win32")("wraps prompt to emit OSC 9;9 with the current filesystem directory", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-shell-osc-"));
+  const sub = path.join(root, "nested");
+  await fs.mkdir(sub, { recursive: true });
+  try {
+    const script = await ensurePowerShellIntegration(root);
+    const { stdout } = await promisify(execFile)(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", `. '${script.replaceAll("'", "''")}'; Set-Location '${sub.replaceAll("'", "''")}'; prompt`],
+      { cwd: root, timeout: 10_000 },
+    );
+    const realSub = await fs.realpath(sub);
+    expect(stdout).toContain(`\u001b]9;9;${realSub}\u0007`);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}, 15_000);

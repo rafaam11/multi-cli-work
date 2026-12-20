@@ -1,5 +1,6 @@
 import { CaseSensitive, ChevronDown, ChevronUp, Regex, X } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { isImeComposing } from "../ime";
 import type { FindOptions } from "./graph-find";
 
 interface FindWidgetProps {
@@ -34,7 +35,7 @@ export function FindWidget({ options, onChange, invalid, count, current, partial
         if (event.key === "Escape") {
           event.stopPropagation();
           onClose();
-        } else if (event.key === "Enter" && event.target === input.current) {
+        } else if (event.key === "Enter" && event.target === input.current && !isImeComposing(event)) {
           event.preventDefault();
           onStep(event.shiftKey ? -1 : 1);
         }

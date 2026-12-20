@@ -1,5 +1,6 @@
 import { CaseSensitive, ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { isImeComposing } from "./ime";
 
 export interface TerminalSearchBarProps {
   /** Runs one step of the search and says whether anything matched. */
@@ -44,7 +45,7 @@ export function TerminalSearchBar({ onSearch, onClose }: TerminalSearchBarProps)
         onKeyDown={(event) => {
           // Every key stays in this field — none of them may leak into the pane's terminal.
           event.stopPropagation();
-          if (event.key === "Enter") {
+          if (event.key === "Enter" && !isImeComposing(event)) {
             event.preventDefault();
             step(event.shiftKey ? "previous" : "next");
           } else if (event.key === "Escape") {

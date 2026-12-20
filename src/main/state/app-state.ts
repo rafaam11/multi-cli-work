@@ -19,7 +19,7 @@ import { boundReplay } from "../../shared/terminal-replay";
 import { compactTerminalReplay } from "../../shared/compact-terminal-replay";
 import { tailOnUtf8Boundary } from "../utf8";
 
-const TOOL_COMMANDS: readonly ToolCommand[] = ["claude-update", "codex-update"];
+const TOOL_COMMANDS: readonly ToolCommand[] = ["claude-update", "codex-update", "agy-update"];
 const SESSION_KEYS = [
   "id",
   "projectId",

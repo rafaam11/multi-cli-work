@@ -1,6 +1,6 @@
 import type { ILink, Terminal } from "@xterm/xterm";
 import { describe, expect, it, vi } from "vitest";
-import { createFileLinkProvider } from "./terminal-link-provider";
+import { createFileLinkProvider, createWebLinkProvider, findWebUrls } from "./terminal-link-provider";
 
 /** A buffer of plain one-cell characters, each entry one row; `wrapped` marks rows continuing the previous. */
 function fakeTerminal(rows: Array<{ text: string; wrapped?: boolean }>): Terminal {
@@ -87,5 +87,37 @@ describe("createFileLinkProvider", () => {
     const resolve = vi.fn(async (candidate: string) => candidate === raw ? entry(candidate) : null);
     const links = await provide(terminal, createFileLinkProvider(terminal, { resolve, open: vi.fn() }), 1);
     expect(links?.map((link) => link.text)).toEqual([raw]);
+  });
+});
+
+describe("findWebUrls & createWebLinkProvider", () => {
+  it("finds GitHub and web URLs while trimming trailing punctuation and keeping balanced parens", () => {
+    const line =
+      "See (https://github.com/stablyai/orca/pull/123), https://en.wikipedia.org/wiki/Shell_(computing).";
+    expect(findWebUrls(line).map((m) => m.url)).toEqual([
+      "https://github.com/stablyai/orca/pull/123",
+      "https://en.wikipedia.org/wiki/Shell_(computing)",
+    ]);
+  });
+
+  it("opens a web URL on Ctrl+click and ignores plain clicks", async () => {
+    const url = "https://github.com/stablyai/orca/issues/42";
+    const terminal = fakeTerminal([{ text: `open ${url} now` }]);
+    const open = vi.fn();
+    const links = await provide(terminal, createWebLinkProvider(terminal, { open }), 1);
+    expect(links).toHaveLength(1);
+    const [link] = links!;
+    expect(link.text).toBe(url);
+
+    link.activate(new MouseEvent("click"), link.text);
+    expect(open).not.toHaveBeenCalled();
+
+    link.activate(new MouseEvent("click", { ctrlKey: true }), link.text);
+    expect(open).toHaveBeenCalledWith(url);
+
+    link.hover?.(new MouseEvent("mouseenter"), link.text);
+    expect(terminal.element!.title).toBe(`Ctrl+클릭으로 열기: ${url}`);
+    link.leave?.(new MouseEvent("mouseleave"), link.text);
+    expect(terminal.element!.title).toBe("");
   });
 });

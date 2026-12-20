@@ -49,6 +49,10 @@ export interface UsageServiceOptions {
   enabled(): boolean;
   notifyEnabled(): boolean;
   notify(provider: UsageProvider, window: UsageWindow): void;
+  /** 90% 경고를 보냈던 창이 초기화된 뒤 다시 여유로워졌을 때 한 번 알린다. */
+  notifyReset?(provider: UsageProvider, window: UsageWindow): void;
+  /** 테스트에서 현재 시각을 고정하려고 둔다. */
+  now?: () => number;
   /** The last snapshot, so the gauge has something to show right after a start. */
   store: { read(): Promise<UsageSnapshot | null>; write(snapshot: UsageSnapshot): Promise<void> };
 }
@@ -67,6 +71,10 @@ export class UsageService {
   private claudeBackoffMs = FIRST_BACKOFF_MS;
   private claudeRead = false;
   private readonly warned = new Set<string>();
+  private readonly warnedActive = new Map<
+    string,
+    { provider: UsageProvider; kind: UsageWindow["kind"]; group?: string; resetsAt: string | null }
+  >();
   private refreshing: Promise<UsageSnapshot> | null = null;
 
   constructor(private readonly options: UsageServiceOptions) {}
@@ -77,7 +85,15 @@ export class UsageService {
     // Saved figures already crossed are not news.
     for (const provider of USAGE_PROVIDERS) {
       for (const window of this.current[provider]?.windows ?? []) {
-        if (window.usedPercent >= WARN_AT_PERCENT) this.warned.add(this.warnKey(provider, window));
+        if (window.usedPercent >= WARN_AT_PERCENT) {
+          this.warned.add(this.warnKey(provider, window));
+          this.warnedActive.set(this.slotKey(provider, window), {
+            provider,
+            kind: window.kind,
+            group: window.group,
+            resetsAt: window.resetsAt,
+          });
+        }
       }
     }
     if (saved) this.publish();
@@ -103,7 +119,7 @@ export class UsageService {
   refresh(scheduled = false): Promise<UsageSnapshot> {
     if (this.refreshing) return this.refreshing;
     if (!this.options.enabled()) return Promise.resolve(this.current);
-    const now = Date.now();
+    const now = this.options.now?.() ?? Date.now();
     if (!scheduled && now - this.lastRefreshAt < MIN_REFRESH_MS) return Promise.resolve(this.current);
     this.lastRefreshAt = now;
     this.refreshing = this.read(now).finally(() => {
@@ -140,6 +156,7 @@ export class UsageService {
 
     const changed = JSON.stringify(next) !== JSON.stringify(this.current);
     this.current = next;
+    this.notifyOnReset(now);
     this.warnOnCrossing();
     if (changed) {
       this.publish();
@@ -148,14 +165,39 @@ export class UsageService {
     return next;
   }
 
+  private slotKey(provider: string, window: Pick<UsageWindow, "kind" | "group">): string {
+    return `${provider}:${window.group ? `${window.group}:` : ""}${window.kind}`;
+  }
+
   private warnKey(provider: string, window: UsageWindow): string {
-    return `${provider}:${window.group ? `${window.group}:` : ""}${window.kind}:${window.resetsAt ?? ""}`;
+    return `${this.slotKey(provider, window)}:${window.resetsAt ?? ""}`;
+  }
+
+  private notifyOnReset(now: number): void {
+    for (const [slot, prev] of [...this.warnedActive.entries()]) {
+      const latest = this.current[prev.provider]?.windows.find(
+        (window) => window.kind === prev.kind && (window.group ?? undefined) === prev.group,
+      );
+      if (!latest) continue;
+      const resetAtMs = prev.resetsAt !== null ? Date.parse(prev.resetsAt) : Number.NaN;
+      const resetPassed = Number.isFinite(resetAtMs) && resetAtMs <= now && latest.usedPercent < WARN_AT_PERCENT;
+      const droppedSignificantly = latest.usedPercent < 50 && (latest.resetsAt !== prev.resetsAt || prev.resetsAt === null);
+      if (!resetPassed && !droppedSignificantly) continue;
+      this.warnedActive.delete(slot);
+      if (this.options.notifyEnabled()) this.options.notifyReset?.(prev.provider, latest);
+    }
   }
 
   private warnOnCrossing(): void {
     for (const provider of USAGE_PROVIDERS) {
       for (const window of this.current[provider]?.windows ?? []) {
         if (window.usedPercent < WARN_AT_PERCENT) continue;
+        this.warnedActive.set(this.slotKey(provider, window), {
+          provider,
+          kind: window.kind,
+          group: window.group,
+          resetsAt: window.resetsAt,
+        });
         const key = this.warnKey(provider, window);
         if (this.warned.has(key)) continue;
         this.warned.add(key);

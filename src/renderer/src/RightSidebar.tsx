@@ -27,6 +27,7 @@ export interface RightSidebarProps {
   explorerUnavailableReason?: string | null;
   selectedRelativePath: string | null;
   vscodeAvailable: boolean;
+  compactFolders?: boolean;
   onOpenFile(entry: FileTreeEntry): void;
   onOpenFileInApp(entry: FileTreeEntry): void;
   onOpenFileExternal(entry: FileTreeEntry): void;
@@ -58,6 +59,7 @@ export function RightSidebar({
   explorerUnavailableReason = null,
   selectedRelativePath,
   vscodeAvailable,
+  compactFolders = true,
   onOpenFile,
   onOpenFileInApp,
   onOpenFileExternal,
@@ -153,6 +155,7 @@ export function RightSidebar({
           unavailableReason={explorerUnavailableReason}
           selectedRelativePath={selectedRelativePath}
           vscodeAvailable={vscodeAvailable}
+          compactFolders={compactFolders}
           onOpenFile={onOpenFile}
           onOpenFileInApp={onOpenFileInApp}
           onOpenFileExternal={onOpenFileExternal}

@@ -23,6 +23,8 @@ interface SessionAttentionControllerOptions {
   logError?(message: string, error: unknown): void;
   /** 없으면 기본값 — 설정 도입 전과 동일하게 동작한다(기존 테스트·호출부 보호). */
   notificationSettings?(): NotificationSettings;
+  /** 특정 세션의 데스크톱 알림이 음소거되었는지(폴더별 음소거). 배지·트레이 attention은 유지된다. */
+  isSessionMuted?(sessionId: string): boolean;
   /** 방해 금지 판정의 기준 시각 — 테스트가 시계를 고정하려고 둔다. */
   now?(): Date;
 }
@@ -71,7 +73,8 @@ export function createSessionAttentionController(
         notifiable &&
         notifications.desktop &&
         notifications.statuses[status as NotifiableStatus] &&
-        !notificationsMuted(notifications, options.now?.() ?? new Date());
+        !notificationsMuted(notifications, options.now?.() ?? new Date()) &&
+        !(options.isSessionMuted?.(sessionId) ?? false);
 
       if (!awaiting) {
         // 배지·트레이는 알림 설정과 무관: 대기 상태만 attention을 세우고 나머지는 오늘처럼 지운다.

@@ -365,7 +365,7 @@ function createApi(options?: {
   const api: MultiCliWorkApi = {
     activity: { list: vi.fn(async () => []) },
     workbench: { state: vi.fn(), savePrompt: vi.fn(), removePrompt: vi.fn(), saveDraft: vi.fn(), importPrompts: vi.fn(), exportPrompts: vi.fn(), saveLaunchProfile: vi.fn(), removeLaunchProfile: vi.fn(), setDefaultLaunchProfile: vi.fn(), saveView: vi.fn(), removeView: vi.fn() },
-    deliveries: { list: vi.fn(async () => []), send: vi.fn(), edit: vi.fn(), drop: vi.fn(), sendNow: vi.fn(), move: vi.fn() },
+    deliveries: { list: vi.fn(async () => []), send: vi.fn(), edit: vi.fn(), drop: vi.fn(), sendNow: vi.fn(), sendAll: vi.fn(async () => []), move: vi.fn() },
     platform: "win32",
     projects: {
       list: vi.fn().mockResolvedValue(snapshot),
@@ -537,6 +537,7 @@ function createApi(options?: {
     },
     workspaceFiles: {
       listDirectory: vi.fn().mockResolvedValue([]),
+      search: vi.fn().mockResolvedValue([]),
       readFile: vi.fn().mockResolvedValue({ relativePath: "", encoding: "utf8", content: "", truncated: false, sizeBytes: 0 }),
       writeFile: vi.fn().mockResolvedValue(undefined),
       openEntry: vi.fn().mockResolvedValue(undefined),
@@ -1314,14 +1315,14 @@ describe("folder workspace", () => {
     const pane = await screen.findByRole("region", { name: "Claude Code" });
 
     fireEvent.click(within(pane).getByRole("button", { name: "세션 제거" }));
-    const dialog = await screen.findByRole("dialog", { name: "이어서 할 세션입니다. 삭제할까요?" });
+    const dialog = await screen.findByRole("dialog", { name: "Claude Code — 이어서 할 세션입니다. 삭제할까요?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "취소" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(harness.api.terminals.remove).not.toHaveBeenCalled();
 
     fireEvent.contextMenu(document.querySelector(".pane-header")!);
     fireEvent.click(screen.getByRole("menuitem", { name: "제거" }));
-    const again = await screen.findByRole("dialog", { name: "이어서 할 세션입니다. 삭제할까요?" });
+    const again = await screen.findByRole("dialog", { name: "Claude Code — 이어서 할 세션입니다. 삭제할까요?" });
     fireEvent.click(within(again).getByRole("button", { name: "삭제" }));
     await waitFor(() => expect(harness.api.terminals.remove).toHaveBeenCalledWith(claudeSession.id));
   });
@@ -5349,5 +5350,38 @@ describe("keymap dispatcher", () => {
     render(<App />);
     fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     expect(await screen.findByRole("dialog", { name: "설정" })).toBeInTheDocument();
+  });
+});
+
+describe("usage gauge placement", () => {
+  it("renders the usage gauge in the left sidebar (not the title bar) and keeps it visible when collapsed", async () => {
+    const harness = createApi();
+    const usageSnapshot = {
+      claude: null,
+      codex: {
+        windows: [{ kind: "5h" as const, usedPercent: 42, resetsAt: null }],
+        plan: "pro",
+        updatedAt: new Date().toISOString(),
+      },
+      agy: null,
+    };
+    vi.mocked(harness.api.usage.state).mockResolvedValue(usageSnapshot);
+    vi.mocked(harness.api.usage.refresh).mockResolvedValue(usageSnapshot);
+    window.multiCliWork = harness.api;
+
+    const { container } = render(<App />);
+    const sidebar = container.querySelector(".project-sidebar") as HTMLElement;
+    const titleBar = container.querySelector(".title-bar") as HTMLElement;
+
+    const gauge = await within(sidebar).findByRole("button", { name: /구독 사용량/ });
+    expect(within(titleBar).queryByRole("button", { name: /구독 사용량/ })).toBeNull();
+
+    fireEvent.click(gauge);
+    expect(await screen.findByRole("dialog", { name: "구독 사용량" })).toBeInTheDocument();
+    expect(harness.api.usage.refresh).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(sidebar).getByRole("button", { name: "사이드바 접기" }));
+    await waitFor(() => expect(sidebar).toHaveClass("collapsed"));
+    expect(within(sidebar).getByRole("button", { name: /구독 사용량/ })).toBeInTheDocument();
   });
 });

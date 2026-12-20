@@ -80,4 +80,25 @@ describe("UsageGauge", () => {
     const { container } = render(<UsageGauge usage={{ claude: null, codex: null, agy: null }} onOpen={vi.fn()} />);
     expect(container.firstChild).toBeNull();
   });
+
+  it("shows a handoff button only for eligible providers and closes the popover on click", () => {
+    const onHandoff = vi.fn();
+    render(
+      <UsageGauge
+        usage={snapshot}
+        onOpen={vi.fn()}
+        handoffProviders={new Set(["claude"])}
+        onHandoff={onHandoff}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /구독 사용량/ }));
+    const popover = screen.getByRole("dialog", { name: "구독 사용량" });
+    const claude = within(popover).getByRole("region", { name: "Claude 사용량" });
+    const codex = within(popover).getByRole("region", { name: "Codex 사용량" });
+    expect(within(codex).queryByRole("button", { name: "다른 에이전트로 인계…" })).toBeNull();
+
+    fireEvent.click(within(claude).getByRole("button", { name: "다른 에이전트로 인계…" }));
+    expect(onHandoff).toHaveBeenCalledWith("claude");
+    expect(screen.queryByRole("dialog", { name: "구독 사용량" })).toBeNull();
+  });
 });

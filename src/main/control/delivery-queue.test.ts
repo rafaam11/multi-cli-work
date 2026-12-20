@@ -309,6 +309,28 @@ describe("DeliveryQueue", () => {
     await h.queue.pump();
     expect(seen).toEqual(["held:working", "delivered:"]);
   });
+
+  it("sendAllNow releases held messages across working sessions while keeping approval and typing guards", async () => {
+    const h = harness([
+      session({ id: "s1", status: "working" }),
+      session({ id: "s2", status: "working" }),
+      session({ id: "s3", status: "awaiting-approval" }),
+    ]);
+    const a = await h.queue.enqueue({ to: "s1", text: "first" });
+    const b = await h.queue.enqueue({ to: "s2", text: "second" });
+    const c = await h.queue.enqueue({ to: "s3", text: "blocked" });
+
+    // Scoped to s1 only
+    await h.queue.sendAllNow("s1");
+    expect(h.queue.get(a.id)).toMatchObject({ state: "delivered" });
+    expect(h.queue.get(b.id)).toMatchObject({ state: "held", reason: "working" });
+    expect(h.queue.get(c.id)).toMatchObject({ state: "held", reason: "awaiting-approval" });
+
+    // Unscoped: releases s2, still holds s3 (awaiting-approval)
+    await h.queue.sendAllNow();
+    expect(h.queue.get(b.id)).toMatchObject({ state: "delivered" });
+    expect(h.queue.get(c.id)).toMatchObject({ state: "held", reason: "awaiting-approval" });
+  });
 });
 
 describe("sanitizeDeliveryText", () => {

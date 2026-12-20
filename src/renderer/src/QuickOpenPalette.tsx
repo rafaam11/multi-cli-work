@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { isImeComposing } from "./ime";
 import { rankQuickOpen, type QuickOpenItem } from "./quick-open";
 
 const KIND_LABELS: Record<QuickOpenItem["kind"], string> = {
@@ -43,7 +44,7 @@ export function QuickOpenPalette({ items, onSelect, onClose, currentProjectId, i
       const step = event.key === "ArrowDown" ? 1 : -1;
       const current = Math.min(activeIndex, ranked.length - 1);
       setActiveIndex((current + step + ranked.length) % ranked.length);
-    } else if (event.key === "Enter") {
+    } else if (event.key === "Enter" && !isImeComposing(event)) {
       event.preventDefault();
       if (active) onSelect(active);
     } else if (event.key === "Escape") {

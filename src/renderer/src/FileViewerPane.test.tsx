@@ -150,4 +150,29 @@ describe("FileViewerPane line reveal", () => {
     );
     expect(onRevealed).toHaveBeenCalledOnce();
   });
+
+  it("offers reload and force-overwrite actions when a save conflict occurs", () => {
+    const onReload = vi.fn();
+    const onForceSave = vi.fn();
+    render(
+      <FileViewerPane
+        {...props({
+          tab: tab({
+            category: "text",
+            name: "a.ts",
+            extension: "ts",
+            content: "local edit",
+            saveError: "디스크에서 파일이 외부 변경되었습니다.",
+            saveConflict: true,
+          }),
+          onReload,
+          onForceSave,
+        })}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "다시 읽기" }));
+    fireEvent.click(screen.getByRole("button", { name: "덮어쓰기" }));
+    expect(onReload).toHaveBeenCalledOnce();
+    expect(onForceSave).toHaveBeenCalledOnce();
+  });
 });

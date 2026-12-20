@@ -53,3 +53,13 @@ it("lists every command, not just the first ten", () => {
   render(<QuickOpenPalette initialKind="command" items={commands} onSelect={vi.fn()} onClose={vi.fn()} />);
   expect(screen.getAllByRole("option")).toHaveLength(30);
 });
+
+it("ignores Enter while an IME is composing", () => {
+  const onSelect = vi.fn();
+  render(<QuickOpenPalette items={[
+    { key: "session:s", kind: "session", label: "Builder", detail: "repo" },
+  ]} onSelect={onSelect} onClose={vi.fn()} />);
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter", isComposing: true });
+  fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter", keyCode: 229 });
+  expect(onSelect).not.toHaveBeenCalled();
+});

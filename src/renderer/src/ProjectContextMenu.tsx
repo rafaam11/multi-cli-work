@@ -1,5 +1,5 @@
 import type { AgentId, AgentView } from "@shared/agent-types";
-import { Copy, FolderInput, FolderOpen, Pencil, Trash2 } from "lucide-react";
+import { Bell, BellOff, Copy, FolderInput, FolderOpen, Pencil, Trash2 } from "lucide-react";
 import { GitHubIcon, VSCodeIcon } from "./brand-icons";
 import { NewSessionMenuItems } from "./NewSessionMenuItems";
 import { useClampedMenuPosition } from "./context-menu-position";
@@ -22,6 +22,8 @@ export interface ProjectContextMenuProps {
   onRename(): void;
   /** Points the folder at a new root — the sidebar's way to relink a moved folder. */
   onRelink(): void;
+  notificationsMuted?: boolean;
+  onToggleMuteNotifications?(): void;
   onRemove(): void;
   onClose(): void;
 }
@@ -40,6 +42,8 @@ export function ProjectContextMenu({
   onCopyPath,
   onRename,
   onRelink,
+  notificationsMuted = false,
+  onToggleMuteNotifications,
   onRemove,
   onClose,
 }: ProjectContextMenuProps) {
@@ -110,6 +114,12 @@ export function ProjectContextMenu({
         <FolderInput size={15} />
         <span>폴더 다시 연결</span>
       </button>
+      {onToggleMuteNotifications ? (
+        <button type="button" role="menuitem" onClick={run(onToggleMuteNotifications)}>
+          {notificationsMuted ? <Bell size={15} /> : <BellOff size={15} />}
+          <span>{notificationsMuted ? "알림 켜기" : "알림 끄기"}</span>
+        </button>
+      ) : null}
       <button type="button" role="menuitem" className="danger-item" onClick={run(onRemove)}>
         <Trash2 size={15} />
         <span>목록에서 제거</span>

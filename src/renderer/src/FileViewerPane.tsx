@@ -11,6 +11,8 @@ interface FileViewerPaneProps {
   onChangeContent(content: string): void;
   onAutoSaveContent(content: string): void;
   onSave(): void;
+  onReload?(): void;
+  onForceSave?(): void;
   onClose(): void;
   onForceOpen(): void;
   onOpenRelativePath(relativePath: string, anchor: string | null): void;
@@ -185,6 +187,8 @@ export function FileViewerPane({
   onChangeContent,
   onAutoSaveContent,
   onSave,
+  onReload,
+  onForceSave,
   onClose,
   onForceOpen,
   onOpenRelativePath,
@@ -278,9 +282,23 @@ export function FileViewerPane({
               </p>
             ) : null}
             {tab.saveError ? (
-              <p className="file-viewer-notice file-viewer-error" role="alert">
-                {tab.saveError}
-              </p>
+              <div className="file-viewer-notice file-viewer-error" role="alert">
+                <span>{tab.saveError}</span>
+                {tab.saveConflict ? (
+                  <span className="file-viewer-conflict-actions">
+                    {onReload ? (
+                      <button type="button" className="text-button compact" onClick={onReload}>
+                        다시 읽기
+                      </button>
+                    ) : null}
+                    {onForceSave ? (
+                      <button type="button" className="text-button compact danger" onClick={onForceSave}>
+                        덮어쓰기
+                      </button>
+                    ) : null}
+                  </span>
+                ) : null}
+              </div>
             ) : null}
             {markdownError ? (
               <p className="file-viewer-notice file-viewer-error" role="alert">

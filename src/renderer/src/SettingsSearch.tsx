@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { isImeComposing } from "./ime";
 import type { SettingsTab } from "./SettingsDialog";
 const ENTRIES: { tab: SettingsTab; title: string; keywords: string; phase: string; target?: string }[] = [
   { tab: "general", title: "테마", keywords: "theme dark light 시스템 밝기", target: "settings-theme", phase: "즉시 적용" },
@@ -28,7 +29,7 @@ export function SettingsSearch({ onSelect }: { onSelect(tab: SettingsTab): void 
   };
   return <div className="settings-search" role="search" aria-label="설정 검색">
     <input type="search" aria-label="설정 검색어" placeholder="설정·기능 검색…" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
-      if (event.key === "Enter" && matches[0]) { event.preventDefault(); select(matches[0]); }
+      if (event.key === "Enter" && !isImeComposing(event) && matches[0]) { event.preventDefault(); select(matches[0]); }
       if (event.key === "Escape" && query) { event.stopPropagation(); setQuery(""); }
     }} />
     {query ? <div className="settings-search-results"><p aria-live="polite">검색 결과 {matches.length}개</p>{matches.map(entry => <button type="button" key={entry.title} onClick={() => select(entry)}><span>{entry.title}</span><small>{entry.phase}</small></button>)}</div> : null}

@@ -2431,4 +2431,70 @@ describe("worktree sessions", () => {
     expect(instance.list().map((session) => session.id)).toEqual([atRoot.id]);
     expect(instance.list()[0].id).not.toBe(inWorktree.id);
   });
+
+  it("persists shell OSC cwd and resumes inside that subdirectory when it still exists under the project root", async () => {
+    const root = await tempRoot();
+    const projectRoot = path.join(root, "repo");
+    const subDir = path.join(projectRoot, "packages", "web");
+    await fs.mkdir(subDir, { recursive: true });
+    let activeProjectRoot = projectRoot;
+    const worker = new FakeWorker();
+    const makeCoord = (w: FakeWorker) =>
+      new TerminalCoordinator({
+        worker: w,
+        statePath: path.join(root, "state.json"),
+        logDir: path.join(root, "logs"),
+        claudeSettingsPath: path.join(root, "claude-settings.json"),
+        getProject: async (id) =>
+          id === "project-1"
+            ? { ...project, id: "project-1", rootPath: activeProjectRoot }
+            : null,
+        getAgent: (id) => BUILTIN_AGENTS[id as keyof typeof BUILTIN_AGENTS] ?? null,
+        toolSessionCwd: () => root,
+        getExecutables: async () => ({
+          agents: { claude: "claude", codex: "codex", agy: "agy", powershell: "powershell.exe", bash: "bash" },
+          vscode: null,
+        }),
+        env: {},
+        idFactory: () => "shell-cwd-1",
+        now: () => "2026-01-01T00:00:00.000Z",
+      });
+
+    const first = makeCoord(worker);
+    await first.initialize();
+    const session = await first.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    worker.emit({ type: "cwd", sessionId: session.id, cwd: subDir });
+    await until(() => first.list()[0]?.cwd === subDir, "shell cwd updated");
+    await first.shutdown();
+
+    // Subdirectory exists inside project root -> resumes in subDir.
+    const worker2 = new FakeWorker();
+    const second = makeCoord(worker2);
+    await second.initialize();
+    await second.resume({ sessionId: session.id, cols: 80, rows: 24 });
+    expect(worker2.create).toHaveBeenCalledWith(expect.objectContaining({ cwd: subDir }));
+    await second.shutdown();
+
+    // Subdirectory removed -> falls back to projectRoot.
+    await fs.rm(subDir, { recursive: true, force: true });
+    const worker3 = new FakeWorker();
+    const third = makeCoord(worker3);
+    await third.initialize();
+    await third.resume({ sessionId: session.id, cols: 80, rows: 24 });
+    expect(worker3.create).toHaveBeenCalledWith(expect.objectContaining({ cwd: projectRoot }));
+    await third.shutdown();
+
+    // Project relinked to a new root -> falls back to new root even if old subdir exists.
+    await fs.mkdir(subDir, { recursive: true });
+    const movedRoot = path.join(root, "moved-repo");
+    await fs.mkdir(movedRoot, { recursive: true });
+    activeProjectRoot = movedRoot;
+    const worker4 = new FakeWorker();
+    const fourth = makeCoord(worker4);
+    await fourth.initialize();
+    // Manually persist old subDir again to simulate saved state from before relink.
+    const resumed = await fourth.resume({ sessionId: session.id, cols: 80, rows: 24 });
+    expect(resumed.cwd).toBe(movedRoot);
+    expect(worker4.create).toHaveBeenCalledWith(expect.objectContaining({ cwd: movedRoot }));
+  });
 });

@@ -1,4 +1,4 @@
-import { tightestWindows, type ProviderUsage, type UsageSnapshot, type UsageWindow } from "@shared/usage-types";
+import { tightestWindows, type ProviderUsage, type UsageProvider, type UsageSnapshot, type UsageWindow } from "@shared/usage-types";
 import { RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AntigravityIcon, ClaudeCodeIcon, CodexIcon } from "./brand-icons";
@@ -38,12 +38,22 @@ function summary(name: string, usage: ProviderUsage): string {
 }
 
 /**
- * Subscription usage in the title bar: a small ring per limit window for each subscription, green to
+ * Subscription usage in the left sidebar: a small ring per limit window for each subscription, green to
  * amber to red as it fills. A subscription with several quota groups (Antigravity) rings the group
  * nearest its limit and lists every group in the popover. Opening it asks for fresh figures and shows each window as a bar with
  * the time left until it resets.
  */
-export function UsageGauge({ usage, onOpen }: { usage: UsageSnapshot; onOpen(): void }) {
+export function UsageGauge({
+  usage,
+  onOpen,
+  handoffProviders,
+  onHandoff,
+}: {
+  usage: UsageSnapshot;
+  onOpen(): void;
+  handoffProviders?: ReadonlySet<UsageProvider>;
+  onHandoff?(provider: UsageProvider): void;
+}) {
   const [open, setOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const rootRef = useRef<HTMLDivElement>(null);
@@ -118,7 +128,21 @@ export function UsageGauge({ usage, onOpen }: { usage: UsageSnapshot; onOpen(): 
                   </div>
                 );
               })}
-              <footer className="usage-section-footer">{ageText(figures.updatedAt, now)}</footer>
+              <footer className="usage-section-footer">
+                <span>{ageText(figures.updatedAt, now)}</span>
+                {onHandoff && handoffProviders?.has(id) ? (
+                  <button
+                    type="button"
+                    className="text-button compact usage-handoff"
+                    onClick={() => {
+                      setOpen(false);
+                      onHandoff(id);
+                    }}
+                  >
+                    다른 에이전트로 인계…
+                  </button>
+                ) : null}
+              </footer>
             </section>
           ))}
           <button type="button" className="text-button compact usage-refresh" onClick={onOpen}>

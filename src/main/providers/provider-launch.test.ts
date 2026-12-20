@@ -54,6 +54,12 @@ describe("tool launch commands", () => {
       "-Command",
       "codex update",
     ]);
+    expect(buildToolLaunch("agy-update", base.executables, "win32").args).toEqual([
+      "-NoLogo",
+      "-NoExit",
+      "-Command",
+      "agy update",
+    ]);
   });
 
   it("runs update commands in a login Bash on Linux", () => {
@@ -64,6 +70,11 @@ describe("tool launch commands", () => {
     expect(buildToolLaunch("claude-update", linux, "linux")).toEqual({
       executable: "/bin/bash",
       args: ["--login", "-i", "-c", "claude update; exec bash --login"],
+      providerConversationId: null,
+    });
+    expect(buildToolLaunch("agy-update", linux, "linux")).toEqual({
+      executable: "/bin/bash",
+      args: ["--login", "-i", "-c", "agy update; exec bash --login"],
       providerConversationId: null,
     });
   });

@@ -22,6 +22,7 @@ import {
   type ShellRelease,
   clipText,
   REMOTE_ANSWER_CAPABILITY,
+  REMOTE_MARK_SEEN_CAPABILITY,
   REMOTE_PENDING_CAPABILITY,
   REMOTE_TURN_PREVIEW_MAX,
   REMOTE_TURNS_CAPABILITY,
@@ -86,6 +87,8 @@ export interface RemoteHubGateway {
   promptOpen?(sessionId: string): boolean;
   /** 사람이 이 세션에 쓴 횟수(PC 창, 폰 터미널, 카드 답 모두). 카드가 키를 여럿 넣는 사이 다른 입력이 끼었는지 본다. */
   inputCount?(sessionId: string): number;
+  /** 원격 기기에서 읽은 세션을 데스크톱 호스트에서도 읽음 처리한다. */
+  markSeen?(sessionId: string): void;
 }
 
 export interface RemoteHubDevices {
@@ -339,6 +342,19 @@ export class RemoteSessionHub {
           this.requireSession(message.sessionId);
           const attention = await this.options.attention!.seen(message.sessionId, message.generation);
           this.broadcast({ type: "seen", sessionId: message.sessionId, attention });
+          this.options.gateway.markSeen?.(message.sessionId);
+        });
+        return;
+      case "mark-seen":
+        if (!this.options.attention && !this.options.gateway.markSeen) return;
+        await this.ordered(async () => {
+          this.requireSession(message.sessionId);
+          if (this.options.attention) {
+            const generation = message.generation ?? (await this.options.attention.current(message.sessionId)).generation;
+            const attention = await this.options.attention.seen(message.sessionId, generation);
+            this.broadcast({ type: "seen", sessionId: message.sessionId, attention });
+          }
+          this.options.gateway.markSeen?.(message.sessionId);
         });
         return;
       case "attach": {
@@ -680,6 +696,7 @@ export class RemoteSessionHub {
   private capabilities(): string[] {
     return [
       ...(this.options.attention ? ["session-seen-v1"] : []),
+      ...(this.options.attention || this.options.gateway.markSeen ? [REMOTE_MARK_SEEN_CAPABILITY] : []),
       ...(this.options.flow ? [REMOTE_FLOW_CAPABILITY] : []),
       ...(this.assistants() ? [REMOTE_ASSISTANTS_CAPABILITY] : []),
       ...(this.options.gateway.turn ? [REMOTE_TURNS_CAPABILITY] : []),

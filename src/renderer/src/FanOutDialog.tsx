@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { promptAsTerminalInput } from "@shared/fan-out";
 import { MAX_FAN_OUT_TEMPLATE_NAME_LENGTH, type FanOutTemplate } from "@shared/settings-types";
+import { isImeComposing } from "./ime";
 
 export interface FanOutTargetOption {
   sessionId: string;
@@ -126,7 +127,7 @@ export function FanOutDialog({ projectName, targets, templates = [], onSaveTempl
                   value={naming}
                   onChange={(event) => setNaming(event.target.value)}
                   onKeyDown={(event) => {
-                    if (event.key === "Enter") {
+                    if (event.key === "Enter" && !isImeComposing(event)) {
                       event.preventDefault();
                       saveTemplate();
                     } else if (event.key === "Escape") {

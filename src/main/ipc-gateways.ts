@@ -35,7 +35,14 @@ import type {
 import { type AppSettings, type AppSettingsPatch } from "../shared/settings-types";
 import type { PcRootsInfo } from "../shared/pc-roots-types";
 import type { ProfileGateway } from "./profile/profile-gateway";
-import type { FileExplorerTarget, FileTreeEntry, WorkspaceChangedPaths, WorkspaceFileContent } from "../shared/file-explorer-types";
+import type {
+  FileExplorerTarget,
+  FileTreeEntry,
+  WorkspaceChangedPaths,
+  WorkspaceFileContent,
+  WorkspaceFileWriteOptions,
+  WorkspaceFileWriteResult,
+} from "../shared/file-explorer-types";
 import type { EditorPosition } from "./providers/provider-launch";
 import type { RepoSyncService } from "./repo-sync/repo-sync-service";
 import type {
@@ -224,8 +231,14 @@ export interface UsageGateway {
 
 export interface WorkspaceFilesGateway {
   listDirectory(rootPath: string, relativePath: string): Promise<FileTreeEntry[]>;
+  searchFiles?(rootPath: string, query: string, limit?: number): Promise<FileTreeEntry[]>;
   readFile(rootPath: string, relativePath: string): Promise<WorkspaceFileContent>;
-  writeFile(rootPath: string, relativePath: string, content: string): Promise<void>;
+  writeFile(
+    rootPath: string,
+    relativePath: string,
+    content: string,
+    options?: WorkspaceFileWriteOptions,
+  ): Promise<WorkspaceFileWriteResult | void>;
   /** Opens a file with its OS-associated program; run-confirm extensions need `confirmedRun: true`. */
   openEntry(rootPath: string, relativePath: string, options: { confirmedRun: boolean }): Promise<void>;
   absolutePath(rootPath: string, relativePath: string): Promise<string>;
@@ -351,7 +364,7 @@ export interface MainIpcDependencies {
   board: BoardGateway;
   activity?: { list(sessionId?: string): import("../shared/activity-types").ProviderActivity[] };
   workbench?: Awaited<ReturnType<typeof import("./workbench/workbench-store").createWorkbenchStore>>;
-  deliveries?: Pick<import("./control/delivery-queue").DeliveryQueue, "list" | "enqueue" | "edit" | "drop" | "sendNow" | "move">;
+  deliveries?: Pick<import("./control/delivery-queue").DeliveryQueue, "list" | "enqueue" | "edit" | "drop" | "sendNow" | "sendAllNow" | "move">;
   indicators: SessionIndicatorsGateway;
   usage: UsageGateway;
   handoff?: {

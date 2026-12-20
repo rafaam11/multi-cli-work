@@ -6,7 +6,12 @@ import type { TerminalSettings } from "@shared/settings-types";
 import { useEffect, useRef, useState } from "react";
 import { splitReplay } from "@shared/terminal-replay";
 import { droppedPathsAsPromptText } from "./drop-paths";
-import { createFileLinkProvider, type FileLinkPosition, type ResolvedFileLink } from "./terminal-link-provider";
+import {
+  createFileLinkProvider,
+  createWebLinkProvider,
+  type FileLinkPosition,
+  type ResolvedFileLink,
+} from "./terminal-link-provider";
 import { TerminalSearchBar } from "./TerminalSearchBar";
 import "@xterm/xterm/css/xterm.css";
 import { terminalMinimumContrast, terminalTheme } from "./terminal-themes";
@@ -170,6 +175,11 @@ export function TerminalPane({
             open: (link, position) => onOpenFileLinkRef.current?.(link, position),
           }),
         );
+    const webLinks = terminal.registerLinkProvider(
+      createWebLinkProvider(terminal, {
+        open: (url) => void window.multiCliWork.shell.openExternal(url).catch(reportError),
+      }),
+    );
 
     const writeOutput = (data: string) => {
       if (data) terminal.write(data);
@@ -413,6 +423,7 @@ export function TerminalPane({
       inputDisposable.dispose();
       fitAddon.dispose();
       fileLinks?.dispose();
+      webLinks?.dispose();
       terminal.dispose();
       scheduleResizeRef.current = () => undefined;
       terminalInstanceRef.current = null;

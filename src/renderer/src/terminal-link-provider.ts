@@ -24,6 +24,119 @@ const MAX_WRAPPED_ROWS = 8;
 const MAX_CANDIDATES_PER_LINE = 20;
 const HOVER_TITLE = "Ctrl+클릭으로 열기";
 
+const URL_PATTERN = /https?:\/\/[^\s<>"'`]+/gi;
+const TRAILING_PUNCTUATION = /[.,;:!?]+$/;
+const CLOSING_BRACKETS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
+
+export interface WebUrlMatch {
+  url: string;
+  start: number;
+  end: number;
+}
+
+function countChar(text: string, ch: string): number {
+  let count = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === ch) count += 1;
+  }
+  return count;
+}
+
+function trimUrlCandidate(raw: string): string {
+  let text = raw;
+  for (;;) {
+    const before = text;
+    text = text.replace(TRAILING_PUNCTUATION, "");
+    const last = text.at(-1);
+    if (last && last in CLOSING_BRACKETS) {
+      const open = CLOSING_BRACKETS[last]!;
+      if (countChar(text, last) > countChar(text, open)) {
+        text = text.slice(0, -1);
+      }
+    }
+    if (text === before) break;
+  }
+  return text;
+}
+
+/** Finds http(s) URLs in a logical terminal line, trimming trailing punctuation and unbalanced brackets. */
+export function findWebUrls(text: string): WebUrlMatch[] {
+  const matches: WebUrlMatch[] = [];
+  URL_PATTERN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = URL_PATTERN.exec(text)) !== null) {
+    const candidate = trimUrlCandidate(match[0]);
+    if (!candidate) continue;
+    try {
+      const parsed = new URL(candidate);
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
+      matches.push({ url: candidate, start: match.index, end: match.index + candidate.length });
+    } catch {
+      // Malformed URL — ignore.
+    }
+  }
+  return matches;
+}
+
+function readLogicalLine(terminal: Terminal, y: number) {
+  const buffer = terminal.buffer.active;
+  let first = y - 1;
+  while (first > 0 && buffer.getLine(first)?.isWrapped && y - 1 - first < MAX_WRAPPED_ROWS) first -= 1;
+  const rows: BufferCell[][] = [];
+  let reusable: IBufferCell | undefined;
+  for (let row = first; rows.length < MAX_WRAPPED_ROWS; row += 1) {
+    const line = buffer.getLine(row);
+    if (!line || (row > first && !line.isWrapped)) break;
+    const cells: BufferCell[] = [];
+    for (let x = 0; x < line.length; x += 1) {
+      const cell = line.getCell(x, reusable);
+      if (!cell) break;
+      reusable = cell;
+      cells.push({ chars: cell.getChars(), width: cell.getWidth() });
+    }
+    rows.push(cells);
+  }
+  return logicalLineText(rows, first);
+}
+
+/**
+ * Turns http(s) URLs printed in a terminal (including GitHub PR/issue/commit links) into Ctrl+click
+ * links. Plain clicks still select text.
+ */
+export function createWebLinkProvider(
+  terminal: Terminal,
+  options: { open(url: string): void },
+): ILinkProvider {
+  return {
+    provideLinks(y, callback) {
+      const logical = readLogicalLine(terminal, y);
+      const links: ILink[] = findWebUrls(logical.text)
+        .map((match) => ({ match, range: cellRange(logical, match.start, match.end) }))
+        .filter(({ range }) => range.start.y <= y && range.end.y >= y)
+        .slice(0, MAX_CANDIDATES_PER_LINE)
+        .map(({ match, range }): ILink => {
+          const hoverTitle = `Ctrl+클릭으로 열기: ${match.url}`;
+          return {
+            range,
+            text: match.url,
+            decorations: { underline: true, pointerCursor: true },
+            activate(event) {
+              if (!event.ctrlKey && !event.metaKey) return;
+              options.open(match.url);
+            },
+            hover() {
+              if (terminal.element) terminal.element.title = hoverTitle;
+            },
+            leave() {
+              if (terminal.element?.title === hoverTitle) terminal.element.title = "";
+            },
+          };
+        });
+      callback(links.length > 0 ? links : undefined);
+    },
+  };
+}
+
 /**
  * Turns file paths a session prints into Ctrl+click links. Hovering asks main whether a candidate is
  * a real file under the session's own folder or worktree (cached, since the pointer passes over the
@@ -44,24 +157,7 @@ export function createFileLinkProvider(terminal: Terminal, options: FileLinkProv
 
   return {
     provideLinks(y, callback) {
-      const buffer = terminal.buffer.active;
-      let first = y - 1;
-      while (first > 0 && buffer.getLine(first)?.isWrapped && y - 1 - first < MAX_WRAPPED_ROWS) first -= 1;
-      const rows: BufferCell[][] = [];
-      let reusable: IBufferCell | undefined;
-      for (let row = first; rows.length < MAX_WRAPPED_ROWS; row += 1) {
-        const line = buffer.getLine(row);
-        if (!line || (row > first && !line.isWrapped)) break;
-        const cells: BufferCell[] = [];
-        for (let x = 0; x < line.length; x += 1) {
-          const cell = line.getCell(x, reusable);
-          if (!cell) break;
-          reusable = cell;
-          cells.push({ chars: cell.getChars(), width: cell.getWidth() });
-        }
-        rows.push(cells);
-      }
-      const logical = logicalLineText(rows, first);
+      const logical = readLogicalLine(terminal, y);
       const candidates = findPathCandidates(logical.text)
         .map((candidate) => ({ candidate, range: cellRange(logical, candidate.start, candidate.end) }))
         .filter(({ range }) => range.start.y <= y && range.end.y >= y)

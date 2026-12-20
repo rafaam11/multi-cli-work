@@ -311,7 +311,7 @@ function setup(
     resume: vi.fn(async (_token: string, _agentKind: string) => resumeResultValue),
   };
   const sentRecord: DeliveryRecord = { id: "d1", projectId: "project-1", from: null, to: "session-1", text: "request", state: "held", reason: "working", createdAt: 1, settledAt: null };
-  const deliveries = { enqueue: vi.fn(async () => sentRecord), list: vi.fn(() => [sentRecord]), edit: vi.fn(), drop: vi.fn(), sendNow: vi.fn(), move: vi.fn() };
+  const deliveries = { enqueue: vi.fn(async () => sentRecord), list: vi.fn(() => [sentRecord]), edit: vi.fn(), drop: vi.fn(), sendNow: vi.fn(), sendAllNow: vi.fn(async () => [sentRecord]), move: vi.fn() };
   const board = { list: vi.fn(async () => []), post: vi.fn(async () => { throw new Error("unused"); }), recordDirect: vi.fn(async (_record: DeliveryRecord) => undefined) };
   registerMainIpc(ipc, {
     projectService,
@@ -1895,4 +1895,13 @@ it("records prompt IPC sends once, retaining successful queue registration if re
   const next = await h.handlers.get("deliveries:send")!({}, "session-1", "request");
   expect(next).toMatchObject({ id: "d1", state: "held", recordingWarning: expect.stringContaining("disk full") });
   expect(h.deliveries.enqueue).toHaveBeenCalledTimes(2);
+});
+
+it("forwards deliveries:send-all with optional sessionId and rejects empty sessionId", async () => {
+  const h = setup();
+  await h.handlers.get("deliveries:send-all")!({});
+  expect(h.deliveries.sendAllNow).toHaveBeenCalledWith(undefined);
+  await h.handlers.get("deliveries:send-all")!({}, "session-1");
+  expect(h.deliveries.sendAllNow).toHaveBeenCalledWith("session-1");
+  expect(() => h.handlers.get("deliveries:send-all")!({}, "")).toThrow(/Session id/);
 });

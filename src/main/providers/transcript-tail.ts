@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import type { Dirent, Stats } from "node:fs";
+import { decompressZstdBounded, isZstdPath, MAX_ZSTD_COMPRESSED_BYTES } from "./zstd";
 
 /**
  * The subset of the fs API the transcript readers need, kept as an interface so tests can supply a
@@ -71,6 +72,22 @@ export async function readTranscriptTail(
   }
   const unchanged = previous !== undefined && previous.offset === stat.size && previous.mtimeMs === stat.mtimeMs;
   if (unchanged) return { complete: "", state: previous, changed: false, appendOnly: true };
+  if (isZstdPath(filePath)) {
+    if (stat.size <= 0 || stat.size > MAX_ZSTD_COMPRESSED_BYTES) return null;
+    const compressed = await io.read(filePath, 0, stat.size);
+    const decompressed = await decompressZstdBounded(compressed);
+    if (!decompressed) return null;
+    const text = decompressed.toString("utf8");
+    const finalNewline = Math.max(text.lastIndexOf("\n"), text.lastIndexOf("\r"));
+    const complete = finalNewline >= 0 ? text.slice(0, finalNewline + 1) : text;
+    const tail = finalNewline >= 0 ? text.slice(finalNewline + 1) : "";
+    return {
+      complete,
+      state: { offset: stat.size, mtimeMs: stat.mtimeMs, tail },
+      changed: true,
+      appendOnly: false,
+    };
+  }
   const appendOnly = previous !== undefined && stat.size >= previous.offset && stat.mtimeMs >= previous.mtimeMs;
   const start = appendOnly ? previous!.offset : 0;
   const chunk = await io.read(filePath, start, Math.max(0, stat.size - start));

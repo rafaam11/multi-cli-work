@@ -130,7 +130,7 @@ describe("buildTitleBarMenus", () => {
     const ids = (entry: TitleBarEntry) =>
       entry.kind === "submenu" ? entry.items.map((item) => (item.kind === "separator" ? null : item.id)) : [];
     expect(ids(zoom)).toEqual(["view.zoom-in", "view.zoom-out", "view.zoom-reset"]);
-    expect(ids(agentsMenu)).toEqual(["tools.claude-update", "tools.codex-update", null, "tools.edit-agents"]);
+    expect(ids(agentsMenu)).toEqual(["tools.claude-update", "tools.codex-update", "tools.agy-update", null, "tools.edit-agents"]);
     expect(ids(troubleshoot)).toEqual(["view.reload", "view.dev-tools"]);
   });
 

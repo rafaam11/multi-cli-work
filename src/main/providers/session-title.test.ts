@@ -2,6 +2,7 @@
 
 import fs from "node:fs/promises";
 import path from "node:path";
+import zlib from "node:zlib";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   claudeProjectSlug,
@@ -219,5 +220,18 @@ describe("SessionTitleReader caching", () => {
 
     expect(stats).toBe(1);
     expect(reads).toBe(1);
+  });
+
+  it("reads a Codex title from a zstd-compressed transcript (.jsonl.zst)", async () => {
+    const compress = (zlib as unknown as { zstdCompressSync?: (buf: Buffer) => Buffer }).zstdCompressSync;
+    if (typeof compress !== "function") return;
+    const root = await tempRoot();
+    const transcript = path.join(root, "exact.jsonl.zst");
+    const content = jsonl([{ type: "event_msg", payload: { type: "user_message", message: "압축 트랜스크립트 제목" } }]);
+    await fs.writeFile(transcript, compress(Buffer.from(content, "utf8")));
+    const reader = new SessionTitleReader();
+    await expect(
+      reader.read({ titleSource: "codex-transcript", cwd: root, providerConversationId: "id-zst", transcriptPath: transcript }),
+    ).resolves.toBe("압축 트랜스크립트 제목");
   });
 });

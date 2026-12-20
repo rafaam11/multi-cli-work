@@ -105,7 +105,7 @@ describe("RemoteSessionHub", () => {
     try {
       await hello();
       await vi.waitFor(() => expect(sent.some(message => message.type === "sessions")).toBe(true));
-      expect(sent[0]).toMatchObject({ capabilities: ["session-seen-v1"] });
+      expect(sent[0]).toMatchObject({ capabilities: ["session-seen-v1", "mark-seen-v1"] });
       emit({ type: "status", sessionId: "s1", status: "awaiting-input" });
       emit({ type: "status", sessionId: "s1", status: "working" });
       emit({ type: "status", sessionId: "s1", status: "awaiting-approval" });
@@ -1516,6 +1516,34 @@ describe("RemoteSessionHub choice and plan cards", () => {
     expect(await t.answered()).toMatchObject({ result: "failed" });
     t.send({ action: "choose", choices: [{ picks: [1] }], requestId: "req-00002" });
     expect(await t.answered(2)).toMatchObject({ result: "sent" });
+    t.hub.dispose();
+  });
+});
+
+describe("RemoteSessionHub mark-seen", () => {
+  const dirs: string[] = [];
+  afterEach(async () => {
+    await Promise.all(dirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  });
+
+  it("advertises mark-seen-v1 and marks a session seen without attaching, syncing desktop markSeen", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-hub-mark-seen-"));
+    dirs.push(dir);
+    const attention = new MobileAttentionStore(path.join(dir, "attention.json"));
+    const t = setup(attention);
+    const markSeen = vi.fn();
+    Object.assign(t.gateway, { markSeen });
+    await t.hello();
+    expect(t.sent[0]).toMatchObject({ capabilities: expect.arrayContaining(["mark-seen-v1"]) });
+
+    t.emit({ type: "status", sessionId: "s1", status: "awaiting-input" });
+    await vi.waitFor(async () => expect((await attention.current("s1")).generation).toBe(1));
+
+    // Not attached, no explicit generation: hub resolves current generation and calls desktop markSeen.
+    t.handle.receive(JSON.stringify({ type: "mark-seen", sessionId: "s1" }));
+    await vi.waitFor(() => expect(t.sent.some((m) => m.type === "seen" && m.sessionId === "s1")).toBe(true));
+    expect(await attention.current("s1")).toEqual({ generation: 1, seenThrough: 1 });
+    expect(markSeen).toHaveBeenCalledWith("s1");
     t.hub.dispose();
   });
 });

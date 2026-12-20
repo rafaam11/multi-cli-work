@@ -10,6 +10,7 @@ const file: FileTreeEntry = { name: "readme.md", relativePath: "readme.md", kind
 const nested: FileTreeEntry = { name: "main.ts", relativePath: "src/main.ts", kind: "file", extension: "ts", executable: false, mtimeMs: 0 };
 
 const listDirectory = vi.fn();
+const search = vi.fn();
 const absolutePath = vi.fn();
 const reveal = vi.fn();
 const openInEditor = vi.fn();
@@ -81,6 +82,7 @@ describe("FileExplorer context menu", () => {
     rename.mockResolvedValue("guide.md");
     duplicate.mockResolvedValue("readme copy.md");
     trash.mockResolvedValue(undefined);
+    search.mockResolvedValue([]);
     panelData.mockResolvedValue({
       isRepo: true, currentBranch: "main", upstream: null, ahead: null, behind: null,
       branches: ["main"], changes: [], ignored: [],
@@ -93,7 +95,7 @@ describe("FileExplorer context menu", () => {
     Object.assign(window, {
       multiCliWork: {
         workspaceFiles: {
-          listDirectory, absolutePath, reveal, openInEditor, create, rename, duplicate, trash,
+          listDirectory, search, absolutePath, reveal, openInEditor, create, rename, duplicate, trash,
           changedPaths, clearChanges,
         },
         projects: { reveal: projectReveal },
@@ -342,7 +344,7 @@ describe("FileExplorer change highlighting", () => {
     Object.assign(window, {
       multiCliWork: {
         workspaceFiles: {
-          listDirectory, absolutePath, reveal, openInEditor, create, rename, duplicate, trash,
+          listDirectory, search, absolutePath, reveal, openInEditor, create, rename, duplicate, trash,
           changedPaths, clearChanges,
         },
         git: { panelData },
@@ -558,5 +560,82 @@ describe("FileExplorer directory request ownership", () => {
 
     expect(await screen.findByText("b.md")).toBeInTheDocument();
     expect(screen.queryByText("불러오는 중")).not.toBeInTheDocument();
+  });
+});
+
+describe("FileExplorer UX 3-pack", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listDirectory.mockImplementation(async (_target, relativePath: string) =>
+      relativePath === "" ? [folder, file] : [nested],
+    );
+    search.mockResolvedValue([]);
+    trash.mockResolvedValue(undefined);
+    panelData.mockResolvedValue({
+      isRepo: true, currentBranch: "main", upstream: null, ahead: null, behind: null,
+      branches: ["main"], changes: [], ignored: [],
+    });
+    changedPaths.mockResolvedValue({ agentPaths: [], baselineMs: 0 });
+    clearChanges.mockResolvedValue(undefined);
+    Object.assign(window, {
+      multiCliWork: {
+        workspaceFiles: {
+          listDirectory, search, absolutePath, reveal, openInEditor, create, rename, duplicate, trash,
+          changedPaths, clearChanges,
+        },
+        projects: { reveal: projectReveal },
+        worktrees: { reveal: worktreeReveal },
+        git: { panelData },
+        clipboard: { writeText },
+      },
+    });
+  });
+
+  it("opens recursive filename search on Ctrl+F and opens a clicked result", async () => {
+    const match: FileTreeEntry = {
+      name: "hub.ts",
+      relativePath: "src/main/remote/hub.ts",
+      kind: "file",
+      extension: "ts",
+      executable: false,
+      mtimeMs: 1,
+    };
+    search.mockResolvedValue([match]);
+    renderExplorer();
+
+    const fileRow = await row("readme.md");
+    fireEvent.keyDown(fileRow, { key: "f", ctrlKey: true });
+
+    const input = await screen.findByRole("searchbox", { name: "파일 이름 검색" });
+    fireEvent.change(input, { target: { value: "hub" } });
+
+    await waitFor(() => expect(search).toHaveBeenCalledWith(target, "hub"));
+    const resultBtn = await screen.findByRole("button", { name: /hub\.ts/ });
+    fireEvent.click(resultBtn);
+    expect(onOpenFile).toHaveBeenCalledWith(match);
+  });
+
+  it("opens the trash confirmation dialog when pressing Delete on a row", async () => {
+    renderExplorer();
+    const fileRow = await row("readme.md");
+    fireEvent.keyDown(fileRow, { key: "Delete" });
+    expect(await screen.findByRole("dialog", { name: "휴지통으로 이동" })).toHaveTextContent("readme.md");
+  });
+
+  it("compacts single-child directory chains into a single label when expanded", async () => {
+    const dirA: FileTreeEntry = { name: "a", relativePath: "a", kind: "directory", extension: null, executable: false, mtimeMs: 0 };
+    const dirB: FileTreeEntry = { name: "b", relativePath: "a/b", kind: "directory", extension: null, executable: false, mtimeMs: 0 };
+    const leaf: FileTreeEntry = { name: "c.ts", relativePath: "a/b/c.ts", kind: "file", extension: "ts", executable: false, mtimeMs: 0 };
+    listDirectory.mockImplementation(async (_target, dir: string) => {
+      if (dir === "") return [dirA];
+      if (dir === "a") return [dirB];
+      if (dir === "a/b") return [leaf];
+      return [];
+    });
+    renderExplorer();
+
+    fireEvent.click(await row("^a$"));
+    expect(await screen.findByRole("button", { name: "a/b" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "c.ts" })).toBeInTheDocument();
   });
 });

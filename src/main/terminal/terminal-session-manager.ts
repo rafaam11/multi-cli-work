@@ -10,6 +10,7 @@ import { ReplayModeTracker, sizeMarker } from "../../shared/terminal-replay";
 import { compactTerminalReplay } from "../../shared/compact-terminal-replay";
 import { tailOnUtf8Boundary } from "../utf8";
 import { FirstRunDialogWatcher } from "./first-run-dialog";
+import { createOscCwdScanner, type OscCwdScanner } from "./osc-cwd";
 import { createOscStatusScanner, type OscStatusScanner } from "./osc-status";
 
 /** ConEmu's numbered OSC 9 commands: `4;3;` (progress), `9;C:\dev` (cwd), a bare `5`… */
@@ -116,6 +117,8 @@ interface SessionRecord {
   controlBuffer: string;
   /** Present only for an `osc7501` session. */
   statusScanner?: OscStatusScanner;
+  /** Present only for plain shell sessions (PowerShell / Bash, non-tool) to track `cd` via OSC 9;9 / OSC 7. */
+  cwdScanner?: OscCwdScanner;
   /** Whether an `osc7501` session has started a turn yet; idle before one is not a finished turn. */
   turnStarted: boolean;
   title: string | null;
@@ -168,6 +171,7 @@ export class TerminalSessionManager {
       output: new OutputRingBuffer(this.maxReplayBytes),
       controlBuffer: "",
       ...(spec.statusAdapter === "osc7501" ? { statusScanner: createOscStatusScanner() } : {}),
+      ...((spec.kind === "powershell" || spec.kind === "bash") && !spec.tool ? { cwdScanner: createOscCwdScanner() } : {}),
       turnStarted: false,
       title: null,
       outputSequence: 0,
@@ -187,6 +191,14 @@ export class TerminalSessionManager {
       if (record.session.status === "starting") this.setStatus(record, "idle");
       if (record.statusAdapter === "osc9") this.applyOsc9Notifications(record, data);
       if (record.statusScanner) this.applyOscStatusReports(record, data);
+      if (record.cwdScanner) {
+        for (const nextCwd of record.cwdScanner.scan(data)) {
+          if (nextCwd && nextCwd !== record.session.cwd) {
+            record.session.cwd = nextCwd;
+            this.publishEvent(record, { type: "cwd", sessionId: session.id, cwd: nextCwd });
+          }
+        }
+      }
     }));
     record.subscriptions.push(pty.onExit(({ exitCode, signal }) => {
       if (this.sessions.get(session.id) !== record) return;

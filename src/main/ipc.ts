@@ -23,6 +23,7 @@ import {
   validateWorkProjectPatch,
   memberRole,
   validateFileExplorerTarget,
+  validateWorkspaceFileWriteOptions,
   relativePathString,
   terminalPathString,
   validateEditorPosition,
@@ -146,6 +147,9 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     deliveryService().edit(nonEmptyString(id, "Delivery id"), deliveryText(text)));
   ipc.handle("deliveries:drop", (_event, id: unknown) => deliveryService().drop(nonEmptyString(id, "Delivery id")));
   ipc.handle("deliveries:send-now", (_event, id: unknown) => deliveryService().sendNow(nonEmptyString(id, "Delivery id")));
+  ipc.handle("deliveries:send-all", (_event, sessionId?: unknown) =>
+    deliveryService().sendAllNow(sessionId === undefined ? undefined : nonEmptyString(sessionId, "Session id")),
+  );
   ipc.handle("deliveries:move", (_event, id: unknown, direction: unknown) => {
     if (direction !== "up" && direction !== "down") throw new Error("Invalid delivery move direction");
     return deliveryService().move(nonEmptyString(id, "Delivery id"), direction);
@@ -531,13 +535,19 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
       relativePathString(relativePath),
     ),
   );
-  ipc.handle("workspace-files:write-file", async (_event, target: unknown, relativePath: unknown, content: unknown) => {
+  ipc.handle("workspace-files:search", async (_event, target: unknown, query: unknown) => {
+    if (typeof query !== "string" || query.length > 200) throw new Error("Search query must be a short string");
+    if (!query.trim() || !dependencies.workspaceFiles.searchFiles) return [];
+    return dependencies.workspaceFiles.searchFiles(await rootPathForTarget(validateFileExplorerTarget(target)), query);
+  });
+  ipc.handle("workspace-files:write-file", async (_event, target: unknown, relativePath: unknown, content: unknown, options?: unknown) => {
     if (typeof content !== "string") throw new Error("File content must be a string");
-    return dependencies.workspaceFiles.writeFile(
-      await rootPathForTarget(validateFileExplorerTarget(target)),
-      relativePathString(relativePath),
-      content,
-    );
+    const rootPath = await rootPathForTarget(validateFileExplorerTarget(target));
+    const cleanPath = relativePathString(relativePath);
+    const validated = validateWorkspaceFileWriteOptions(options);
+    return validated === undefined
+      ? dependencies.workspaceFiles.writeFile(rootPath, cleanPath, content)
+      : dependencies.workspaceFiles.writeFile(rootPath, cleanPath, content, validated);
   });
   // The context menu's own calls. The name is only checked for its type here; what a file system
   // will accept is workspace-files.ts's business, next to the root guard it belongs with.

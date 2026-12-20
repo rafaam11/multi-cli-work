@@ -3,6 +3,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { latestRolloutFile, parseCodexRateLimits, readCodexUsage, readTailLines } from "./codex-usage";
 
@@ -88,5 +89,20 @@ describe("rollout files", () => {
       `${tokenCount({ primary: { used_percent: 33, window_minutes: 300, resets_at: 1_791_645_428 }, secondary: null })}\n`,
     );
     expect((await readCodexUsage(dir, NOW))?.windows[0]).toMatchObject({ kind: "5h", usedPercent: 33 });
+  });
+
+  it("reads usage out of a zstd-compressed rollout (.jsonl.zst) and ignores corrupt frames", async () => {
+    const day = path.join(dir, "2026", "12", "20");
+    await fs.mkdir(day, { recursive: true });
+    const line = `${tokenCount({ primary: { used_percent: 64, window_minutes: 300, resets_at: 1_791_645_428 }, secondary: null })}\n`;
+    const zstPath = path.join(day, "rollout-compressed.jsonl.zst");
+    const compress = (zlib as unknown as { zstdCompressSync?: (buf: Buffer) => Buffer }).zstdCompressSync;
+    if (typeof compress === "function") {
+      await fs.writeFile(zstPath, compress(Buffer.from(line, "utf8")));
+      expect(await latestRolloutFile(dir)).toBe(zstPath);
+      expect((await readCodexUsage(dir, NOW))?.windows[0]).toMatchObject({ kind: "5h", usedPercent: 64 });
+    }
+    await fs.writeFile(zstPath, Buffer.from("not-valid-zstd-data"));
+    expect(await readCodexUsage(dir, NOW)).toBeNull();
   });
 });

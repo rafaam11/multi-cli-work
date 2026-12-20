@@ -51,6 +51,8 @@ export const REMOTE_TURNS_CAPABILITY = "turns-v1";
 export const REMOTE_PENDING_CAPABILITY = "pending-v1";
 /** 붙지 않고 카드에서 허용·거절·글 답을 보낼 수 있다. */
 export const REMOTE_ANSWER_CAPABILITY = "answer-v1";
+/** 붙지 않고도 읽음 처리를 호스트(PC 포함)와 동기화할 수 있다. */
+export const REMOTE_MARK_SEEN_CAPABILITY = "mark-seen-v1";
 export const REMOTE_TURN_PREVIEW_MAX = 300;
 export const REMOTE_PENDING_SUMMARY_MAX = 500;
 export const REMOTE_ANSWER_TEXT_MAX = 4000;
@@ -204,6 +206,7 @@ export type RemoteClientMessage =
   | { type: "attach"; sessionId: string }
   | { type: "detach"; sessionId: string; keepSize?: true }
   | { type: "seen"; sessionId: string; generation: number }
+  | { type: "mark-seen"; sessionId: string; generation?: number }
   | { type: "write"; sessionId: string; data: string }
   | { type: "resize"; sessionId: string; cols: number; rows: number }
   | { type: "releaseSize"; sessionId: string }
@@ -343,6 +346,12 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
     case "seen":
       return text(value.sessionId) && typeof value.generation === "number" && Number.isSafeInteger(value.generation) && value.generation >= 0
         ? { type: "seen", sessionId: value.sessionId, generation: value.generation } : null;
+    case "mark-seen":
+      if (!text(value.sessionId)) return null;
+      if (value.generation === undefined) return { type: "mark-seen", sessionId: value.sessionId };
+      return typeof value.generation === "number" && Number.isSafeInteger(value.generation) && value.generation >= 0
+        ? { type: "mark-seen", sessionId: value.sessionId, generation: value.generation }
+        : null;
     case "releaseSize":
       return text(value.sessionId) ? { type: "releaseSize", sessionId: value.sessionId } : null;
     case "catalog":

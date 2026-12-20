@@ -13,6 +13,8 @@ import type {
   FileTreeEntry,
   WorkspaceChangedPaths,
   WorkspaceFileContent,
+  WorkspaceFileWriteOptions,
+  WorkspaceFileWriteResult,
 } from "./file-explorer-types";
 import type { ProjectRegistrySnapshot, ProjectStatus, ProjectTrack, SharedProject } from "./project-types";
 import type { ProjectTagsV1 } from "./project-tags-types";
@@ -294,6 +296,7 @@ export interface MultiCliWorkApi {
     edit(id: string, text: string): Promise<import("./delivery-types").DeliveryRecord | null>;
     drop(id: string): Promise<import("./delivery-types").DeliveryRecord | null>;
     sendNow(id: string): Promise<import("./delivery-types").DeliveryRecord | null>;
+    sendAll(sessionId?: string): Promise<import("./delivery-types").DeliveryRecord[]>;
     move(id: string, direction: "up" | "down"): Promise<import("./delivery-types").DeliveryRecord | null>;
   };
   /** Claude·Codex 구독 사용량(타이틀바 게이지). */
@@ -513,8 +516,14 @@ export interface MultiCliWorkApi {
   };
   workspaceFiles: {
     listDirectory(target: FileExplorerTarget, relativePath: string): Promise<FileTreeEntry[]>;
+    search(target: FileExplorerTarget, query: string): Promise<FileTreeEntry[]>;
     readFile(target: FileExplorerTarget, relativePath: string): Promise<WorkspaceFileContent>;
-    writeFile(target: FileExplorerTarget, relativePath: string, content: string): Promise<void>;
+    writeFile(
+      target: FileExplorerTarget,
+      relativePath: string,
+      content: string,
+      options?: WorkspaceFileWriteOptions,
+    ): Promise<WorkspaceFileWriteResult | void>;
     /** Opens a file with its OS-associated program; run-confirm extensions need `confirmedRun: true`. */
     openEntry(target: FileExplorerTarget, relativePath: string, options: { confirmedRun: boolean }): Promise<void>;
     /** Absolute on-disk path of a file or folder, for "copy path" and for the OS shell. */

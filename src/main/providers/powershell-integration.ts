@@ -28,6 +28,18 @@ foreach ($mcwProvider in @('claude', 'codex')) {
     Set-Alias -Name $mcwProvider -Value (Join-Path $PSScriptRoot ($mcwProvider + '-proxy.ps1')) -Scope Global
   }
 }
+if (-not $global:__mcwPromptWrapped) {
+  $global:__mcwPromptWrapped = $true
+  $global:__mcwOriginalPrompt = if (Test-Path Function:\prompt) { (Get-Item Function:\prompt).ScriptBlock } else { { "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) " } }
+  function global:prompt {
+    $mcwText = & $global:__mcwOriginalPrompt
+    if ($PWD -and $PWD.Provider.Name -eq 'FileSystem') {
+      "$([char]27)]9;9;$($PWD.ProviderPath)$([char]7)$mcwText"
+    } else {
+      $mcwText
+    }
+  }
+}
 `;
 
 function proxyScript(provider: "claude" | "codex"): string {

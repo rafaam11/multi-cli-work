@@ -3,10 +3,13 @@ import path from "node:path";
 import {
   IMAGE_EXTENSIONS,
   needsRunConfirmation,
+  WORKSPACE_FILE_CONFLICT_CODE,
   type FileTreeEntry,
   type WorkspaceChangedPath,
   type WorkspaceChangedPaths,
   type WorkspaceFileContent,
+  type WorkspaceFileWriteOptions,
+  type WorkspaceFileWriteResult,
 } from "../../shared/file-explorer-types";
 import type { AgentEditEntry } from "../providers/agent-edits";
 
@@ -207,6 +210,7 @@ export async function readWorkspaceFile(rootPath: string, relativePath: string):
     content: encoding === "base64" ? slice.toString("base64") : slice.toString("utf8"),
     truncated,
     sizeBytes: stat.size,
+    mtimeMs: stat.mtimeMs,
   };
 }
 
@@ -356,8 +360,94 @@ export async function trashWorkspaceEntry(
   await trashItem(target);
 }
 
-export async function writeWorkspaceFile(rootPath: string, relativePath: string, content: string): Promise<void> {
+export async function writeWorkspaceFile(
+  rootPath: string,
+  relativePath: string,
+  content: string,
+  options?: WorkspaceFileWriteOptions,
+): Promise<WorkspaceFileWriteResult> {
   if (Buffer.byteLength(content, "utf8") > MAX_WRITE_BYTES) throw new Error("File is too large to save");
   const target = await resolveWithinRoot(rootPath, relativePath);
+  if (options?.expectedMtimeMs !== undefined && !options.force) {
+    const current = await fs.stat(target).catch(() => null);
+    if (current && Math.abs(current.mtimeMs - options.expectedMtimeMs) > 1) {
+      throw new Error(`${WORKSPACE_FILE_CONFLICT_CODE}: 파일이 디스크에서 외부 변경되었습니다.`);
+    }
+  }
   await fs.writeFile(target, content, "utf8");
+  const after = await fs.stat(target);
+  return { mtimeMs: after.mtimeMs };
+}
+
+const SEARCH_SKIP_DIRS = new Set([".git", "node_modules"]);
+const MAX_SEARCH_SCAN = 10_000;
+const MAX_SEARCH_LIMIT = 100;
+
+/**
+ * Recursively searches files under `rootPath` matching every whitespace-separated term in `rawQuery`
+ * (case-insensitive against the relative POSIX path). Skips `.git` and `node_modules` and bounds
+ * traversal to `MAX_SEARCH_SCAN` entries so large repositories stay responsive.
+ */
+export async function searchWorkspaceFiles(
+  rootPath: string,
+  rawQuery: string,
+  limit = MAX_SEARCH_LIMIT,
+  platform: NodeJS.Platform = process.platform,
+): Promise<FileTreeEntry[]> {
+  const trimmed = rawQuery.trim().toLocaleLowerCase("en-US");
+  if (!trimmed) return [];
+  const terms = trimmed.split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return [];
+  const cap = Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.floor(limit)));
+  const root = await resolveWithinRoot(rootPath, "", platform);
+  const queue: Array<{ abs: string; rel: string }> = [{ abs: root, rel: "" }];
+  const matches: Array<{ entry: FileTreeEntry; score: number }> = [];
+  let scanned = 0;
+
+  while (queue.length > 0 && scanned < MAX_SEARCH_SCAN) {
+    const current = queue.shift()!;
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = await fs.readdir(current.abs, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const dirent of entries) {
+      if (scanned >= MAX_SEARCH_SCAN) break;
+      scanned += 1;
+      const rel = relativeChildPath(current.rel, dirent.name);
+      const abs = path.join(current.abs, dirent.name);
+      if (dirent.isDirectory()) {
+        if (!SEARCH_SKIP_DIRS.has(dirent.name)) queue.push({ abs, rel });
+        continue;
+      }
+      if (!dirent.isFile()) continue;
+      const lowerRel = rel.toLocaleLowerCase("en-US");
+      if (!terms.every((term) => lowerRel.includes(term))) continue;
+      const lowerName = dirent.name.toLocaleLowerCase("en-US");
+      const score =
+        lowerName === trimmed ? 0 :
+        lowerName.startsWith(trimmed) ? 1 :
+        lowerName.includes(trimmed) ? 2 :
+        terms.every((term) => lowerName.includes(term)) ? 3 : 4;
+      const extension = extensionOf(dirent.name);
+      const stat = await fs.stat(abs).catch(() => null);
+      matches.push({
+        score,
+        entry: {
+          name: dirent.name,
+          relativePath: rel,
+          kind: "file",
+          extension,
+          executable: isWorkspaceExecutable(dirent.name, stat?.mode ?? 0, true, platform),
+          mtimeMs: stat?.mtimeMs ?? 0,
+        },
+      });
+    }
+  }
+
+  return matches
+    .sort((a, b) => a.score - b.score || a.entry.relativePath.length - b.entry.relativePath.length || a.entry.relativePath.localeCompare(b.entry.relativePath))
+    .slice(0, cap)
+    .map((item) => item.entry);
 }

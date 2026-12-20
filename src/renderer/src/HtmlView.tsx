@@ -6,6 +6,8 @@ interface HtmlViewProps {
   tab: OpenFileTab;
   onChangeContent(content: string): void;
   onSave(): void;
+  onReload?(): void;
+  onForceSave?(): void;
   onClose(): void;
 }
 
@@ -24,7 +26,7 @@ function messageOf(error: unknown): string {
  * toggling back reloads the page from disk. The native view only exists while this component is in
  * preview mode, so leaving the file (or switching to source) tears it down.
  */
-export function HtmlView({ tab, onChangeContent, onSave, onClose }: HtmlViewProps) {
+export function HtmlView({ tab, onChangeContent, onSave, onReload, onForceSave, onClose }: HtmlViewProps) {
   const [mode, setMode] = useState<HtmlViewMode>("preview");
   const [status, setStatus] = useState<PreviewStatus>("loading");
   const [error, setError] = useState<string | null>(null);
@@ -174,9 +176,23 @@ export function HtmlView({ tab, onChangeContent, onSave, onClose }: HtmlViewProp
                   </p>
                 ) : null}
                 {tab.saveError ? (
-                  <p className="file-viewer-notice file-viewer-error" role="alert">
-                    {tab.saveError}
-                  </p>
+                  <div className="file-viewer-notice file-viewer-error" role="alert">
+                    <span>{tab.saveError}</span>
+                    {tab.saveConflict ? (
+                      <span className="file-viewer-conflict-actions">
+                        {onReload ? (
+                          <button type="button" className="text-button compact" onClick={onReload}>
+                            다시 읽기
+                          </button>
+                        ) : null}
+                        {onForceSave ? (
+                          <button type="button" className="text-button compact danger" onClick={onForceSave}>
+                            덮어쓰기
+                          </button>
+                        ) : null}
+                      </span>
+                    ) : null}
+                  </div>
                 ) : null}
                 {editable ? (
                   <textarea

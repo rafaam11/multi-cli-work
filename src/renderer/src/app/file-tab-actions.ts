@@ -1,5 +1,11 @@
 import type { SlotViewState } from "@shared/app-state-types";
-import { needsRunConfirmation, type FileExplorerTarget, type FileTreeEntry } from "@shared/file-explorer-types";
+import {
+  needsRunConfirmation,
+  WORKSPACE_FILE_CONFLICT_CODE,
+  type FileExplorerTarget,
+  type FileTreeEntry,
+  type WorkspaceFileWriteOptions,
+} from "@shared/file-explorer-types";
 import { resolveFileOpenTarget, type AppSettings, type FileOpenTarget } from "@shared/settings-types";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { categorizeFile, fileExtensionOf, fileTabId, type OpenFileTab } from "../file-tabs";
@@ -120,6 +126,8 @@ export function createFileTabActions(context: FileTabContext) {
       loadError: null,
       saveError: null,
       truncated: false,
+      mtimeMs: null,
+      saveConflict: false,
     };
     setOpenFileTabs((current) => [...current, tab]);
     openPane(paneId);
@@ -136,6 +144,8 @@ export function createFileTabActions(context: FileTabContext) {
                   originalContent: result.content,
                   encoding: result.encoding,
                   truncated: result.truncated,
+                  mtimeMs: result.mtimeMs ?? null,
+                  saveConflict: false,
                   loading: false,
                 }
               : candidate,
@@ -230,7 +240,7 @@ export function createFileTabActions(context: FileTabContext) {
     void window.multiCliWork.workspaceFiles.readFile(tab.target, tab.relativePath).then((result) => {
       setOpenFileTabs((current) => current.map((candidate) => candidate.id === tabId ? (
         result.encoding === "utf8" && !result.truncated
-          ? { ...candidate, category: "text", encoding: result.encoding, content: result.content, originalContent: result.content, truncated: false, loading: false }
+          ? { ...candidate, category: "text", encoding: result.encoding, content: result.content, originalContent: result.content, truncated: false, mtimeMs: result.mtimeMs ?? null, saveConflict: false, loading: false }
           : { ...candidate, encoding: result.encoding, truncated: result.truncated, loading: false, loadError: result.truncated ? "파일이 너무 커서 강제로 열 수 없습니다." : "UTF-8 텍스트가 아니거나 바이너리 파일입니다." }
       ) : candidate));
     }).catch((error) => setOpenFileTabs((current) => current.map((candidate) => candidate.id === tabId ? { ...candidate, loading: false, loadError: errorMessage(error) } : candidate)));
@@ -242,7 +252,52 @@ export function createFileTabActions(context: FileTabContext) {
     );
   };
 
-  const saveFileTab = (tabId: string, contentOverride?: string): Promise<boolean> => {
+  const reloadFileTab = (tabId: string) => {
+    const tab = openFileTabs.find((candidate) => candidate.id === tabId);
+    if (!tab || tab.loading) return;
+    setOpenFileTabs((current) =>
+      current.map((candidate) =>
+        candidate.id === tabId
+          ? { ...candidate, loading: true, loadError: null, saveError: null, saveConflict: false }
+          : candidate,
+      ),
+    );
+    void window.multiCliWork.workspaceFiles
+      .readFile(tab.target, tab.relativePath)
+      .then((result) => {
+        setOpenFileTabs((current) =>
+          current.map((candidate) =>
+            candidate.id === tabId
+              ? {
+                  ...candidate,
+                  content: result.content,
+                  originalContent: result.content,
+                  encoding: result.encoding,
+                  truncated: result.truncated,
+                  mtimeMs: result.mtimeMs ?? null,
+                  dirty: false,
+                  saveError: null,
+                  saveConflict: false,
+                  loading: false,
+                }
+              : candidate,
+          ),
+        );
+      })
+      .catch((error) => {
+        setOpenFileTabs((current) =>
+          current.map((candidate) =>
+            candidate.id === tabId ? { ...candidate, loading: false, loadError: errorMessage(error) } : candidate,
+          ),
+        );
+      });
+  };
+
+  const saveFileTab = (
+    tabId: string,
+    contentOverride?: string,
+    options?: { force?: boolean },
+  ): Promise<boolean> => {
     const tab = openFileTabs.find((candidate) => candidate.id === tabId);
     const content = contentOverride ?? tab?.content;
     if (!tab || content === null || content === undefined || tab.truncated || tab.encoding !== "utf8" || !["markdown", "html", "text"].includes(tab.category)) return Promise.resolve(false);
@@ -256,15 +311,23 @@ export function createFileTabActions(context: FileTabContext) {
               ...(contentOverride === undefined ? {} : { content, dirty: content !== candidate.originalContent }),
               saving: true,
               saveError: null,
+              saveConflict: false,
             }
           : candidate,
       ),
     );
+    const writeOptions: WorkspaceFileWriteOptions | undefined = options?.force
+      ? { force: true }
+      : typeof tab.mtimeMs === "number"
+        ? { expectedMtimeMs: tab.mtimeMs }
+        : undefined;
     const previous = fileWriteQueuesRef.current.get(tabId) ?? Promise.resolve(true);
     const write = previous.then(async () => {
       let succeeded = false;
       try {
-        await window.multiCliWork.workspaceFiles.writeFile(tab.target, tab.relativePath, content);
+        const result = writeOptions === undefined
+          ? await window.multiCliWork.workspaceFiles.writeFile(tab.target, tab.relativePath, content)
+          : await window.multiCliWork.workspaceFiles.writeFile(tab.target, tab.relativePath, content, writeOptions);
         succeeded = true;
         setOpenFileTabs((current) =>
           current.map((candidate) =>
@@ -273,16 +336,27 @@ export function createFileTabActions(context: FileTabContext) {
                   ...candidate,
                   originalContent: content,
                   dirty: candidate.content !== content,
+                  mtimeMs: result?.mtimeMs ?? candidate.mtimeMs ?? null,
                   saveError: null,
+                  saveConflict: false,
                 }
               : candidate,
           ),
         );
       } catch (error) {
+        const raw = errorMessage(error);
+        const isConflict = raw.includes(WORKSPACE_FILE_CONFLICT_CODE);
         setOpenFileTabs((current) =>
           current.map((candidate) =>
             candidate.id === tabId
-              ? { ...candidate, dirty: candidate.content !== candidate.originalContent, saveError: errorMessage(error) }
+              ? {
+                  ...candidate,
+                  dirty: candidate.content !== candidate.originalContent,
+                  saveConflict: isConflict,
+                  saveError: isConflict
+                    ? "디스크에서 파일이 외부 변경되었습니다. 다시 읽거나 내 내용으로 덮어쓸 수 있습니다."
+                    : raw,
+                }
               : candidate,
           ),
         );
@@ -386,6 +460,7 @@ export function createFileTabActions(context: FileTabContext) {
     openRelativeFile,
     openFileAt,
     forceOpenFileTab,
+    reloadFileTab,
     updateFileTabContent,
     saveFileTab,
     closeFileTabImmediately,

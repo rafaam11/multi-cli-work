@@ -445,7 +445,7 @@ describe("파일 탭", () => {
   });
 
   it("확장자를 추가하면 기존 맵에 더해 통째로 저장한다", async () => {
-    openFiles({ ...DEFAULT_SETTINGS, files: { defaultOpenWith: "os", openWith: { md: "os" }, unsupportedOpensWithOs: true } });
+    openFiles({ ...DEFAULT_SETTINGS, files: { defaultOpenWith: "os", openWith: { md: "os" }, unsupportedOpensWithOs: true, compactFolders: true } });
     fireEvent.change(screen.getByPlaceholderText("예: pdf"), { target: { value: "PDF" } });
     fireEvent.click(screen.getByRole("button", { name: "추가" }));
     await waitFor(() =>
@@ -460,7 +460,7 @@ describe("파일 탭", () => {
   });
 
   it("기존 확장자의 동작을 바꾸거나 삭제할 수 있다", async () => {
-    openFiles({ ...DEFAULT_SETTINGS, files: { defaultOpenWith: "os", openWith: { md: "os" }, unsupportedOpensWithOs: true } });
+    openFiles({ ...DEFAULT_SETTINGS, files: { defaultOpenWith: "os", openWith: { md: "os" }, unsupportedOpensWithOs: true, compactFolders: true } });
     fireEvent.change(screen.getByLabelText(".md 여는 방법"), { target: { value: "vscode" } });
     await waitFor(() => expect(update).toHaveBeenCalledWith({ files: { openWith: { md: "vscode" } } }));
 

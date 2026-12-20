@@ -46,6 +46,7 @@ export interface CommandContext {
 const TOOL_COMMANDS: Record<string, ToolCommand> = {
   "tools.claude-update": "claude-update",
   "tools.codex-update": "codex-update",
+  "tools.agy-update": "agy-update",
 };
 
 /** The id prefix a 새 세션 command carries; the rest of the id is the agent to launch. */

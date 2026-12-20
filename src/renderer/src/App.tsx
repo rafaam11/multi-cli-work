@@ -8,6 +8,7 @@ import type { SharedProject } from "@shared/project-types";
 import type { WorkProjectRegistryV1, WorkProjectRole } from "@shared/work-project-types";
 import { knownTags, tagsByWorkProject, type ProjectTagsV1 } from "@shared/project-tags-types";
 import type { WorkspaceShellInfo, WorkspaceSnapshot } from "@shared/workspace-types";
+import type { UsageProvider } from "@shared/usage-types";
 import { pathStyleFor, resolveShellRefForPath, shellLinkKey } from "@shared/workspace-path";
 import type { GitWorkspaceView, SharedWorktree } from "@shared/worktree-types";
 import { FolderX, RefreshCw, SquareTerminal, TriangleAlert } from "lucide-react";
@@ -205,7 +206,12 @@ export function App() {
   const [selectedWorktreeId, setSelectedWorktreeId] = useState<string | null>(null);
   const [worktreeMenu, setWorktreeMenu] = useState<WorktreeMenuState | null>(null);
   const [fanOutVisible, setFanOutVisible] = useState(false);
-  const [handoff, setHandoff] = useState<{ source: TerminalSessionView; selection: string } | null>(null);
+  const [handoff, setHandoff] = useState<{
+    source: TerminalSessionView;
+    selection: string;
+    initialRequest?: string;
+    preferDifferentAgent?: boolean;
+  } | null>(null);
   const [forkSource, setForkSource] = useState<TerminalSessionView | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   /** 설정을 특정 탭으로 열 때만 값이 있다. */
@@ -1279,6 +1285,7 @@ export function App() {
     openRelativeFile,
     openFileAt,
     forceOpenFileTab,
+    reloadFileTab,
     updateFileTabContent,
     saveFileTab,
     closeFileTabImmediately,
@@ -1336,6 +1343,79 @@ export function App() {
     setActionError(null);
     try {
       setSnapshot(await window.multiCliWork.projects.reorder(orderedIds));
+    } catch (error) {
+      setActionError(errorMessage(error));
+    }
+  };
+
+  const mutedProjectIds = useMemo(
+    () => new Set(appSettings.notifications.mutedProjectIds),
+    [appSettings.notifications.mutedProjectIds],
+  );
+
+  const handoffProviders = useMemo(() => {
+    const providers = new Set<UsageProvider>();
+    for (const session of sessions) {
+      if (
+        (session.kind === "claude" || session.kind === "codex" || session.kind === "agy") &&
+        session.projectId !== null &&
+        session.pid !== null &&
+        session.status !== "exited" &&
+        session.status !== "error"
+      ) {
+        providers.add(session.kind);
+      }
+    }
+    return providers;
+  }, [sessions]);
+
+  const handoffFromUsageProvider = useCallback(
+    async (provider: UsageProvider) => {
+      const candidates = sessions.filter(
+        (session) =>
+          session.kind === provider &&
+          session.projectId !== null &&
+          session.pid !== null &&
+          session.status !== "exited" &&
+          session.status !== "error",
+      );
+      if (candidates.length === 0) return;
+      const source =
+        candidates.find((session) => session.id === focusedPaneId) ??
+        [...candidates].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
+      if (!source) return;
+      let selection = terminalCommands.current.get(source.id)?.selectionText?.() ?? "";
+      if (!selection.trim()) {
+        const record = await window.multiCliWork.handoff
+          ?.local()
+          .then((snap) => snap.sessions.find((candidate) => candidate.sessionId === source.id) ?? null)
+          .catch(() => null);
+        const promptText = record?.lastPrompt?.text?.trim() || lastPrompts[source.id]?.trim() || "";
+        const replyText = record?.lastReply?.text?.trim() || "";
+        const parts: string[] = [];
+        if (promptText) parts.push(`최근 요청:\n${promptText}`);
+        if (replyText) parts.push(`최근 답변:\n${replyText}`);
+        selection = parts.join("\n\n");
+      }
+      setHandoff({
+        source,
+        selection,
+        initialRequest: "이전 세션의 사용량 한도가 가까워 작업을 인계합니다. 이어서 진행해 주세요.",
+        preferDifferentAgent: true,
+      });
+    },
+    [focusedPaneId, lastPrompts, sessions],
+  );
+
+  const toggleProjectNotificationMute = async (projectId: string) => {
+    setActionError(null);
+    const current = appSettings.notifications.mutedProjectIds;
+    const next = current.includes(projectId)
+      ? current.filter((id) => id !== projectId)
+      : [...current, projectId];
+    try {
+      const updated = await window.multiCliWork.settings.update({ notifications: { mutedProjectIds: next } });
+      setAppSettings(updated);
     } catch (error) {
       setActionError(errorMessage(error));
     }
@@ -1740,6 +1820,8 @@ export function App() {
               tab={fileTab}
               onChangeContent={(content) => updateFileTabContent(fileTab.id, content)}
               onSave={() => void saveFileTab(fileTab.id)}
+              onReload={() => reloadFileTab(fileTab.id)}
+              onForceSave={() => void saveFileTab(fileTab.id, undefined, { force: true })}
               onClose={() => requestCloseFileTab(fileTab)}
             />
           ) : (
@@ -1748,6 +1830,8 @@ export function App() {
               onChangeContent={(content) => updateFileTabContent(fileTab.id, content)}
               onAutoSaveContent={(content) => void saveFileTab(fileTab.id, content)}
               onSave={() => void saveFileTab(fileTab.id)}
+              onReload={() => reloadFileTab(fileTab.id)}
+              onForceSave={() => void saveFileTab(fileTab.id, undefined, { force: true })}
               onClose={() => requestCloseFileTab(fileTab)}
               onForceOpen={() => forceOpenFileTab(fileTab.id)}
               onOpenRelativePath={(relativePath, anchor) => openRelativeFile(fileTab, relativePath, anchor)}
@@ -2136,6 +2220,7 @@ export function App() {
       }
       case "tools.claude-update": void startTool("claude-update"); break;
       case "tools.codex-update": void startTool("codex-update"); break;
+      case "tools.agy-update": void startTool("agy-update"); break;
       case "tools.edit-agents": void editAgents(); break;
       case "help.check-updates":
         // The sidebar badge only speaks up when there is something to do, so "nothing new" is said here.
@@ -2182,8 +2267,6 @@ export function App() {
         attention={titleBarAttention}
         onQuickOpen={() => handleMenuAction("view.quick-open")}
         onJumpToWaiting={jumpToNextWaiting}
-        usage={appSettings.usage.enabled ? usage : null}
-        onRefreshUsage={refreshUsage}
       />
     <div
       className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${rightSidebarCollapsed ? "right-sidebar-collapsed" : ""}`}
@@ -2283,6 +2366,11 @@ export function App() {
         onSelectShelfPane={revealShelfPane}
         onMovePaneToOtherShelf={movePaneToOtherShelf}
         flashProjectId={flashProjectId}
+        usage={appSettings.usage.enabled ? usage : null}
+        onRefreshUsage={refreshUsage}
+        handoffProviders={handoffProviders}
+        onHandoffProvider={(provider) => void handoffFromUsageProvider(provider)}
+        mutedProjectIds={mutedProjectIds}
       />
 
       <div
@@ -2660,6 +2748,7 @@ export function App() {
         onToggleCollapse={() => setRightSidebarCollapsed((value) => !value)}
         activeTab={rightSidebarTab}
         onSelectTab={setRightSidebarTab}
+        compactFolders={appSettings.files.compactFolders}
         target={fileExplorerTarget}
         targetLabel={fileExplorerTargetLabel}
         explorerUnavailableReason={
@@ -2737,6 +2826,8 @@ export function App() {
             setEditingProjectId(contextMenu.project.id);
           }}
           onRelink={() => void relinkProject(contextMenu.project)}
+          notificationsMuted={mutedProjectIds.has(contextMenu.project.id)}
+          onToggleMuteNotifications={() => void toggleProjectNotificationMute(contextMenu.project.id)}
           onRemove={() => requestRemoval(contextMenu.project)}
           onClose={() => setContextMenu(null)}
         />
@@ -2847,7 +2938,22 @@ export function App() {
           onClose={() => setQuickOpenVisible(false)}
         />
       ) : null}
-      {handoff ? <HandoffDialog source={handoff.source} selection={handoff.selection} sessions={sessions} onClose={() => setHandoff(null)} onDone={() => { selectSession(handoff.source); setHandoff(null); setRightSidebarTab("records"); setRightSidebarCollapsed(false); }} /> : null}
+      {handoff ? (
+        <HandoffDialog
+          source={handoff.source}
+          selection={handoff.selection}
+          initialRequest={handoff.initialRequest}
+          preferDifferentAgent={handoff.preferDifferentAgent}
+          sessions={sessions}
+          onClose={() => setHandoff(null)}
+          onDone={() => {
+            selectSession(handoff.source);
+            setHandoff(null);
+            setRightSidebarTab("records");
+            setRightSidebarCollapsed(false);
+          }}
+        />
+      ) : null}
 
       {forkSource ? <ForkDialog source={forkSource} onClose={() => setForkSource(null)} onCreated={session => {
         setSessions(current => replaceSession(current, session)); setForkSource(null);

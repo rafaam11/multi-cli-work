@@ -169,4 +169,17 @@ describe("notification settings gate", () => {
     await focused.controller.handleStatus("session-1", "error");
     expect(focused.notify).not.toHaveBeenCalled();
   });
+
+  it("폴더가 음소거되어 있으면 데스크톱 알림은 억제하되 사이드바 unread 배지는 유지한다", async () => {
+    const muted = buildController({
+      notificationSettings: () => allOn,
+      isSessionMuted: (sessionId) => sessionId === "session-1",
+    });
+    await muted.controller.handleStatus("session-1", "awaiting-approval");
+    expect(muted.notify).not.toHaveBeenCalled();
+    expect(muted.controller.snapshot().unread).toEqual({ "session-1": "approval" });
+
+    await muted.controller.handleStatus("session-2", "awaiting-input");
+    expect(muted.notify).toHaveBeenCalledWith("session-2", "awaiting-input", expect.any(Function));
+  });
 });

@@ -2,6 +2,7 @@ import { approvalNeed, replyTarget, type AttentionKind } from "@shared/assistant
 import { ASSISTANTS, type AssistantMail, type AssistantReplyLinks } from "@shared/assistant-types";
 import { normalizeReplyLink } from "@shared/settings-types";
 import { useState } from "react";
+import { isImeComposing } from "../ime";
 import { errorMessage } from "../ipc-error";
 import { copyAndOpen } from "./copy-and-open";
 
@@ -151,7 +152,7 @@ export function ReplyBox({ mail, kind, links, onReplied, onSeen }: ReplyBoxProps
             value={link}
             onChange={(event) => setLink(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter") {
+              if (event.key === "Enter" && !isImeComposing(event)) {
                 event.preventDefault();
                 void saveLink();
               } else if (event.key === "Escape") {

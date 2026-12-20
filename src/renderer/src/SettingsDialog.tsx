@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { isImeComposing } from "./ime";
 import { ASSISTANT_IDS, ASSISTANTS, type AssistantId, type AssistantReplyLinks } from "@shared/assistant-types";
 import { isCategoryCode, sortCategoriesByCode } from "@shared/category-code";
 import { DRIVE_KINDS, driveKindLabel, inferDriveKind } from "@shared/drive-kind";
@@ -585,7 +586,7 @@ function ProjectsSettings({
               }}
               onBlur={() => commitName(index)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
+                if (event.key === "Enter" && !isImeComposing(event)) event.currentTarget.blur();
               }}
             />
             <span role="radiogroup" aria-label={`${category.name} 색`} className="settings-swatches">
@@ -740,7 +741,7 @@ function FolderTemplateEditor({
           onChange={(event) => setName(event.target.value)}
           onBlur={commitName}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) event.currentTarget.blur();
+            if (event.key === "Enter" && !isImeComposing(event)) event.currentTarget.blur();
           }}
         />
         <button type="button" className="text-button compact" onClick={onRemove}>
@@ -1129,7 +1130,7 @@ function ReplyLinkRow({ assistant, links, onChange }: { assistant: AssistantId; 
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) commit();
+            if (event.key === "Enter" && !isImeComposing(event)) commit();
           }}
         />
       </div>
@@ -1218,7 +1219,7 @@ function HandoffSettingsSection({
           onChange={(event) => setNameDraft(event.target.value)}
           onBlur={commitName}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.nativeEvent.isComposing) commitName();
+            if (event.key === "Enter" && !isImeComposing(event)) commitName();
           }}
         />
       </div>
@@ -1714,12 +1715,24 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                   </div>
                 );
               })()}
+              {settings.notifications.mutedProjectIds.length > 0 ? (
+                <div className="settings-row">
+                  <span>{`알림 꺼둔 폴더 ${settings.notifications.mutedProjectIds.length}개`}</span>
+                  <button
+                    type="button"
+                    className="text-button compact"
+                    onClick={() => update({ notifications: { mutedProjectIds: [] } })}
+                  >
+                    모두 다시 켜기
+                  </button>
+                </div>
+              ) : null}
               <h3>구독 사용량</h3>
               <p className="settings-hint">
-                타이틀바에 Claude·Codex의 5시간·주간 한도를 링으로 보입니다. Claude는 로그인 토큰으로 Anthropic 사용량
+                왼쪽 사이드바 하단에 Claude·Codex의 5시간·주간 한도를 링으로 보입니다. Claude는 로그인 토큰으로 Anthropic 사용량
                 API를(Claude 세션이 있는 동안 5분마다), Codex는 이 PC의 세션 기록을 읽습니다.
               </p>
-              {checkboxRow("타이틀바에 사용량 게이지 표시", "settings-usage-enabled", settings.usage.enabled, (next) => ({
+              {checkboxRow("왼쪽 사이드바 하단에 사용량 게이지 표시", "settings-usage-enabled", settings.usage.enabled, (next) => ({
                 usage: { enabled: next },
               }))}
               {checkboxRow("한도 90%를 넘으면 알림", "settings-usage-notify", settings.usage.notifyAt90, (next) => ({
@@ -1757,6 +1770,12 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
                 "settings-unsupported-opens-with-os",
                 settings.files.unsupportedOpensWithOs,
                 (next) => ({ files: { unsupportedOpensWithOs: next } }),
+              )}
+              {checkboxRow(
+                "단일 하위 폴더 한 줄로 접기",
+                "settings-compact-folders",
+                settings.files.compactFolders,
+                (next) => ({ files: { compactFolders: next } }),
               )}
               <h3 className="settings-key-category">확장자별 열기</h3>
               {Object.entries(settings.files.openWith).length === 0 ? (

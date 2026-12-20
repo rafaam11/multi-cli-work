@@ -159,6 +159,16 @@ export class DeliveryQueue {
     return this.get(id);
   }
 
+  async sendAllNow(sessionId?: string): Promise<DeliveryRecord[]> {
+    const ids = [...this.records.values()]
+      .filter((record) => record.state === "held" && (sessionId === undefined || record.to === sessionId))
+      .map((record) => record.id);
+    if (ids.length === 0) return [];
+    for (const id of ids) this.urgent.add(id);
+    await this.pump();
+    return ids.map((id) => this.get(id)).filter((record): record is DeliveryRecord => record !== null);
+  }
+
   move(id: string, direction: "up" | "down"): DeliveryRecord | null {
     const record = this.records.get(id);
     if (!record || record.state !== "held" || this.inFlight.has(id)) return null;

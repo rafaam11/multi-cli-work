@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ProviderUsage, UsageWindow } from "../../shared/usage-types";
+import { decompressZstdBounded, isZstdPath, MAX_ZSTD_COMPRESSED_BYTES } from "../providers/zstd";
 
 /**
  * Codex usage, from its own session log: each turn's `token_count` event carries the account's
@@ -63,14 +64,17 @@ async function newestEntry(dir: string, filter: (name: string) => boolean): Prom
   }
 }
 
-/** The newest `rollout-*.jsonl` under `sessions/<year>/<month>/<day>/`. */
+/** The newest `rollout-*.jsonl` or `rollout-*.jsonl.zst` under `sessions/<year>/<month>/<day>/`. */
 export async function latestRolloutFile(sessionsDir: string): Promise<string | null> {
   const numeric = (name: string) => /^\d+$/.test(name);
   for (const year of await newestEntry(sessionsDir, numeric)) {
     for (const month of await newestEntry(path.join(sessionsDir, year), numeric)) {
       for (const day of await newestEntry(path.join(sessionsDir, year, month), numeric)) {
         const dayDir = path.join(sessionsDir, year, month, day);
-        const files = await newestEntry(dayDir, (name) => name.startsWith("rollout-") && name.endsWith(".jsonl"));
+        const files = await newestEntry(
+          dayDir,
+          (name) => name.startsWith("rollout-") && (name.endsWith(".jsonl") || name.endsWith(".jsonl.zst")),
+        );
         if (files.length === 0) continue;
         const stamped = await Promise.all(
           files.map(async (name) => ({ file: path.join(dayDir, name), mtime: (await fs.stat(path.join(dayDir, name))).mtimeMs })),
@@ -84,6 +88,24 @@ export async function latestRolloutFile(sessionsDir: string): Promise<string | n
 
 /** The complete lines in the last `maxBytes` of a file — a rollout can run to tens of megabytes. */
 export async function readTailLines(file: string, maxBytes = TAIL_BYTES): Promise<string[]> {
+  if (isZstdPath(file)) {
+    const handle = await fs.open(file, "r");
+    let compressed: Buffer;
+    try {
+      const { size } = await handle.stat();
+      if (size === 0 || size > MAX_ZSTD_COMPRESSED_BYTES) return [];
+      compressed = Buffer.alloc(size);
+      await handle.read(compressed, 0, size, 0);
+    } finally {
+      await handle.close();
+    }
+    const decompressed = await decompressZstdBounded(compressed);
+    if (!decompressed) return [];
+    const start = Math.max(0, decompressed.length - maxBytes);
+    const lines = decompressed.subarray(start).toString("utf8").split(/\r?\n/);
+    if (start > 0) lines.shift();
+    return lines.filter((line) => line.length > 0);
+  }
   const handle = await fs.open(file, "r");
   try {
     const { size } = await handle.stat();

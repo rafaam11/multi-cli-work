@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 
 const EMPTY: UsageSnapshot = EMPTY_USAGE_SNAPSHOT;
 
-/** 타이틀바 게이지가 보이는 Claude·Codex·Antigravity 구독 사용량. main이 갱신할 때마다 따라온다. */
+/** 사이드바 하단 게이지가 보이는 Claude·Codex·Antigravity 구독 사용량. main이 갱신할 때마다 따라온다. */
 export function useUsage() {
   const [usage, setUsage] = useState<UsageSnapshot>(EMPTY);
 

@@ -138,6 +138,32 @@ describe("UsageService", () => {
     instance.stop();
   });
 
+  it("notifies once when a warned window resets and drops below the threshold", async () => {
+    const notifyReset = vi.fn();
+    let current = usage(92, "5h", "2026-10-09T03:10:00.000Z");
+    const claude = vi.fn(async (): Promise<ClaudeReading> => ({ kind: "ok", usage: current }));
+    const { instance, notify } = service({ claude, notifyReset });
+    await instance.start();
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notifyReset).not.toHaveBeenCalled();
+
+    // Still before reset time and high usage -> no reset notification.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(notifyReset).not.toHaveBeenCalled();
+
+    // Reset time passed and usage dropped -> notifyReset fires once.
+    current = usage(4, "5h", "2026-10-09T08:10:00.000Z");
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(notifyReset).toHaveBeenCalledTimes(1);
+    expect(notifyReset).toHaveBeenCalledWith("claude", expect.objectContaining({ kind: "5h", usedPercent: 4 }));
+
+    // Subsequent poll stays quiet.
+    current = usage(12, "5h", "2026-10-09T08:10:00.000Z");
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(notifyReset).toHaveBeenCalledTimes(1);
+    instance.stop();
+  });
+
   it("does nothing while switched off", async () => {
     const { instance, claude, codex } = service({ enabled: () => false });
     await instance.start();

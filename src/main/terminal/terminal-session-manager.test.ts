@@ -476,3 +476,25 @@ describe("OutputRingBuffer", () => {
     expect(buffer.toString()).toBe("k".repeat(18));
   });
 });
+
+describe("TerminalSessionManager shell OSC cwd", () => {
+  it("emits cwd updates for shell sessions on OSC 9;9 but not for coding agent sessions", () => {
+    const shellPty = new FakePty();
+    const shellEvents = vi.fn();
+    const shellManager = new TerminalSessionManager({ spawn: () => shellPty }, shellEvents);
+    shellManager.create({ ...launchSpec(), kind: "powershell", tool: null, cwd: "C:\\dev\\repo" });
+    shellPty.emitData("\u001b]9;9;C:\\dev\\repo\\packages\\app\u0007PS> ");
+    expect(shellEvents).toHaveBeenCalledWith({
+      type: "cwd",
+      sessionId: "session-1",
+      cwd: "C:\\dev\\repo\\packages\\app",
+    });
+
+    const claudePty = new FakePty();
+    const claudeEvents = vi.fn();
+    const claudeManager = new TerminalSessionManager({ spawn: () => claudePty }, claudeEvents);
+    claudeManager.create({ ...launchSpec(), kind: "claude", tool: null, cwd: "C:\\dev\\repo" });
+    claudePty.emitData("\u001b]9;9;C:\\dev\\repo\\packages\\app\u0007");
+    expect(claudeEvents.mock.calls.some(([event]) => event.type === "cwd")).toBe(false);
+  });
+});

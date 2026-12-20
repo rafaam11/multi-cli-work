@@ -86,7 +86,7 @@ const STATUS_PRIORITY: Record<TerminalStatus, number> = {
   error: 5,
 };
 
-const TOOL_COMMANDS: ToolCommand[] = ["claude-update", "codex-update"];
+const TOOL_COMMANDS: ToolCommand[] = ["claude-update", "codex-update", "agy-update"];
 
 function sortedSessionMonitor(sessions: TerminalSessionView[]): TerminalSessionView[] {
   return [...sessions].sort(

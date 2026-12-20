@@ -45,7 +45,7 @@ import {
   type ProjectFolderTemplate,
 } from "../shared/folder-template";
 import type { DriveAlignChoices, DriveAlignRequest } from "../shared/drive-types";
-import type { FileExplorerTarget } from "../shared/file-explorer-types";
+import type { FileExplorerTarget, WorkspaceFileWriteOptions } from "../shared/file-explorer-types";
 import type {
   PullRequestListQuery,
   PullRequestReviewAnnotationInput,
@@ -65,7 +65,7 @@ import type { WorkProjectMetadataUpdate } from "./projects/work-project-service"
  * 렌더러가 무엇을 보내든 서비스까지 날것으로 가지 않는다.
  */
 
-const TOOL_COMMANDS: readonly ToolCommand[] = ["claude-update", "codex-update"];
+const TOOL_COMMANDS: readonly ToolCommand[] = ["claude-update", "codex-update", "agy-update"];
 export const WINDOW_ZOOM_ACTIONS: readonly WindowZoomAction[] = ["in", "out", "reset"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -566,7 +566,7 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.notifications !== undefined) {
     const notifications = exactObject(
       raw.notifications,
-      ["desktop", "assistantMail", "statuses", "quietHours", "snoozedUntil"],
+      ["desktop", "assistantMail", "statuses", "quietHours", "snoozedUntil", "mutedProjectIds"],
       "Settings notifications",
     );
     patch.notifications = {};
@@ -608,9 +608,17 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
       }
       patch.notifications.snoozedUntil = until;
     }
+    if (notifications.mutedProjectIds !== undefined) {
+      if (!Array.isArray(notifications.mutedProjectIds) || notifications.mutedProjectIds.length > 500) {
+        throw new Error("Settings notifications.mutedProjectIds must be an array of at most 500 ids");
+      }
+      patch.notifications.mutedProjectIds = [
+        ...new Set(notifications.mutedProjectIds.map((id, index) => nonEmptyString(id, `Settings mutedProjectIds[${index}]`))),
+      ];
+    }
   }
   if (raw.files !== undefined) {
-    const files = exactObject(raw.files, ["defaultOpenWith", "openWith", "unsupportedOpensWithOs"], "Settings files");
+    const files = exactObject(raw.files, ["defaultOpenWith", "openWith", "unsupportedOpensWithOs", "compactFolders"], "Settings files");
     patch.files = {};
     if (files.defaultOpenWith !== undefined) {
       if (!isFileOpenTarget(files.defaultOpenWith)) throw new Error("Settings files.defaultOpenWith is invalid");
@@ -631,6 +639,9 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
     }
     if (files.unsupportedOpensWithOs !== undefined) {
       patch.files.unsupportedOpensWithOs = booleanValue(files.unsupportedOpensWithOs, "Settings files.unsupportedOpensWithOs");
+    }
+    if (files.compactFolders !== undefined) {
+      patch.files.compactFolders = booleanValue(files.compactFolders, "Settings files.compactFolders");
     }
   }
   if (raw.remote !== undefined) {
@@ -844,6 +855,22 @@ export function validateReviewAnnotationInput(value: unknown): PullRequestReview
     lineText: input.lineText,
     body: input.body,
   };
+}
+
+export function validateWorkspaceFileWriteOptions(value: unknown): WorkspaceFileWriteOptions | undefined {
+  if (value === undefined) return undefined;
+  const input = exactObject(value, ["expectedMtimeMs", "force"], "File write options");
+  const result: WorkspaceFileWriteOptions = {};
+  if (input.expectedMtimeMs !== undefined) {
+    if (typeof input.expectedMtimeMs !== "number" || !Number.isFinite(input.expectedMtimeMs) || input.expectedMtimeMs < 0) {
+      throw new Error("Expected mtime must be a non-negative finite number");
+    }
+    result.expectedMtimeMs = input.expectedMtimeMs;
+  }
+  if (input.force !== undefined) {
+    result.force = booleanValue(input.force, "Force write");
+  }
+  return result;
 }
 
 export function externalUrl(value: unknown): string {

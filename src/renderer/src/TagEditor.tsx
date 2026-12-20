@@ -1,5 +1,6 @@
 import { MAX_TAG_LENGTH, normalizeTags } from "@shared/project-tags-types";
 import { useId, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { isImeComposing } from "./ime";
 import { tagAccentClass } from "./tag-color";
 
 export interface TagEditorProps {
@@ -45,7 +46,7 @@ export function TagEditor({ tags, suggestions, disabled, onChange }: TagEditorPr
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
     // 한글 조합을 확정하는 Enter는 커밋이 아니다 — 여기서 걸러 내지 않으면 "개인"을 치다 만
     // "개"가 태그로 굳는다. 조합 중의 쉼표·Backspace도 같은 이유로 IME에 넘긴다.
-    if (event.nativeEvent.isComposing) return;
+    if (isImeComposing(event)) return;
     if (event.key === "Enter" || event.key === ",") {
       event.preventDefault();
       commit([draft]);

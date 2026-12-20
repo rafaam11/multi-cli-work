@@ -80,10 +80,16 @@ describe("parseSettings", () => {
       statuses: { "awaiting-input": true, "awaiting-approval": true, exited: false, error: false },
       quietHours: { enabled: false, start: "22:00", end: "08:00" },
       snoozedUntil: null,
+      mutedProjectIds: [],
     });
     expect(DEFAULT_SETTINGS.language).toBe("ko");
     expect(DEFAULT_SETTINGS.keybindings).toEqual({});
-    expect(DEFAULT_SETTINGS.files).toEqual({ defaultOpenWith: "os", openWith: {}, unsupportedOpensWithOs: true });
+    expect(DEFAULT_SETTINGS.files).toEqual({
+      defaultOpenWith: "os",
+      openWith: {},
+      unsupportedOpensWithOs: true,
+      compactFolders: true,
+    });
   });
 
   it("Linear 플래그는 불리언만 받고 아니면 기본값(true)으로 되돌린다", () => {
@@ -152,7 +158,7 @@ describe("parseSettings", () => {
 });
 
 describe("resolveFileOpenTarget", () => {
-  const files = { defaultOpenWith: "os" as const, openWith: { md: "in-app" as const }, unsupportedOpensWithOs: true };
+  const files = { defaultOpenWith: "os" as const, openWith: { md: "in-app" as const }, unsupportedOpensWithOs: true, compactFolders: true };
 
   it("확장자별 지정이 기본값보다 우선한다", () => {
     expect(resolveFileOpenTarget(files, "md")).toBe("in-app");
@@ -498,5 +504,34 @@ describe("handoff 설정", () => {
     expect(mergeSettingsPatch(current, { handoff: { publish: false } }).handoff.excludedWorkProjects).toEqual(["w1"]);
     expect(mergeSettingsPatch(current, { handoff: { excludedWorkProjects: ["w2"] } }).handoff.excludedWorkProjects).toEqual(["w2"]);
     expect(mergeSettingsPatch(current, { handoff: { excludedWorkProjects: [] } }).handoff.excludedWorkProjects).toEqual([]);
+  });
+});
+
+describe("files.compactFolders & notifications.mutedProjectIds", () => {
+  it("defaults compactFolders to true and mutedProjectIds to empty", () => {
+    expect(DEFAULT_SETTINGS.files.compactFolders).toBe(true);
+    expect(DEFAULT_SETTINGS.notifications.mutedProjectIds).toEqual([]);
+    expect(parseSettings({}).files.compactFolders).toBe(true);
+    expect(parseSettings({}).notifications.mutedProjectIds).toEqual([]);
+  });
+
+  it("parses and merges compactFolders and deduplicated mutedProjectIds", () => {
+    const parsed = parseSettings({
+      files: { compactFolders: false },
+      notifications: { mutedProjectIds: ["p1", "", 42, "p2", "p1"] },
+    });
+    expect(parsed.files.compactFolders).toBe(false);
+    expect(parsed.notifications.mutedProjectIds).toEqual(["p1", "p2"]);
+
+    const merged = mergeSettingsPatch(parsed, {
+      files: { compactFolders: true },
+      notifications: { mutedProjectIds: ["p3"] },
+    });
+    expect(merged.files.compactFolders).toBe(true);
+    expect(merged.notifications.mutedProjectIds).toEqual(["p3"]);
+
+    const untouched = mergeSettingsPatch(merged, { language: "en" });
+    expect(untouched.files.compactFolders).toBe(true);
+    expect(untouched.notifications.mutedProjectIds).toEqual(["p3"]);
   });
 });
