@@ -113,6 +113,7 @@ describe("ensureCodexIntegration", () => {
     const profile = await fs.readFile(result.profilePath, "utf8");
     expect(profile).toContain("[[hooks.UserPromptSubmit]]");
     expect(profile).toContain("[[hooks.PreToolUse]]");
+    expect(profile).toContain("[[hooks.PermissionRequest]]");
     expect(profile).toContain("[[hooks.PostToolUse]]");
     expect(profile).toContain("[[hooks.Stop]]");
     for (const [event, status] of [["UserPromptSubmit", "working"], ["Stop", "awaiting-input"]] as const) {
@@ -123,6 +124,49 @@ describe("ensureCodexIntegration", () => {
       expect((await child).stdout).toBe(event === "Stop" ? "{}" : "");
       expect(JSON.parse(await fs.readFile(path.join(root, "shell-1.json"), "utf8"))).toMatchObject({ event, status, providerConversationId: "codex-1", generation: "generation-1" });
     }
+  });
+
+  it("reports Codex PermissionRequest with awaiting-approval status, sanitized summary, and truncation flag", async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-codex-hook-"));
+    roots.push(root);
+    const result = await ensureCodexIntegration({ userData: root, codexHome: path.join(root, "codex") });
+    const run = async (payload: Record<string, unknown>) => {
+      const child = promisify(execFile)(process.execPath, [result.hookScriptPath], { env: {
+        ...process.env, MULTI_CLI_WORK_SESSION_ID: "shell-1", MULTI_CLI_WORK_STATUS_DIR: root, MULTI_CLI_WORK_GENERATION: "generation-1",
+      } });
+      child.child.stdin?.end(JSON.stringify(payload));
+      expect((await child).stdout).toBe("");
+      return JSON.parse(await fs.readFile(path.join(root, "shell-1.json"), "utf8")) as Record<string, unknown>;
+    };
+
+    const short = await run({
+      hook_event_name: "PermissionRequest",
+      session_id: "codex-1",
+      cwd: root,
+      tool_name: "Bash",
+      tool_input: { command: "echo hi\n\u202enext" },
+    });
+    expect(short).toMatchObject({
+      status: "awaiting-approval",
+      event: "PermissionRequest",
+      provider: "codex",
+      toolName: "Bash",
+      pendingSummary: "echo hi  next",
+    });
+    expect(short.pendingTruncated).toBeUndefined();
+
+    const long = await run({
+      hook_event_name: "PermissionRequest",
+      session_id: "codex-1",
+      cwd: root,
+      tool_name: "Bash",
+      tool_input: { command: "x".repeat(600) },
+    });
+    expect(long).toMatchObject({
+      status: "awaiting-approval",
+      pendingSummary: "x".repeat(500),
+      pendingTruncated: true,
+    });
   });
 
   it("hands Codex the work-project brief as SessionStart context, ASCII-escaped, and still reports status", async () => {

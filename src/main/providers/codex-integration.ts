@@ -10,22 +10,52 @@ const path = require("node:path");
 let input = "";
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => { input += chunk; });
+function extractPending(event) {
+  if (event.hook_event_name !== "PermissionRequest") return {};
+  const out = {};
+  const input = event.tool_input;
+  if (input && typeof input === "object" && !Array.isArray(input)) {
+    for (const key of ["command", "file_path", "notebook_path", "path", "url", "query", "pattern", "skill", "description"]) {
+      const candidate = input[key];
+      if (typeof candidate === "string" && candidate.trim()) {
+        const clean = candidate.replace(/[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\p{Cf}]/gu, " ");
+        const [summary, truncated] = clipTurn(clean, 500);
+        out.pendingSummary = summary;
+        if (truncated) out.pendingTruncated = true;
+        break;
+      }
+    }
+  }
+  return out;
+}
+function cleanShortField(value) {
+  if (typeof value !== "string" || !value.length) return null;
+  const clean = value.replace(/[\\x00-\\x1f\\x7f]/g, " ");
+  return clean.slice(0, 200);
+}
 function writeStatus(event) {
   const sessionId = process.env.MULTI_CLI_WORK_SESSION_ID;
   const statusDir = process.env.MULTI_CLI_WORK_STATUS_DIR;
   if (!sessionId || !/^[a-zA-Z0-9-]+$/.test(sessionId) || !statusDir) return;
   if (typeof event.session_id !== "string") return;
   fs.mkdirSync(statusDir, { recursive: true });
+  const status = event.hook_event_name === "PermissionRequest"
+    ? "awaiting-approval"
+    : ["Stop", "Interrupt"].includes(event.hook_event_name)
+      ? "awaiting-input"
+      : "working";
+  const toolName = cleanShortField(event.tool_name);
   const snapshot = JSON.stringify({
     sessionId,
-    status: ["Stop", "Interrupt"].includes(event.hook_event_name) ? "awaiting-input" : "working",
+    status,
     event: event.hook_event_name,
     at: new Date().toISOString(),
     providerConversationId: event.session_id,
     provider: "codex",
     ...(typeof event.model === "string" ? { model: event.model } : {}),
     ...(typeof event.permission_mode === "string" ? { permissionMode: event.permission_mode } : {}),
-    ...(typeof event.tool_name === "string" ? { toolName: event.tool_name } : {}),
+    ...(toolName ? { toolName } : {}),
+    ...extractPending(event),
     ...(process.env.MULTI_CLI_WORK_GENERATION ? { generation: process.env.MULTI_CLI_WORK_GENERATION } : {}),
     ...(typeof event.cwd === "string" && event.cwd ? { cwd: event.cwd } : {}),
     ...(typeof event.transcript_path === "string" ? { transcriptPath: event.transcript_path } : {}),
@@ -109,7 +139,7 @@ function emitBrief() {
 process.stdin.on("end", () => {
   let event;
   try { event = JSON.parse(input); } catch { return; }
-  if (!event || !["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "Interrupt"].includes(event.hook_event_name)) return;
+  if (!event || !["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt"].includes(event.hook_event_name)) return;
   try { writeStatus(event); } catch {}
   try { writeTurn(event); } catch {}
   if (event.hook_event_name === "SessionStart") { try { emitBrief(); } catch {} }
@@ -213,7 +243,7 @@ export async function ensureCodexIntegration(options: CodexIntegrationOptions): 
   const commandWindows = `cmd.exe /d /s /c ""${windowsHookRunnerPath.replaceAll("%", "%%")}""`;
   const trustState = await readHookTrustState(profilePath);
   const hook = (event: string, matcher = "") => `[[hooks.${event}]]\n${matcher}\n[[hooks.${event}.hooks]]\ntype = "command"\ncommand = ${tomlString(command)}\ncommand_windows = ${tomlString(commandWindows)}\ntimeout = ${event === "Interrupt" ? 3 : 5}\n`;
-  const profile = `[features]\nhooks = true\n\n${hook("SessionStart", 'matcher = "^(startup|resume)$"')}\n${hook("UserPromptSubmit")}\n${hook("PreToolUse")}\n${hook("PostToolUse")}\n${hook("Stop")}\n${hook("Interrupt")}\n${trustState}`;
+  const profile = `[features]\nhooks = true\n\n${hook("SessionStart", 'matcher = "^(startup|resume)$"')}\n${hook("UserPromptSubmit")}\n${hook("PreToolUse")}\n${hook("PermissionRequest")}\n${hook("PostToolUse")}\n${hook("Stop")}\n${hook("Interrupt")}\n${trustState}`;
   await fs.writeFile(profilePath, profile, "utf8");
   return integration;
 }

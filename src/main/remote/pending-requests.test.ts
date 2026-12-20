@@ -141,10 +141,11 @@ describe("PendingRequests dialogs", () => {
 });
 
 describe("answerable", () => {
-  it("allows Claude's standard permission dialog tools", () => {
+  it("allows Claude's standard permission dialog tools and live-verified Codex Bash approvals", () => {
     for (const tool of ["Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Read", "Glob", "Grep", "Skill", "mcp__jk__board_post"]) {
       expect(answerable("claude", tool)).toBe(true);
     }
+    expect(answerable("codex", "Bash")).toBe(true);
   });
 
   it("never offers card answers for choice dialogs, unknown tools or other agents", () => {
@@ -152,7 +153,8 @@ describe("answerable", () => {
     expect(answerable("claude", "ExitPlanMode")).toBe(false);
     expect(answerable("claude", "SomethingNew")).toBe(false);
     expect(answerable("claude", null)).toBe(false);
-    expect(answerable("codex", "Bash")).toBe(false);
+    expect(answerable("codex", "SomethingNew")).toBe(false);
+    expect(answerable("codex", null)).toBe(false);
     expect(answerable("powershell", "Bash")).toBe(false);
   });
 });

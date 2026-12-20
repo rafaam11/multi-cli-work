@@ -10,10 +10,18 @@ const CLAUDE_STANDARD_DIALOG_TOOLS = new Set([
   "Bash", "PowerShell", "Write", "Edit", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Read", "Glob", "Grep", "Skill",
 ]);
 
-/** Whether a phone card may answer this request with `1` or Esc. Codex is not checked live yet. */
+/**
+ * Codex tools live-verified (codex-cli 0.177.4, 2026-12-20) to use its standard
+ * `1. Yes, proceed` / `Esc` (Interrupt) permission dialog. Unverified tools stay summary + terminal-only.
+ */
+const CODEX_STANDARD_DIALOG_TOOLS = new Set(["Bash"]);
+
+/** Whether a phone card may answer this request with `1` or Esc. */
 export function answerable(kind: string, tool: string | null): boolean {
-  if (kind !== "claude" || tool === null) return false;
-  return CLAUDE_STANDARD_DIALOG_TOOLS.has(tool) || tool.startsWith("mcp__");
+  if (tool === null) return false;
+  if (kind === "claude") return CLAUDE_STANDARD_DIALOG_TOOLS.has(tool) || tool.startsWith("mcp__");
+  if (kind === "codex") return CODEX_STANDARD_DIALOG_TOOLS.has(tool);
+  return false;
 }
 
 /** Events after which the agent's own prompt box is open for a typed answer. */
