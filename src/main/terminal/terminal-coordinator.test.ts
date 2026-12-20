@@ -2538,7 +2538,8 @@ describe("worktree sessions", () => {
 
     // Subdirectory reported via real path -> rebased under aliasProjectRoot.
     worker.emit({ type: "cwd", sessionId: session.id, cwd: subDir });
-    await until(() => coord.list()[0]?.cwd === path.join(aliasProjectRoot, "sub"), "rebased subdir cwd");
+    await until(() => workspaceEvents.mock.calls.length === 1, "rebased subdir cwd");
+    expect(coord.list()[0]?.cwd).toBe(path.join(aliasProjectRoot, "sub"));
     expect(workspaceEvents).toHaveBeenCalledTimes(1);
   });
 });
