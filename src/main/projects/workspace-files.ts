@@ -270,11 +270,27 @@ export async function resolveTerminalPath(
   const pathApi = platform === "win32" ? path.win32 : path.posix;
   const root = pathApi.resolve(rootPath);
   const absolute = pathApi.resolve(root, cwd, raw);
-  if (!withinRoot(normalizeForCompare(root, platform), normalizeForCompare(absolute, platform), platform)) return null;
-  const relativePath = pathApi.relative(root, absolute).split(pathApi.sep).join("/");
+  let relativePath: string | null = null;
+  if (withinRoot(normalizeForCompare(root, platform), normalizeForCompare(absolute, platform), platform)) {
+    relativePath = pathApi.relative(root, absolute).split(pathApi.sep).join("/");
+  } else if (platform === process.platform) {
+    // Windows 8.3 short paths (e.g. RUNNER~1 vs runneradmin) or directory junctions can give
+    // `rootPath` and `cwd` different spellings for the same real directory.
+    const [realRoot, realAbsolute] = await Promise.all([
+      fs.realpath(root).catch(() => null),
+      fs.realpath(absolute).catch(() => null),
+    ]);
+    if (
+      realRoot &&
+      realAbsolute &&
+      withinRoot(normalizeForCompare(realRoot, platform), normalizeForCompare(realAbsolute, platform), platform)
+    ) {
+      relativePath = pathApi.relative(realRoot, realAbsolute).split(pathApi.sep).join("/");
+    }
+  }
   if (!relativePath) return null;
   try {
-    const stat = await fs.stat(await resolveWithinRoot(rootPath, relativePath));
+    const stat = await fs.stat(await resolveWithinRoot(rootPath, relativePath, platform));
     return stat.isFile() ? relativePath : null;
   } catch {
     return null;

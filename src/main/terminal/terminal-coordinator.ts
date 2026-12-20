@@ -451,12 +451,11 @@ export class TerminalCoordinator {
     if (
       baseRoot !== null &&
       this.isPlainShell(saved) &&
-      saved.cwd !== baseRoot &&
       path.isAbsolute(saved.cwd) &&
-      this.isPathInside(baseRoot, saved.cwd) &&
       (await this.isExistingDirectory(saved.cwd))
     ) {
-      cwd = saved.cwd;
+      const rebased = await this.rebaseOntoBaseRoot(baseRoot, saved.cwd);
+      if (rebased) cwd = rebased;
     }
     let resumeConversationId = saved.providerConversationId;
     let newConversationId: string | undefined;
@@ -1390,9 +1389,17 @@ export class TerminalCoordinator {
     }
     if (event.type === "cwd") {
       if (!this.isPlainShell(view)) return;
-      if (!path.isAbsolute(event.cwd) || event.cwd === view.cwd) return;
+      if (!path.isAbsolute(event.cwd)) return;
       if (!(await this.isExistingDirectory(event.cwd))) return;
-      view.cwd = event.cwd;
+      if (await this.sameRealPath(event.cwd, view.cwd)) return;
+      let nextCwd = event.cwd;
+      const baseRoot = await this.baseRootFor(view);
+      if (baseRoot) {
+        const rebased = await this.rebaseOntoBaseRoot(baseRoot, event.cwd);
+        if (rebased) nextCwd = rebased;
+      }
+      if (await this.sameRealPath(nextCwd, view.cwd)) return;
+      view.cwd = nextCwd;
       view.updatedAt = this.options.now();
       await this.persistView(view);
       this.publish({ type: "workspace", sessionId: view.id, session: { ...view } });
@@ -1451,9 +1458,53 @@ export class TerminalCoordinator {
     return (session.kind === "powershell" || session.kind === "bash") && !session.tool;
   }
 
+  private normalizePathForCompare(value: string): string {
+    const resolved = path.resolve(value);
+    return process.platform === "win32" ? resolved.toLocaleLowerCase("en-US") : resolved;
+  }
+
   private isPathInside(root: string, target: string): boolean {
     const rel = path.relative(path.resolve(root), path.resolve(target));
     return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  }
+
+  private async sameRealPath(left: string, right: string): Promise<boolean> {
+    if (this.normalizePathForCompare(left) === this.normalizePathForCompare(right)) return true;
+    const [realLeft, realRight] = await Promise.all([
+      fs.realpath(left).catch(() => null),
+      fs.realpath(right).catch(() => null),
+    ]);
+    return Boolean(
+      realLeft &&
+        realRight &&
+        this.normalizePathForCompare(realLeft) === this.normalizePathForCompare(realRight),
+    );
+  }
+
+  private async baseRootFor(session: Pick<TerminalSessionView, "projectId" | "worktreeId">): Promise<string | null> {
+    if (session.worktreeId !== undefined && this.options.getWorktree) {
+      const worktree = await this.options.getWorktree(session.worktreeId).catch(() => null);
+      if (worktree) return worktree.path;
+    }
+    if (session.projectId !== null) {
+      const project = await this.options.getProject(session.projectId).catch(() => null);
+      if (project) return project.rootPath;
+    }
+    return null;
+  }
+
+  private async rebaseOntoBaseRoot(baseRoot: string, candidate: string): Promise<string | null> {
+    if (this.isPathInside(baseRoot, candidate)) {
+      const rel = path.relative(path.resolve(baseRoot), path.resolve(candidate));
+      return rel ? path.join(baseRoot, rel) : baseRoot;
+    }
+    const [realBase, realCandidate] = await Promise.all([
+      fs.realpath(baseRoot).catch(() => null),
+      fs.realpath(candidate).catch(() => null),
+    ]);
+    if (!realBase || !realCandidate || !this.isPathInside(realBase, realCandidate)) return null;
+    const rel = path.relative(path.resolve(realBase), path.resolve(realCandidate));
+    return rel ? path.join(baseRoot, rel) : baseRoot;
   }
 
   private async isExistingDirectory(dirPath: string): Promise<boolean> {

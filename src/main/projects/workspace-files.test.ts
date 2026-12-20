@@ -418,4 +418,16 @@ describe("searchWorkspaceFiles", () => {
     expect(broader.map((entry) => entry.relativePath)).toEqual(["src/nested/target.ts", "src/target-helper.ts"]);
     expect(await searchWorkspaceFiles(projectRoot, "   ")).toEqual([]);
   });
+
+  it("resolves terminal paths when rootPath and cwd point to the same directory via symlink/junction alias", async () => {
+    const aliasDir = path.join(path.dirname(projectRoot), "alias-root");
+    await fs.symlink(projectRoot, aliasDir, process.platform === "win32" ? "junction" : "dir");
+    try {
+      await fs.writeFile(path.join(projectRoot, "readme.md"), "# hi\n", "utf8");
+      const realRoot = await fs.realpath(projectRoot);
+      expect(await resolveTerminalPath(aliasDir, realRoot, "readme.md")).toBe("readme.md");
+    } finally {
+      await fs.rm(aliasDir, { recursive: true, force: true });
+    }
+  });
 });

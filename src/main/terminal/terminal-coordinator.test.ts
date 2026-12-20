@@ -2497,4 +2497,48 @@ describe("worktree sessions", () => {
     expect(resumed.cwd).toBe(movedRoot);
     expect(worker4.create).toHaveBeenCalledWith(expect.objectContaining({ cwd: movedRoot }));
   });
+
+  it("keeps project root path spelling when OSC cwd reports the same directory or a subdirectory via alias", async () => {
+    const root = await tempRoot();
+    const realProjectRoot = path.join(root, "real-repo");
+    const subDir = path.join(realProjectRoot, "sub");
+    const aliasProjectRoot = path.join(root, "alias-repo");
+    await fs.mkdir(subDir, { recursive: true });
+    await fs.symlink(realProjectRoot, aliasProjectRoot, process.platform === "win32" ? "junction" : "dir");
+
+    const worker = new FakeWorker();
+    const coord = new TerminalCoordinator({
+      worker,
+      statePath: path.join(root, "state.json"),
+      logDir: path.join(root, "logs"),
+      claudeSettingsPath: path.join(root, "claude-settings.json"),
+      getProject: async (id) => (id === "project-1" ? { ...project, id: "project-1", rootPath: aliasProjectRoot } : null),
+      getAgent: (id) => BUILTIN_AGENTS[id as keyof typeof BUILTIN_AGENTS] ?? null,
+      toolSessionCwd: () => root,
+      getExecutables: async () => ({
+        agents: { claude: "claude", codex: "codex", agy: "agy", powershell: "powershell.exe", bash: "bash" },
+        vscode: null,
+      }),
+      env: {},
+      idFactory: () => "shell-alias-1",
+      now: () => "2026-01-01T00:00:00.000Z",
+    });
+    await coord.initialize();
+    const workspaceEvents = vi.fn();
+    coord.onEvent((event) => {
+      if (event.type === "workspace") workspaceEvents(event);
+    });
+
+    const session = await coord.create({ projectId: "project-1", kind: "powershell", cols: 80, rows: 24 });
+    // Same real directory reported via real path -> ignored, no churn.
+    worker.emit({ type: "cwd", sessionId: session.id, cwd: realProjectRoot });
+    await coord.flush();
+    expect(coord.list()[0]?.cwd).toBe(aliasProjectRoot);
+    expect(workspaceEvents).not.toHaveBeenCalled();
+
+    // Subdirectory reported via real path -> rebased under aliasProjectRoot.
+    worker.emit({ type: "cwd", sessionId: session.id, cwd: subDir });
+    await until(() => coord.list()[0]?.cwd === path.join(aliasProjectRoot, "sub"), "rebased subdir cwd");
+    expect(workspaceEvents).toHaveBeenCalledTimes(1);
+  });
 });
