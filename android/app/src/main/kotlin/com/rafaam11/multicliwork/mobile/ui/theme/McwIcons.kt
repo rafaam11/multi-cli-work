@@ -15,6 +15,16 @@ object McwIcons {
     val Inbox = icon("Inbox", "M22 12h-6l-2 3h-4l-2-3H2", "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z")
     val Terminal = icon("Terminal", "m4 17 6-6-6-6", "M12 19h8")
     val Mail = icon("Mail", "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "m22 7-10 6L2 7")
+    val Flow = icon(
+        "Flow",
+        circle(12f, 4.5f, 2.5f),
+        "m10.2 6.3-3.9 3.9",
+        circle(4.5f, 12f, 2.5f),
+        "M7 12h10",
+        circle(19.5f, 12f, 2.5f),
+        "m13.8 17.7 3.9-3.9",
+        circle(12f, 19.5f, 2.5f),
+    )
     val More = icon("More", circle(12f, 12f, 1f), circle(19f, 12f, 1f), circle(5f, 12f, 1f))
     val Back = icon("Back", "m12 19-7-7 7-7", "M19 12H5")
     val Plus = icon("Plus", "M5 12h14", "M12 5v14")

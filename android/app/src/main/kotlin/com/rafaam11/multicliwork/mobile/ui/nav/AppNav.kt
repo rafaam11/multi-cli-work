@@ -3,7 +3,7 @@ package com.rafaam11.multicliwork.mobile.ui.nav
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-enum class AppTab { TURN, SESSIONS, ASSISTANTS }
+enum class AppTab { TURN, SESSIONS, ASSISTANTS, FLOW }
 
 /** Where the app is. A tab, or a detail/full-screen layer over it. */
 sealed interface Route {

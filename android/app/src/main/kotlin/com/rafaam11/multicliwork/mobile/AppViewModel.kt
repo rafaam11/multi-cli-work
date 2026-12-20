@@ -31,6 +31,7 @@ fun choiceDraftKey(hostId: String, sessionId: String, pendingId: Long) = "$hostI
 class AppViewModel : ViewModel() {
     val nav = AppNav()
     val hostFilter = MutableStateFlow<String?>(null)
+    val flowHostId = MutableStateFlow<String?>(null)
     val newSessionOpen = MutableStateFlow(false)
     private val choiceDraftsState = MutableStateFlow<Map<String, ChoiceDraft>>(emptyMap())
     val choiceDrafts: StateFlow<Map<String, ChoiceDraft>> = choiceDraftsState

@@ -19,7 +19,9 @@ const App =
     ? lazy(() => import("./desk/DeskApp"))
     : kind === "embed"
       ? lazy(() => import("./embed/EmbedApp"))
-      : lazy(() => import("./phone/PhoneApp"));
+      : kind === "flow"
+        ? lazy(() => import("./flow/FlowApp"))
+        : lazy(() => import("./phone/PhoneApp"));
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

@@ -180,6 +180,21 @@ describe("MobileFlowView", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("hides the close button and keeps Escape scoped to detail when embedded", () => {
+    const fake = fakeClient();
+    const onClose = vi.fn();
+    render(<MobileFlowView client={fake.client} embedded onClose={onClose} onOpenSession={vi.fn()} />);
+    act(() => fake.deliver({ type: "flow", flow: snapshot() }));
+    expect(screen.getByRole("region", { name: "실시간 흐름" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "흐름 닫기" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Claude Code,/ }));
+    expect(screen.getByRole("complementary")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("complementary")).toBeNull();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
 
 describe("remotePcView", () => {

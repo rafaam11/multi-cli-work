@@ -14,6 +14,8 @@ export interface ShellBridge {
   copyText?(text: string): void;
   /** 끼워 넣은 터미널을 닫고 네이티브 화면으로 돌아간다(Android 셸 0.4.0, 브리지 3부터). */
   leaveTerminal?(): void;
+  /** 끼워 넣은 흐름 보기에서 세션의 네이티브 읽기 화면을 연다(Android 셸 0.5.0, 브리지 4부터). */
+  openSession?(sessionId: string): void;
 }
 
 interface RawShell {
@@ -26,6 +28,7 @@ interface RawShell {
   platform?(): string;
   copyText?(text: string): void;
   leaveTerminal?(): void;
+  openSession?(sessionId: string): void;
 }
 
 function isRawShell(value: unknown): value is RawShell {
@@ -62,5 +65,6 @@ export function readShellBridge(target: { McwShell?: unknown }): ShellBridge | n
     ...(typeof shell.viewingSession === "function" ? { viewingSession: (id: string, generation: number) => shell.viewingSession!(id, generation) } : {}),
     ...(typeof shell.copyText === "function" ? { copyText: (text: string) => shell.copyText!(text) } : {}),
     ...(typeof shell.leaveTerminal === "function" ? { leaveTerminal: () => shell.leaveTerminal!() } : {}),
+    ...(typeof shell.openSession === "function" ? { openSession: (id: string) => shell.openSession!(id) } : {}),
   };
 }

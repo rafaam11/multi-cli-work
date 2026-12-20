@@ -38,6 +38,7 @@ import com.rafaam11.multicliwork.mobile.ui.assistants.AssistantsScreen
 import com.rafaam11.multicliwork.mobile.ui.assistants.ComposeScreen
 import com.rafaam11.multicliwork.mobile.ui.assistants.MailDetailScreen
 import com.rafaam11.multicliwork.mobile.ui.assistants.RoomScreen
+import com.rafaam11.multicliwork.mobile.ui.flow.FlowScreen
 import com.rafaam11.multicliwork.mobile.ui.read.ReadScreen
 import com.rafaam11.multicliwork.mobile.ui.terminal.TerminalScreen
 import com.rafaam11.multicliwork.mobile.ui.linkText
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
     private val app: AppViewModel by viewModels()
     private val connections get() = ShellGraph.connections(this)
     private val terminals get() = ShellGraph.terminals(this)
+    private val flows get() = ShellGraph.flows(this)
     internal var update by mutableStateOf<UpdateBanner?>(null)
     private var candidate: Candidate? = null
     private var updating = false
@@ -95,6 +97,15 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "${host.name}에서 이 기기를 해제했습니다. 다시 페어링하세요.", Toast.LENGTH_LONG).show()
             if (showing(host.hostId)) app.nav.back()
         }
+        flows.onOpenSession = { host, sessionId ->
+            if (app.nav.tab == AppTab.FLOW) app.nav.open(Route.Read(host.hostId, sessionId))
+        }
+        flows.onUnpaired = { host ->
+            ShellGraph.hosts(this).remove(host.hostId)
+            reload()
+            StatusService.refresh(this)
+            Toast.makeText(this, "${host.name}에서 이 기기를 해제했습니다. 다시 페어링하세요.", Toast.LENGTH_LONG).show()
+        }
         if (savedInstanceState == null) {
             openTarget(intent)
             handlePairIntent(intent)
@@ -120,6 +131,7 @@ class MainActivity : ComponentActivity() {
                 val board by connections.board.collectAsState()
                 val route by app.nav.route.collectAsState()
                 val filter by app.hostFilter.collectAsState()
+                val flowHostId by app.flowHostId.collectAsState()
                 val answers by app.answers.collectAsState()
                 val choiceDrafts by app.choiceDrafts.collectAsState()
                 val newSession by app.newSessionOpen.collectAsState()
@@ -187,6 +199,14 @@ class MainActivity : ComponentActivity() {
                                 onCopy = ::copyToClipboard,
                                 menu = menu,
                             )
+                            AppTab.FLOW -> FlowScreen(
+                                board = board,
+                                hosts = hosts,
+                                selectedHostId = flowHostId,
+                                onSelectHost = { app.flowHostId.value = it },
+                                views = flows,
+                                menu = menu,
+                            )
                         }
                     },
                     layer = { layer, wide ->
@@ -216,7 +236,7 @@ class MainActivity : ComponentActivity() {
                                 choiceDrafts = choiceDrafts,
                                 onChoiceDraft = app::updateChoiceDraft,
                                 onMarkSeen = { hostId, sessionId, generation -> connections.markSeen(hostId, sessionId, generation) },
-                                wide = wide,
+                                wide = wide && app.nav.tab != AppTab.FLOW,
                                 onBack = { app.nav.back() },
                                 onTerminal = { app.nav.open(Route.Terminal(layer.hostId, layer.sessionId)) },
                                 onSend = { item, body -> app.answer(connections, item, body) },
@@ -308,6 +328,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         terminals.appForegroundChanged(true)
+        flows.appForegroundChanged(true)
         reload()
         refreshNotify()
         // 페어링·삭제·설정 변경 말고도, 끊겼던 서비스를 앱을 열 때 다시 띄운다.
@@ -370,13 +391,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         terminals.appForegroundChanged(false)
+        flows.appForegroundChanged(false)
         super.onPause()
     }
 
     private fun reload() {
         hosts = ShellGraph.hosts(this).list()
         connections.hostsChanged()
-        terminals.keep(hosts.map { it.hostId }.toSet())
+        val ids = hosts.map { it.hostId }.toSet()
+        terminals.keep(ids)
+        flows.keep(ids)
     }
 
 

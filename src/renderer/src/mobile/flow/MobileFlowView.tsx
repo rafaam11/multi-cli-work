@@ -32,6 +32,8 @@ const DEFAULT_WIDTH = 390;
 
 export interface MobileFlowViewProps {
   client: RemoteClient;
+  /** 네이티브 폰 앱의 흐름 탭에 끼워 넣었을 때 true. 닫기 버튼을 숨기고 Esc로 창을 닫지 않는다. */
+  embedded?: boolean;
   onClose(): void;
   onOpenSession(sessionId: string): void;
 }
@@ -90,7 +92,7 @@ export function remotePcView(flow: RemoteFlowSnapshot, now: number): CrossPcPcVi
   return buildCrossPcView(entries, hosts, now);
 }
 
-export function MobileFlowView({ client, onClose, onOpenSession }: MobileFlowViewProps) {
+export function MobileFlowView({ client, embedded = false, onClose, onOpenSession }: MobileFlowViewProps) {
   const [viewRef, viewWidth] = useElementWidth<HTMLDivElement>();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [animationsOn, setAnimationsOn] = useStoredFlag(MOBILE_FLOW_ANIMATIONS_KEY, true);
@@ -165,15 +167,15 @@ export function MobileFlowView({ client, onClose, onOpenSession }: MobileFlowVie
     if (selectedId && graph && !graph.nodes.some((node) => node.id === selectedId)) setSelectedId(null);
   }, [graph, selectedId]);
 
-  // 원격 웹(키보드)에서는 Esc로 상세부터, 다음에 화면을 닫는다.
-  const latest = useRef({ selectedId, onClose });
-  latest.current = { selectedId, onClose };
+  // 원격 웹(키보드)에서는 Esc로 상세부터, 다음에 화면을 닫는다. 탭에 끼워 넣었을 때는 상세만 닫는다.
+  const latest = useRef({ selectedId, onClose, embedded });
+  latest.current = { selectedId, onClose, embedded };
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
       if (latest.current.selectedId) setSelectedId(null);
-      else latest.current.onClose();
+      else if (!latest.current.embedded) latest.current.onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -186,14 +188,16 @@ export function MobileFlowView({ client, onClose, onOpenSession }: MobileFlowVie
     <div
       ref={viewRef}
       className={`flow-view mf-screen panel-${panelMode}`}
-      role="dialog"
-      aria-modal="true"
+      role={embedded ? "region" : "dialog"}
+      aria-modal={embedded ? undefined : "true"}
       aria-label="실시간 흐름"
     >
       <header className="mf-bar">
-        <button type="button" className="mf-icon" onClick={onClose} aria-label="흐름 닫기">
-          <ArrowLeft size={16} aria-hidden="true" />
-        </button>
+        {embedded ? null : (
+          <button type="button" className="mf-icon" onClick={onClose} aria-label="흐름 닫기">
+            <ArrowLeft size={16} aria-hidden="true" />
+          </button>
+        )}
         <span className="mf-title">
           <Waypoints size={13} aria-hidden="true" />
           <span>LIVE FLOW</span>

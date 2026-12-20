@@ -556,4 +556,69 @@ process.stdin.on("data", (data) => {
       await phone.close();
     });
   }
+
+  test("embedded flow tab (?ui=flow) renders without close chrome and opens session via McwShell.openSession", async () => {
+    const phone = await openPhone("about:blank");
+    await phone.addInitScript(() => {
+      const opened: string[] = [];
+      (window as unknown as { __openedSessions: string[] }).__openedSessions = opened;
+      (window as unknown as { McwShell: unknown }).McwShell = {
+        bridgeVersion: () => 4,
+        pairingJson: () => JSON.stringify({ token: "fixture", deviceId: "phone", hostName: "연구실 PC" }),
+        unpaired: () => {},
+        backToHosts: () => {},
+        isForeground: () => true,
+        openSession: (id: string) => {
+          opened.push(id);
+        },
+      };
+    });
+    await phone.routeWebSocket(`ws://127.0.0.1:${port}/ws`, (socket) => {
+      const send = (message: unknown) => socket.send(JSON.stringify(message));
+      socket.onMessage((raw) => {
+        const message = JSON.parse(String(raw));
+        if (message.type === "hello") {
+          send({
+            type: "welcome",
+            hostId: "fixture-host",
+            hostName: "연구실 PC",
+            deviceId: "phone",
+            protocolVersion: 1,
+            shellLatest: null,
+            capabilities: ["flow-v1"],
+          });
+          send({ type: "sessions", sessions: [] });
+        } else if (message.type === "flow-subscribe") {
+          send({
+            type: "flow",
+            flow: {
+              generatedAt: NOW,
+              appVersion: "1.84.0",
+              sessions: [
+                { id: "flow-s1", projectId: "p1", kind: "claude", status: "awaiting-approval", createdAt: NOW, name: null, title: null, tool: null },
+              ],
+              projects: [{ id: "p1", rootPath: "C:/dev/multi-cli-work", displayName: "multi-cli-work" }],
+              workProjects: [],
+              projectMembership: {},
+              agents: [{ id: "claude", label: "Claude Code" }],
+              excludedWorkProjects: [],
+              pcs: [],
+              hostLinks: {},
+              linear: null,
+              drive: { state: "ok", lastPublishedAt: NOW, lastError: null },
+              records: {},
+              latestJk: {},
+            },
+          });
+        }
+      });
+    });
+    await phone.goto(`http://127.0.0.1:${port}/mobile/?ui=flow`);
+    await expect(phone.getByRole("region", { name: "실시간 흐름" })).toBeVisible();
+    await expect(phone.getByRole("button", { name: "흐름 닫기" })).toHaveCount(0);
+    await phone.getByRole("button", { name: /^Claude Code,/ }).click();
+    await phone.getByRole("button", { name: "세션 열기" }).click();
+    await expect.poll(() => phone.evaluate(() => (window as unknown as { __openedSessions: string[] }).__openedSessions)).toEqual(["flow-s1"]);
+    await phone.close();
+  });
 });

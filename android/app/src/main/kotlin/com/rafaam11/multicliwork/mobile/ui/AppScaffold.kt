@@ -54,6 +54,7 @@ private val TABS = listOf(
     TabSpec(AppTab.TURN, "내 차례", McwIcons.Inbox),
     TabSpec(AppTab.SESSIONS, "세션", McwIcons.Terminal),
     TabSpec(AppTab.ASSISTANTS, "비서", McwIcons.Mail),
+    TabSpec(AppTab.FLOW, "흐름", McwIcons.Flow),
 )
 
 private fun Route.isDetailPane(): Boolean =
@@ -80,13 +81,19 @@ fun AppScaffold(
             wide -> Row(Modifier.fillMaxSize()) {
                 NavRail(nav.tab, waitingCount) { nav.open(Route.Tab(it)) }
                 Divider(vertical = true)
-                BoxWithConstraints(Modifier.fillMaxHeight().weight(1f)) {
-                    val listWidth = (maxWidth * 0.38f).coerceAtLeast(McwSize.listMin)
-                    Row(Modifier.fillMaxSize()) {
-                        Box(Modifier.width(listWidth).fillMaxHeight()) { tab(nav.tab, true) }
-                        Divider(vertical = true)
-                        Box(Modifier.weight(1f).fillMaxHeight()) {
-                            if (route.isDetailPane()) layer(route, true) else EmptyDetail()
+                if (nav.tab == AppTab.FLOW) {
+                    Box(Modifier.weight(1f).fillMaxHeight()) {
+                        if (route.isDetailPane()) layer(route, true) else tab(AppTab.FLOW, true)
+                    }
+                } else {
+                    BoxWithConstraints(Modifier.fillMaxHeight().weight(1f)) {
+                        val listWidth = (maxWidth * 0.38f).coerceAtLeast(McwSize.listMin)
+                        Row(Modifier.fillMaxSize()) {
+                            Box(Modifier.width(listWidth).fillMaxHeight()) { tab(nav.tab, true) }
+                            Divider(vertical = true)
+                            Box(Modifier.weight(1f).fillMaxHeight()) {
+                                if (route.isDetailPane()) layer(route, true) else EmptyDetail()
+                            }
                         }
                     }
                 }
@@ -182,7 +189,7 @@ fun MoreMenu(hosts: List<HostView>, onPcs: () -> Unit, onOldScreen: (hostId: Str
             if (!picking) {
                 DropdownMenuItem(text = { Text("PC 관리") }, onClick = { open = false; onPcs() })
                 if (hosts.isNotEmpty()) {
-                    DropdownMenuItem(text = { Text("예전 화면 (비서·흐름)") }, onClick = {
+                    DropdownMenuItem(text = { Text("예전 웹 화면") }, onClick = {
                         if (hosts.size == 1) { open = false; onOldScreen(hosts.single().hostId) } else picking = true
                     })
                 }

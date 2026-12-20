@@ -31,4 +31,9 @@ class HostOriginTest {
         assertEquals("http://100.1.2.3:47821/mobile/?ui=embed#session=s1", HostOrigin.embedUrl("100.1.2.3:47821", "s1"))
         assertEquals("http://100.1.2.3:47821/mobile/?ui=embed#session=a%20b%2Fc", HostOrigin.embedUrl("100.1.2.3:47821", "a b/c"))
     }
+
+    @Test
+    fun buildsEmbeddedFlowTabUrl() {
+        assertEquals("http://100.1.2.3:47821/mobile/?ui=flow", HostOrigin.flowUrl("100.1.2.3:47821"))
+    }
 }

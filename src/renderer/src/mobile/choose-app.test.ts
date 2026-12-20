@@ -7,8 +7,9 @@ function shell(overrides: Partial<ShellBridge> = {}): ShellBridge {
 }
 
 describe("chooseApp", () => {
-  it("picks the embed app the native shell asks for", () => {
+  it("picks the embed and flow apps the native shell asks for", () => {
     expect(chooseApp({ search: "?ui=embed", shell: shell({ isForeground: () => true }), pointerFine: false })).toBe("embed");
+    expect(chooseApp({ search: "?ui=flow", shell: shell({ isForeground: () => true }), pointerFine: false })).toBe("flow");
   });
 
   it("follows ?ui= first", () => {

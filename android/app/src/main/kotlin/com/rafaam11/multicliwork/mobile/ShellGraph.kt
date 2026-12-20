@@ -19,6 +19,7 @@ import com.rafaam11.multicliwork.mobile.remote.HandlerScheduler
 import com.rafaam11.multicliwork.mobile.remote.OkHttpSocketFactory
 import com.rafaam11.multicliwork.mobile.remote.SessionCache
 import com.rafaam11.multicliwork.mobile.terminal.TerminalViews
+import com.rafaam11.multicliwork.mobile.ui.flow.FlowViews
 
 /** 앱 전역에서 하나씩만 쓰는 것들. */
 object ShellGraph {
@@ -30,10 +31,16 @@ object ShellGraph {
 
     @Volatile private var connections: Connections? = null
     @Volatile private var terminals: TerminalViews? = null
+    @Volatile private var flows: FlowViews? = null
 
     /** PC마다 하나씩 살려 두는 터미널 WebView. 폴드를 접고 펴도 다시 로드하지 않는다. 메인 스레드에서 쓴다. */
     fun terminals(context: Context): TerminalViews = terminals ?: synchronized(this) {
         terminals ?: TerminalViews(context.applicationContext).also { terminals = it }
+    }
+
+    /** 흐름 탭에서 쓰는 WebView. 폴드를 접고 펴도 다시 로드하지 않는다. 메인 스레드에서 쓴다. */
+    fun flows(context: Context): FlowViews = flows ?: synchronized(this) {
+        flows ?: FlowViews(context.applicationContext).also { flows = it }
     }
 
     /**

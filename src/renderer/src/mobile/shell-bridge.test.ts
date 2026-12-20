@@ -34,6 +34,13 @@ describe("readShellBridge", () => {
     expect(readShellBridge({ McwShell: raw() })!.leaveTerminal).toBeUndefined();
   });
 
+  it("forwards openSession only when the shell has it", () => {
+    const openSession = vi.fn();
+    readShellBridge({ McwShell: raw({ openSession }) })!.openSession!("s42");
+    expect(openSession).toHaveBeenCalledExactlyOnceWith("s42");
+    expect(readShellBridge({ McwShell: raw() })!.openSession).toBeUndefined();
+  });
+
   it("treats a broken pairing payload as no pairing, not a crash", () => {
     expect(readShellBridge({ McwShell: raw({ pairingJson: () => "{bad" }) })!.pairing).toBeNull();
     expect(readShellBridge({ McwShell: raw({ pairingJson: () => '{"token":1}' }) })!.pairing).toBeNull();
