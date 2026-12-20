@@ -69,6 +69,7 @@ function Saying({ saying, sentNow, links, onCopy }: SayingProps) {
     <article className="orchestra-bubble is-mine" aria-label="나">
       <header>
         {saying.urgent ? <b className="orchestra-bubble-urgent">급함</b> : null}
+        {saying.shared ? <b className="orchestra-bubble-shared">공유</b> : null}
         <time dateTime={saying.sentAt}>{dayAndTime(saying.sentAt, true)}</time>
       </header>
       <p className="orchestra-bubble-words">{saying.message}</p>

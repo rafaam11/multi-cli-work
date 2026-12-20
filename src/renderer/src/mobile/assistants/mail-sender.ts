@@ -42,8 +42,8 @@ export type MailSenderStates = Readonly<Record<DraftKey, MailSenderState>>;
 
 export const NOTHING_LOST: MailSenderState = { lost: null, earlier: null };
 
-export const inputKey = ({ to, title, message, urgent, group, room }: SendMailInput): string =>
-  JSON.stringify([to, title, message, urgent, group ?? null, room ?? null]);
+export const inputKey = ({ to, title, message, urgent, group, room, shared }: SendMailInput): string =>
+  JSON.stringify([to, title, message, urgent, group ?? null, room ?? null, shared === true]);
 
 export function noticeFor({ lost, earlier }: MailSenderState, key: string): string | null {
   if (!lost) return earlier;

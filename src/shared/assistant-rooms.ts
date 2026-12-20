@@ -1,5 +1,5 @@
 import { answersTo, isFollowedUp } from "./assistant-attention";
-import { COMPOSE_ORDER, groupOf, groupOfTask, roomIdOf, type FollowUp } from "./assistant-compose";
+import { COMPOSE_ORDER, groupOf, groupOfTask, roomIdOf, SHARED_NOTE, type FollowUp } from "./assistant-compose";
 import { isAssistantId, ME, type AssistantId, type AssistantMail } from "./assistant-types";
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -35,6 +35,8 @@ export interface RoomSaying {
   group: string;
   message: string;
   urgent: boolean;
+  /** 공유 회의록으로 넣은 말. 받은 비서가 이 방의 다른 비서 답까지 함께 받았다. */
+  shared: boolean;
   sentAt: string;
   deliveries: RoomDelivery[];
 }
@@ -66,6 +68,12 @@ export interface Room {
 }
 
 const REQUEST_HEADING = "요청 사항";
+const KNOWN_HEADING = "현재까지 확인한 내용";
+
+/** 공유 회의록으로 넣은 우편인지. 저장하지 않고 우편에 적힌 문장으로 알아본다. */
+export function isSharedMail(mail: Pick<AssistantMail, "sections">): boolean {
+  return mail.sections.some((section) => section.heading === KNOWN_HEADING && section.body.trimStart().startsWith(SHARED_NOTE));
+}
 
 const inOrder = (ids: ReadonlySet<AssistantId>): AssistantId[] => COMPOSE_ORDER.filter((id) => ids.has(id));
 
@@ -106,6 +114,7 @@ function sayingsOf(sent: readonly AssistantMail[], mails: readonly AssistantMail
         // 폰에는 본문 대신 안내 한 문단만 오기도 한다. 그때는 그 안내를 보인다.
         message: (first.sections.find((section) => section.heading === REQUEST_HEADING) ?? first.sections[0])?.body ?? "",
         urgent: deliveries.some(({ mail }) => mail.priority === "high"),
+        shared: deliveries.some(({ mail }) => isSharedMail(mail)),
         sentAt: first.sentAt,
         deliveries,
       };
@@ -192,8 +201,15 @@ export function roomOfMail(mail: AssistantMail, rooms: readonly Room[]): Room | 
 /**
  * 방에서 이어 말하는 우편이 가리킬 것. 우편이 하나도 안 보이는 방이면 null.
  * 다시 넣는 중이면 `group`의 우편과 그 답을 빼, 처음 넣을 때와 같은 내용이 나오게 한다.
+ * `shared`(공유 회의록)면 그 비서 것만이 아니라 방에 보이는 모든 우편의 이름을 적는다. 처음 받는 비서도 같다.
  */
-export function followUpFor(mails: readonly AssistantMail[], room: string, to: AssistantId, group: string | null): FollowUp | null {
+export function followUpFor(
+  mails: readonly AssistantMail[],
+  room: string,
+  to: AssistantId,
+  group: string | null,
+  shared = false,
+): FollowUp | null {
   const before = group === null ? mails : mails.filter((mail) => groupOf(mail) !== group);
   const found = roomsOf(before).find(({ id }) => id === room);
   if (!found) return null;
@@ -205,6 +221,7 @@ export function followUpFor(mails: readonly AssistantMail[], room: string, to: A
   );
   const parent = [to, ...COMPOSE_ORDER].map((assistant) => `${room}-${assistant}`).find((taskId) => firsts.has(taskId));
   if (parent === undefined) return null;
+  if (shared) return { parent, files: shown.map(({ file }) => file), shared: true };
   return {
     parent,
     files: found.assistants.includes(to) ? shown.filter((mail) => mail.to === to || mail.from === to).map(({ file }) => file) : null,

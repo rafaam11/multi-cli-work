@@ -3,7 +3,7 @@ import { DEFAULT_REPLY_LINKS, EMPTY_ASSISTANT_SNAPSHOT, type AssistantId, type A
 import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { AssistantsView } from "./AssistantsView";
-import { ComposeActions, ComposeFields } from "./ComposeForm";
+import { ComposeActions, ComposeFields, SHARED_COMPOSE_NOTE } from "./ComposeForm";
 import {
   applyFailure,
   applyOutcome,
@@ -461,11 +461,11 @@ describe("방마다 쓰던 글", () => {
   it("keeps each room's draft to itself", () => {
     write(A, "A에 쓴 글");
     expect(at(A).current.draft.message).toBe("A에 쓴 글");
-    expect(at(B).current.draft).toEqual({ to: [], title: "", message: "", urgent: false });
+    expect(at(B).current.draft).toEqual({ to: [], title: "", message: "", urgent: false, shared: false });
     expect(at().current.draft.message).toBe("");
     act(() => editDraft({ message: "새 방에 쓴 글" }));
     act(() => editDraft({ message: "B에 쓴 글" }, B));
-    expect(at(A).current.draft).toEqual({ to: ["duet", "dots"], title: "논문", message: "A에 쓴 글", urgent: true });
+    expect(at(A).current.draft).toEqual({ to: ["duet", "dots"], title: "논문", message: "A에 쓴 글", urgent: true, shared: false });
     expect(at().current.draft.message).toBe("새 방에 쓴 글");
     expect(at(NEW_ROOM).current.draft.message).toBe("새 방에 쓴 글");
   });
@@ -519,12 +519,12 @@ describe("방마다 쓰던 글", () => {
     write(A, "A");
     answer(put("duet"), put("dots"));
     expect(await sendDraft(send, A)).toBe(true);
-    expect(at(A).current.draft).toEqual({ to: ["duet", "dots"], title: "논문", message: "", urgent: false });
+    expect(at(A).current.draft).toEqual({ to: ["duet", "dots"], title: "논문", message: "", urgent: false, shared: false });
     expect(at(A).current).toMatchObject({ openGroup: GROUP, justSent: GROUP });
     write(NEW_ROOM, "새 방");
     answer(put("duet"), put("dots"));
     expect(await sendDraft(send)).toBe(true);
-    expect(at().current.draft).toEqual({ to: [], title: "", message: "", urgent: false });
+    expect(at().current.draft).toEqual({ to: [], title: "", message: "", urgent: false, shared: false });
   });
 
   it("picks everyone who got the mail again after a retry", async () => {
@@ -550,11 +550,38 @@ describe("방마다 쓰던 글", () => {
 
   it("starts a room's draft once", () => {
     startRoomDraft(A, { to: ["muse"], title: "논문 초안" });
-    expect(at(A).current.draft).toEqual({ to: ["muse"], title: "논문 초안", message: "", urgent: false });
+    expect(at(A).current.draft).toEqual({ to: ["muse"], title: "논문 초안", message: "", urgent: false, shared: false });
     editDraft({ to: ["duet"], message: "이어서" }, A);
     startRoomDraft(A, { to: ["muse"], title: "다른 제목" });
-    expect(at(A).current.draft).toEqual({ to: ["duet"], title: "논문 초안", message: "이어서", urgent: false });
+    expect(at(A).current.draft).toEqual({ to: ["duet"], title: "논문 초안", message: "이어서", urgent: false, shared: false });
     expect(at().current.draft.title).toBe("");
+  });
+
+  it("asks for a shared mail only in a room where sharing is on, and keeps it on there", async () => {
+    write(A, "A");
+    expect(draftInput(A)).not.toHaveProperty("shared");
+    editDraft({ shared: true }, A);
+    expect(draftInput(A)).toMatchObject({ room: A, shared: true });
+    editDraft({ shared: true }, NEW_ROOM);
+    expect(draftInput()).not.toHaveProperty("shared");
+    answer(put("duet"), put("dots"));
+    expect(await sendDraft(send, A)).toBe(true);
+    expect(at(A).current.draft.shared).toBe(true);
+    expect(at(B).current.draft.shared).toBe(false);
+  });
+
+  it("shows the sharing box only in a room, with its warning when it is on", () => {
+    startRoomDraft(A, { to: ["duet"], title: "논문" });
+    const { unmount } = render(<ComposeFields draftKey={A} />);
+    const box = screen.getByRole("checkbox", { name: "공유 회의록" });
+    expect(box).not.toBeChecked();
+    expect(screen.queryByText(SHARED_COMPOSE_NOTE)).not.toBeInTheDocument();
+    fireEvent.click(box);
+    expect(screen.getByRole("checkbox", { name: "공유 회의록" })).toBeChecked();
+    expect(screen.getByText(SHARED_COMPOSE_NOTE)).toBeInTheDocument();
+    unmount();
+    render(<ComposeFields />);
+    expect(screen.queryByRole("checkbox", { name: "공유 회의록" })).not.toBeInTheDocument();
   });
 
   it("writes and sends from the fields of its own room", async () => {
