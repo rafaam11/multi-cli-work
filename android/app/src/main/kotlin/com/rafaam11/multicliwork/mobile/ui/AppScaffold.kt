@@ -50,7 +50,14 @@ import com.rafaam11.multicliwork.mobile.ui.theme.McwSize
 
 private data class TabSpec(val tab: AppTab, val label: String, val icon: ImageVector)
 
-private val TABS = listOf(TabSpec(AppTab.TURN, "내 차례", McwIcons.Inbox), TabSpec(AppTab.SESSIONS, "세션", McwIcons.Terminal))
+private val TABS = listOf(
+    TabSpec(AppTab.TURN, "내 차례", McwIcons.Inbox),
+    TabSpec(AppTab.SESSIONS, "세션", McwIcons.Terminal),
+    TabSpec(AppTab.ASSISTANTS, "비서", McwIcons.Mail),
+)
+
+private fun Route.isDetailPane(): Boolean =
+    this is Route.Read || this is Route.AssistantRoom || this is Route.AssistantMail || this is Route.AssistantCompose
 
 /**
  * The app's frame. Narrow (the closed fold): the tab's screen over a 48dp tab bar, and a reading screen takes the
@@ -79,13 +86,13 @@ fun AppScaffold(
                         Box(Modifier.width(listWidth).fillMaxHeight()) { tab(nav.tab, true) }
                         Divider(vertical = true)
                         Box(Modifier.weight(1f).fillMaxHeight()) {
-                            if (route is Route.Read) layer(route, true) else EmptyDetail()
+                            if (route.isDetailPane()) layer(route, true) else EmptyDetail()
                         }
                     }
                 }
             }
             else -> Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) { if (route is Route.Read) layer(route, false) else tab(nav.tab, false) }
+                Box(Modifier.weight(1f).fillMaxWidth()) { if (route.isDetailPane()) layer(route, false) else tab(nav.tab, false) }
                 Divider(vertical = false)
                 TabBar(nav.tab, waitingCount) { nav.open(Route.Tab(it)) }
             }

@@ -1,6 +1,8 @@
 package com.rafaam11.multicliwork.mobile
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -13,6 +15,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -24,12 +27,17 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import com.rafaam11.multicliwork.mobile.assistants.NEW_ROOM
 import com.rafaam11.multicliwork.mobile.data.Host
 import com.rafaam11.multicliwork.mobile.data.NotifySettings
 import com.rafaam11.multicliwork.mobile.notify.Notifications
 import com.rafaam11.multicliwork.mobile.notify.StatusService
 import com.rafaam11.multicliwork.mobile.ui.AppScaffold
 import com.rafaam11.multicliwork.mobile.ui.MoreMenu
+import com.rafaam11.multicliwork.mobile.ui.assistants.AssistantsScreen
+import com.rafaam11.multicliwork.mobile.ui.assistants.ComposeScreen
+import com.rafaam11.multicliwork.mobile.ui.assistants.MailDetailScreen
+import com.rafaam11.multicliwork.mobile.ui.assistants.RoomScreen
 import com.rafaam11.multicliwork.mobile.ui.read.ReadScreen
 import com.rafaam11.multicliwork.mobile.ui.terminal.TerminalScreen
 import com.rafaam11.multicliwork.mobile.ui.linkText
@@ -64,12 +72,18 @@ class MainActivity : ComponentActivity() {
     private var candidate: Candidate? = null
     private var updating = false
     private var notify by mutableStateOf(NotifyState(NotifySettings(), blocked = false, batteryRestricted = false))
+    private var uiStarted by mutableStateOf(false)
     /** 알림 권한은 앱을 띄울 때 한 번만 묻는다. 거절하면 카드의 "알림 허용"으로 다시 묻는다. */
     private var askedForNotifications = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        connections.assistants.onSent = { draftKey, _ ->
+            if (draftKey == NEW_ROOM && app.nav.route.value is Route.AssistantCompose) {
+                app.nav.back()
+            }
+        }
         // 터미널 페이지가 화면을 돌려주면(세션이 사라짐) 탭으로, PC가 이 폰을 해제하면 그 PC를 지운다.
         // 화면에 없는 PC의 페이지가 알려 오면 무시한다 — 열려 있는 다른 화면을 닫지 않게.
         val showing = { hostId: String -> (app.nav.route.value as? Route.Terminal)?.hostId == hostId }
@@ -109,6 +123,18 @@ class MainActivity : ComponentActivity() {
                 val answers by app.answers.collectAsState()
                 val choiceDrafts by app.choiceDrafts.collectAsState()
                 val newSession by app.newSessionOpen.collectAsState()
+                val assistantFeed by connections.assistants.feed.collectAsState()
+                val assistantCompose by connections.assistants.compose.collectAsState()
+                val wantsAssistants = uiStarted && (
+                    app.nav.tab == AppTab.ASSISTANTS ||
+                        route is Route.AssistantRoom ||
+                        route is Route.AssistantMail ||
+                        route is Route.AssistantCompose
+                    )
+                DisposableEffect(wantsAssistants) {
+                    if (wantsAssistants) connections.assistants.acquire("ui")
+                    onDispose { if (wantsAssistants) connections.assistants.release("ui") }
+                }
                 val nowMs by produceState(System.currentTimeMillis()) {
                     while (true) {
                         delay(30_000)
@@ -148,6 +174,19 @@ class MainActivity : ComponentActivity() {
                                 onNew = { app.newSessionOpen.value = true },
                                 menu = menu,
                             )
+                            AppTab.ASSISTANTS -> AssistantsScreen(
+                                feed = assistantFeed,
+                                compose = assistantCompose,
+                                nowMs = nowMs,
+                                selectedRoomId = (route as? Route.AssistantRoom)?.roomId,
+                                selectedMailFile = (route as? Route.AssistantMail)?.file,
+                                onCompose = { app.nav.open(Route.AssistantCompose) },
+                                onOpenRoom = { app.nav.open(Route.AssistantRoom(it)) },
+                                onOpenMail = { app.nav.open(Route.AssistantMail(it, fromRoomId = null)) },
+                                onToggleGroup = connections.assistants::toggleGroup,
+                                onCopy = ::copyToClipboard,
+                                menu = menu,
+                            )
                         }
                     },
                     layer = { layer, wide ->
@@ -183,6 +222,35 @@ class MainActivity : ComponentActivity() {
                                 onSend = { item, body -> app.answer(connections, item, body) },
                             )
                             is Route.Terminal -> TerminalScreen(hosts.firstOrNull { it.hostId == layer.hostId }, layer.sessionId, terminals)
+                            is Route.AssistantRoom -> RoomScreen(
+                                roomId = layer.roomId,
+                                feed = assistantFeed,
+                                compose = assistantCompose,
+                                nowMs = nowMs,
+                                wide = wide,
+                                onBack = { app.nav.back() },
+                                onStartRoomDraft = connections.assistants::startRoomDraft,
+                                onEdit = { transform -> connections.assistants.editDraft(layer.roomId, transform) },
+                                onSend = { connections.assistants.sendDraft(layer.roomId) },
+                                onOpenMail = { file -> app.nav.open(Route.AssistantMail(file, fromRoomId = layer.roomId)) },
+                                onCopy = ::copyToClipboard,
+                            )
+                            is Route.AssistantMail -> MailDetailScreen(
+                                file = layer.file,
+                                fromRoomId = layer.fromRoomId,
+                                feed = assistantFeed,
+                                nowMs = nowMs,
+                                wide = wide,
+                                onBack = { app.nav.back() },
+                            )
+                            is Route.AssistantCompose -> ComposeScreen(
+                                feed = assistantFeed,
+                                compose = assistantCompose,
+                                wide = wide,
+                                onBack = { app.nav.back() },
+                                onEdit = { transform -> connections.assistants.editDraft(NEW_ROOM, transform) },
+                                onSend = { connections.assistants.sendDraft(NEW_ROOM) },
+                            )
                             is Route.Tab -> Unit
                         }
                     },
@@ -219,14 +287,22 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        uiStarted = true
         // 화면이 보이는 동안은 알림 설정과 상관없이 모든 PC에 붙어 있는다. 돌아올 때는 죽은 연결부터 확인한다.
         connections.acquire("ui")
         connections.foregrounded()
     }
 
     override fun onStop() {
+        uiStarted = false
         connections.release("ui")
         super.onStop()
+    }
+
+    private fun copyToClipboard(text: String) {
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard?.setPrimaryClip(ClipData.newPlainText("mcw-assistant", text))
+        Toast.makeText(this, "문구를 복사했습니다", Toast.LENGTH_SHORT).show()
     }
 
     override fun onResume() {

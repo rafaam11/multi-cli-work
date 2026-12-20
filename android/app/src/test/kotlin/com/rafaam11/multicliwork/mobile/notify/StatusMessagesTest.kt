@@ -1,5 +1,9 @@
 package com.rafaam11.multicliwork.mobile.notify
 
+import com.rafaam11.multicliwork.mobile.assistants.AssistantId
+import com.rafaam11.multicliwork.mobile.assistants.AssistantMailStatus
+import com.rafaam11.multicliwork.mobile.assistants.MailboxState
+import com.rafaam11.multicliwork.mobile.assistants.RemoteSendResult
 import com.rafaam11.multicliwork.mobile.remote.Pending
 import com.rafaam11.multicliwork.mobile.remote.PendingKind
 import com.rafaam11.multicliwork.mobile.remote.PendingUpdate
@@ -138,5 +142,34 @@ class StatusMessagesTest {
         assertEquals(StatusMessage.Error("failed", "세션을 찾을 수 없습니다"), StatusMessages.parse("""{"type":"error","code":"failed","message":"세션을 찾을 수 없습니다"}"""))
         val welcome = StatusMessages.parse("""{"type":"welcome","hostId":"h","hostName":"PC","capabilities":["turns-v1","pending-v1","answer-v1"]}""") as StatusMessage.Welcome
         assertEquals(setOf("turns-v1", "pending-v1", "answer-v1"), welcome.capabilities)
+    }
+
+    @Test
+    fun readsAssistantSnapshotsAndSendResults() {
+        val snap = StatusMessages.parse(
+            """{"type":"assistants","assistants":{"state":"ready","writable":true,"checkedAt":"2026-12-20T01:00:00Z","broken":1,"run":"r9","mails":[""" +
+                """{"file":"2026-12-20-jinmin-to-duet-a.md","archived":false,"taskId":"20261220-100000-duet","parentTask":null,""" +
+                """"from":"jinmin","to":"duet","status":"pending","priority":"high","title":"제목","sentAt":"2026-12-20T01:00:00Z",""" +
+                """"sentAtExact":true,"updatedAt":"2026-12-20T01:05:00Z","sections":[{"heading":"요청 사항","body":"본문"}]}]}}""",
+        ) as StatusMessage.Assistants
+        assertEquals(MailboxState.READY, snap.snapshot.state)
+        assertEquals(true, snap.snapshot.writable)
+        assertEquals(1, snap.snapshot.broken)
+        assertEquals("r9", snap.snapshot.run)
+        assertEquals(1, snap.snapshot.mails.size)
+        assertEquals(AssistantMailStatus.PENDING, snap.snapshot.mails.single().status)
+
+        val ok = StatusMessages.parse(
+            """{"type":"assistants-sent","requestId":"req1","result":{"ok":true,"outcome":{"group":"20261220-100000","results":[{"to":"duet","file":"a.md","error":null}]}}}""",
+        ) as StatusMessage.AssistantsSent
+        assertEquals("req1", ok.requestId)
+        val outcome = (ok.result as RemoteSendResult.Ok).outcome
+        assertEquals("20261220-100000", outcome.group)
+        assertEquals(AssistantId.DUET, outcome.results.single().to)
+
+        val fail = StatusMessages.parse(
+            """{"type":"assistants-sent","requestId":"req2","result":{"ok":false,"message":"우편함 없음"}}""",
+        ) as StatusMessage.AssistantsSent
+        assertEquals(RemoteSendResult.Fail("우편함 없음"), fail.result)
     }
 }

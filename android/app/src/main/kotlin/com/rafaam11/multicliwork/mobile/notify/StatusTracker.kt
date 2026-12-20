@@ -67,7 +67,7 @@ class StatusTracker(private val ledger: AttentionLedger = AttentionLedger(Memory
             }
             // 알림과 상관없는 메시지 — 화면이 쓴다.
             is StatusMessage.Welcome, is StatusMessage.TurnReply, is StatusMessage.Answered, is StatusMessage.Catalog,
-            is StatusMessage.Started, is StatusMessage.Error -> Unit
+            is StatusMessage.Started, is StatusMessage.Assistants, is StatusMessage.AssistantsSent, is StatusMessage.Error -> Unit
         }
         return null
     }

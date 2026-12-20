@@ -1,5 +1,14 @@
 package com.rafaam11.multicliwork.mobile.notify
 
+import com.rafaam11.multicliwork.mobile.assistants.AssistantId
+import com.rafaam11.multicliwork.mobile.assistants.AssistantMail
+import com.rafaam11.multicliwork.mobile.assistants.AssistantMailSection
+import com.rafaam11.multicliwork.mobile.assistants.AssistantMailStatus
+import com.rafaam11.multicliwork.mobile.assistants.MailboxState
+import com.rafaam11.multicliwork.mobile.assistants.RemoteAssistantSnapshot
+import com.rafaam11.multicliwork.mobile.assistants.RemoteSendResult
+import com.rafaam11.multicliwork.mobile.assistants.SendMailOutcome
+import com.rafaam11.multicliwork.mobile.assistants.SendMailResult
 import com.rafaam11.multicliwork.mobile.remote.Pending
 import com.rafaam11.multicliwork.mobile.remote.PendingKind
 import com.rafaam11.multicliwork.mobile.remote.PendingUpdate
@@ -15,6 +24,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
 
 /** 호스트의 RemoteSessionSummary에서 알림과 화면이 쓰는 것을 골라 읽는다. */
@@ -48,6 +58,10 @@ sealed interface StatusMessage {
     /** 새 세션을 띄울 수 있는 폴더(id to 이름)와 에이전트(id to 이름). */
     data class Catalog(val projects: List<Pair<String, String>>, val agents: List<Pair<String, String>>) : StatusMessage
     data class Started(val sessionId: String) : StatusMessage
+    /** 비서 우편함 스냅샷(assistants-v1). */
+    data class Assistants(val snapshot: RemoteAssistantSnapshot) : StatusMessage
+    /** 비서 우편 전송 결과(assistants-v1). */
+    data class AssistantsSent(val requestId: String, val result: RemoteSendResult) : StatusMessage
     data class Error(val code: String, val message: String) : StatusMessage
 }
 
@@ -97,6 +111,12 @@ object StatusMessages {
             )
             "catalog" -> StatusMessage.Catalog(pairs(value["projects"], "name"), pairs(value["agents"], "label"))
             "started" -> value.text("sessionId")?.let(StatusMessage::Started)
+            "assistants" -> (value["assistants"] as? JsonObject)?.let(::assistantSnapshot)?.let(StatusMessage::Assistants)
+            "assistants-sent" -> {
+                val requestId = value.text("requestId") ?: return null
+                val result = (value["result"] as? JsonObject)?.let(::assistantSendResult) ?: return null
+                StatusMessage.AssistantsSent(requestId, result)
+            }
             "error" -> StatusMessage.Error(value.text("code") ?: return null, value.string("message") ?: "")
             else -> null
         }
@@ -167,6 +187,55 @@ object StatusMessages {
         val generation = (state["generation"] as? JsonPrimitive)?.longOrNull ?: return null
         val seen = (state["seenThrough"] as? JsonPrimitive)?.longOrNull ?: return null
         return if (generation >= 0 && seen in 0..generation) Attention(generation, seen) else null
+    }
+
+    private fun assistantSnapshot(value: JsonObject): RemoteAssistantSnapshot? {
+        val state = MailboxState.fromWire(value.text("state")) ?: return null
+        val writable = value.bool("writable") ?: return null
+        val run = value.text("run") ?: return null
+        val mails = (value["mails"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::assistantMail) } ?: return null
+        val broken = (value["broken"] as? JsonPrimitive)?.intOrNull ?: 0
+        return RemoteAssistantSnapshot(state, writable, value.text("checkedAt"), mails, broken, run)
+    }
+
+    private fun assistantMail(value: JsonObject): AssistantMail? {
+        val file = value.text("file") ?: return null
+        val from = value.text("from") ?: return null
+        val to = value.text("to") ?: return null
+        val status = AssistantMailStatus.fromWire(value.text("status")) ?: return null
+        val sentAt = value.text("sentAt") ?: return null
+        val sections = (value["sections"] as? JsonArray)?.mapNotNull { item ->
+            val section = item as? JsonObject ?: return@mapNotNull null
+            AssistantMailSection(section.string("heading") ?: "", section.string("body") ?: "")
+        } ?: emptyList()
+        return AssistantMail(
+            file = file,
+            archived = value.bool("archived") == true,
+            taskId = value.text("taskId"),
+            parentTask = value.text("parentTask"),
+            from = from,
+            to = to,
+            status = status,
+            priority = value.text("priority"),
+            title = value.string("title") ?: "",
+            sentAt = sentAt,
+            sentAtExact = value.bool("sentAtExact") != false,
+            updatedAt = value.text("updatedAt") ?: sentAt,
+            sections = sections,
+        )
+    }
+
+    private fun assistantSendResult(value: JsonObject): RemoteSendResult? {
+        val ok = value.bool("ok") ?: return null
+        if (!ok) return RemoteSendResult.Fail(value.string("message") ?: "우편을 넣지 못했습니다.")
+        val outcome = value["outcome"] as? JsonObject ?: return null
+        val group = outcome.text("group") ?: return null
+        val results = (outcome["results"] as? JsonArray)?.mapNotNull { item ->
+            val row = item as? JsonObject ?: return@mapNotNull null
+            val to = AssistantId.fromId(row.text("to")) ?: return@mapNotNull null
+            SendMailResult(to, row.text("file"), row.text("error"))
+        } ?: return null
+        return RemoteSendResult.Ok(SendMailOutcome(group, results))
     }
 
     /** 빈 문자열도 받는다(질문의 머리말처럼 비어 있을 수 있는 값). */

@@ -38,4 +38,17 @@ class AppNavTest {
         nav.open(Route.Tab(AppTab.SESSIONS))
         assertEquals(Route.Tab(AppTab.SESSIONS), nav.route.value)
     }
+
+    @Test
+    fun returnsFromAssistantMailToOriginRoomWhenOpenedInsideRoom() {
+        val nav = AppNav()
+        nav.open(Route.Tab(AppTab.ASSISTANTS))
+        nav.open(Route.AssistantRoom("20261220-100000"))
+        nav.open(Route.AssistantMail("a.md", fromRoomId = "20261220-100000"))
+        assertTrue(nav.back())
+        assertEquals(Route.AssistantRoom("20261220-100000"), nav.route.value)
+        assertTrue(nav.back())
+        assertEquals(Route.Tab(AppTab.ASSISTANTS), nav.route.value)
+        assertFalse(nav.back())
+    }
 }

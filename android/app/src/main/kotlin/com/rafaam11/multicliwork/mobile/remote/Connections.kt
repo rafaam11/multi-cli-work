@@ -1,5 +1,6 @@
 package com.rafaam11.multicliwork.mobile.remote
 
+import com.rafaam11.multicliwork.mobile.assistants.AssistantFeed
 import com.rafaam11.multicliwork.mobile.data.Host
 import com.rafaam11.multicliwork.mobile.notify.HostLink
 import com.rafaam11.multicliwork.mobile.notify.SessionNotice
@@ -52,21 +53,35 @@ class Connections(
     private val state = MutableStateFlow(SessionBoard.withHosts(Board(emptyList()), hosts(), cache.load()))
     val board: StateFlow<Board> = state
     val requests = Requests({ hostId, message -> send(hostId, message) }, scheduler, newId)
+    val assistants = AssistantFeed({ state.value.hosts }, { hostId, message -> send(hostId, message) }, scheduler, newId)
 
     private val listener = object : HostLink.Listener {
         override fun allowed(host: Host, sessionId: String, status: String, presence: String?) = notifier.allowed(host, sessionId, status, presence)
         override fun onNotice(host: Host, notice: SessionNotice) = notifier.notice(host, notice)
         override fun onResolved(host: Host, sessionId: String) = notifier.resolved(host, sessionId)
-        override fun onRevoked(host: Host) = notifier.revoked(host)
+        override fun onRevoked(host: Host) {
+            assistants.onRevoked(host.hostId)
+            notifier.revoked(host)
+        }
 
         override fun onChanged() {
             publishLinks()
+            assistants.onHostsUpdated()
             notifier.changed()
         }
 
         override fun onMessage(host: Host, message: StatusMessage) {
             state.value = SessionBoard.apply(state.value, host.hostId, message, nowMs())
-            if (message is StatusMessage.Welcome) requests.reconnected(host.hostId)
+            when (message) {
+                is StatusMessage.Welcome -> {
+                    publishLinks()
+                    requests.reconnected(host.hostId)
+                    assistants.onWelcome(host.hostId, message.capabilities)
+                }
+                is StatusMessage.Assistants -> assistants.onSnapshot(host.hostId, message.snapshot)
+                is StatusMessage.AssistantsSent -> assistants.onSentResult(host.hostId, message.requestId, message.result)
+                else -> Unit
+            }
             requests.received(host.hostId, message)
             if (message is StatusMessage.Sessions || message is StatusMessage.Created || message is StatusMessage.Removed ||
                 message is StatusMessage.Status || message is StatusMessage.Title || message is StatusMessage.Exit
@@ -97,6 +112,7 @@ class Connections(
         cache.load().keys.filter { it !in ids }.forEach(cache::remove)
         state.value = SessionBoard.withHosts(state.value, list, cache.load())
         sync()
+        assistants.onHostsUpdated()
     }
 
     fun foregrounded() = links.values.forEach(HostLink::foregrounded)
