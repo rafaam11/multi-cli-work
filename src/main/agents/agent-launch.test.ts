@@ -184,9 +184,9 @@ describe("built-in agent command lines", () => {
 
 function userAgent(overrides: Partial<AgentDefinition>): AgentDefinition {
   return {
-    id: "gemini",
-    label: "Gemini CLI",
-    commands: ["gemini"],
+    id: "opencode",
+    label: "OpenCode",
+    commands: ["opencode"],
     args: [],
     newSessionArgs: [],
     resumeArgs: [],
@@ -218,12 +218,12 @@ describe("argument placeholders", () => {
 
   it("rejects a placeholder that has no value for this session", () => {
     expect(() =>
-      buildAgentLaunch(userAgent({ args: ["--chat", "{conversationId}"] }), "gemini.exe", context),
+      buildAgentLaunch(userAgent({ args: ["--chat", "{conversationId}"] }), "opencode.exe", context),
     ).toThrow(/has no value/);
   });
 
   it("passes literal braces through so an argument can still carry JSON", () => {
-    const launch = buildAgentLaunch(userAgent({ args: ["-c", '{{"root":"{cwd}"}}'] }), "gemini.exe", context);
+    const launch = buildAgentLaunch(userAgent({ args: ["-c", '{{"root":"{cwd}"}}'] }), "opencode.exe", context);
 
     expect(launch.args).toEqual(["-c", `{"root":"${context.cwd}"}`]);
   });

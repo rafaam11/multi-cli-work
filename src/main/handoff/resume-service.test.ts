@@ -193,7 +193,7 @@ function setup(options: SetupOptions = {}) {
         { id: "claude", label: "Claude", available: true },
         { id: "codex", label: "Codex", available: true },
         { id: "powershell", label: "PowerShell", available: true },
-        { id: "gemini", label: "Gemini", available: false },
+        { id: "opencode", label: "OpenCode", available: false },
       ],
     spawn: { create, delivery: { enqueue }, board: { recordDirect } },
     chooseDirectory,
@@ -358,7 +358,7 @@ describe("ResumeService.plan", () => {
       ["claude", true],
       ["codex", true],
       ["powershell", true],
-      ["gemini", false],
+      ["opencode", false],
     ]);
   });
 
@@ -372,7 +372,7 @@ describe("ResumeService.plan", () => {
   it("defaults to Claude for a shell session and to an available agent when the source's is not", async () => {
     const shell = setup({ read: { file: handoffOf({ kind: "powershell" }), localPath: ROOT } });
     expect(ready(await shell.service.plan(HOST, SID)).defaultAgent).toBe("claude");
-    const unavailable = setup({ read: { file: handoffOf({ kind: "gemini" }), localPath: ROOT } });
+    const unavailable = setup({ read: { file: handoffOf({ kind: "opencode" }), localPath: ROOT } });
     expect(ready(await unavailable.service.plan(HOST, SID)).defaultAgent).toBe("claude");
   });
 });
@@ -438,7 +438,7 @@ describe("ResumeService.resume", () => {
   it("rejects an agent this PC cannot run", async () => {
     const h = setup();
     const plan = ready(await h.service.plan(HOST, SID));
-    await expect(h.service.resume(plan.token, "gemini")).rejects.toThrow();
+    await expect(h.service.resume(plan.token, "opencode")).rejects.toThrow();
     await expect(
       h.service.resume(ready(await h.service.plan(HOST, SID)).token, "nope"),
     ).rejects.toThrow();

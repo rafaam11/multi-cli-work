@@ -12,7 +12,7 @@ function exampleRegistry(now: string): string {
   return `${JSON.stringify(
     {
       $comment:
-        "Agents you add here appear in the launcher next to PowerShell, Claude Code and Codex. " +
+        "Agents you add here appear in the launcher next to PowerShell, Claude Code, Codex and Antigravity. " +
         "Placeholders: {cwd}, {sessionId}, {conversationId} (resumeArgs only). " +
         "statusAdapter: 'signals' (process only — cannot tell working from waiting) or 'osc9' " +
         "(your CLI emits OSC 9 notifications, like Codex does). " +
@@ -20,17 +20,17 @@ function exampleRegistry(now: string): string {
       schemaVersion: 1,
       updatedAt: now,
       agents: {
-        gemini: {
+        opencode: {
           $comment: "Delete this example or edit it. `commands` are tried in order against PATH.",
-          id: "gemini",
-          label: "Gemini CLI",
-          commands: ["gemini"],
+          id: "opencode",
+          label: "OpenCode",
+          commands: ["opencode"],
           args: [],
           newSessionArgs: [],
           resumeArgs: [],
           conversationId: "none",
           statusAdapter: "signals",
-          accentColor: "#4285f4",
+          accentColor: "#64748b",
         },
       },
     },

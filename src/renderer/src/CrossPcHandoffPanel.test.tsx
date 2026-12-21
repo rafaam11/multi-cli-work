@@ -112,7 +112,7 @@ function readyPlan(overrides: Partial<Extract<ResumePlan, { state: "ready" }>> =
     agents: [
       { id: "claude", label: "Claude Code", available: true },
       { id: "codex", label: "Codex", available: false },
-      { id: "gemini", label: "Gemini", available: true },
+      { id: "opencode", label: "OpenCode", available: true },
     ],
     defaultAgent: "claude",
     ...overrides,
@@ -372,9 +372,9 @@ describe("CrossPcHandoffPanel", () => {
       const onResumed = vi.fn();
       const onClose = renderPanel({ onResumed });
       const select = await screen.findByRole("combobox", { name: "에이전트" });
-      fireEvent.change(select, { target: { value: "gemini" } });
+      fireEvent.change(select, { target: { value: "opencode" } });
       fireEvent.click(screen.getByRole("button", { name: "이 PC에서 이어받기" }));
-      expect(api.resume).toHaveBeenCalledWith("token-1", "gemini");
+      expect(api.resume).toHaveBeenCalledWith("token-1", "opencode");
       expect(screen.getByRole("button", { name: "이어받는 중…" })).toBeDisabled();
       await act(async () => finish({ sessionId: "resumed-1", sync: { state: "unknown" } }));
       expect(onResumed).toHaveBeenCalledWith("resumed-1");
@@ -384,12 +384,12 @@ describe("CrossPcHandoffPanel", () => {
     it("keeps the window open with the error when the resume fails, and plans again", async () => {
       const api = install(vi.fn().mockResolvedValue(resultOf("s1")), readyPlan());
       api.resume.mockRejectedValue(
-        new Error("Error invoking remote method 'handoff:resume': Error: 이 PC에서 실행할 수 없는 에이전트입니다: gemini"),
+        new Error("Error invoking remote method 'handoff:resume': Error: 이 PC에서 실행할 수 없는 에이전트입니다: opencode"),
       );
       const onResumed = vi.fn();
       const onClose = renderPanel({ onResumed });
       fireEvent.click(await screen.findByRole("button", { name: "이 PC에서 이어받기" }));
-      expect(await screen.findByText("이 PC에서 실행할 수 없는 에이전트입니다: gemini")).toBeInTheDocument();
+      expect(await screen.findByText("이 PC에서 실행할 수 없는 에이전트입니다: opencode")).toBeInTheDocument();
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       expect(onResumed).not.toHaveBeenCalled();
       expect(onClose).not.toHaveBeenCalled();

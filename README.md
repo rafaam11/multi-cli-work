@@ -238,24 +238,24 @@ Antigravity CLI에는 대화 분기 기능이 없어 이 메뉴가 나오지 않
 
 ## 에이전트 추가
 
-OS 기본 셸 · Claude Code · Codex는 코드에 박힌 특별한 존재가 아니라 **빌트인 정의**일 뿐이다. `~/.multi-cli-work/agents.json`에 같은 형식으로 적으면 Gemini CLI든 무엇이든 런처에 나란히 선다. 타이틀바의 **도구 → 에이전트 추가**를 누르면 예시가 담긴 파일이 편집기로 열리고(없으면 먼저 만든다), 저장하고 앱으로 돌아오면 목록이 다시 읽힌다.
+OS 기본 셸 · Claude Code · Codex · Antigravity는 코드에 박힌 특별한 존재가 아니라 **빌트인 정의**일 뿐이다. `~/.multi-cli-work/agents.json`에 같은 형식으로 적으면 OpenCode든 무엇이든 런처에 나란히 선다. 타이틀바의 **도구 → 에이전트 추가**를 누르면 예시가 담긴 파일이 편집기로 열리고(없으면 먼저 만든다), 저장하고 앱으로 돌아오면 목록이 다시 읽힌다.
 
 ```jsonc
 {
   "schemaVersion": 1,
   "updatedAt": "2026-07-13T00:00:00.000Z",
   "agents": {
-    "gemini": {
-      "id": "gemini",                  // 맵 키와 같아야 한다. 소문자·숫자·하이픈
-      "label": "Gemini CLI",
-      "commands": ["gemini"],          // PATH에서 순서대로 찾는다. 없으면 런처에서 비활성
-      "args": ["--cwd", "{cwd}"],      // 항상 붙는 인자
+    "opencode": {
+      "id": "opencode",                // 맵 키와 같아야 한다. 소문자·숫자·하이픈
+      "label": "OpenCode",
+      "commands": ["opencode"],        // PATH에서 순서대로 찾는다. 없으면 런처에서 비활성
+      "args": ["{cwd}"],               // 항상 붙는 인자
       "newSessionArgs": [],            // 새 세션일 때 앞에 붙는다
       "resumeArgs": [],                // 재개일 때 앞에 붙는다
       "conversationId": "none",        // "none" | "app-generated"
       "statusAdapter": "signals",      // "signals" | "osc9"
       "shiftEnter": "enter",           // "enter" | "alt-enter"
-      "accentColor": "#4285f4"         // 아이콘 모노그램 색 (선택)
+      "accentColor": "#64748b"         // 아이콘 모노그램 색 (선택)
     }
   }
 }

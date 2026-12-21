@@ -176,8 +176,8 @@ const codexSession: TerminalSessionView = {
 /** A session left behind by an agent the user has since removed from `agents.json`. */
 const removedAgentSession: TerminalSessionView = {
   ...powershellSession,
-  id: "session-gemini",
-  kind: "gemini",
+  id: "session-opencode",
+  kind: "opencode",
   title: null,
   name: null,
   status: "exited",
@@ -2107,7 +2107,7 @@ describe("folder workspace", () => {
     window.multiCliWork = harness.api;
     render(<App />);
 
-    expect(await screen.findByRole("region", { name: "gemini" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "opencode" })).toBeInTheDocument();
   });
 });
 

@@ -80,7 +80,7 @@ describe("turn-store", () => {
 
   it("rejects an unknown provider, an unparsable at and a non-boolean truncated", async () => {
     const cases: Array<Record<string, unknown>> = [
-      { provider: "gemini" },
+      { provider: "opencode" },
       { at: "not a date" },
       { truncated: "no" },
       { turnKey: 3 }

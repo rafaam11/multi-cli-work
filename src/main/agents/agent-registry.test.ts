@@ -23,10 +23,10 @@ async function writeRegistry(registryPath: string, agents: Record<string, unknow
   );
 }
 
-const GEMINI = {
-  id: "gemini",
-  label: "Gemini CLI",
-  commands: ["gemini"],
+const OPENCODE = {
+  id: "opencode",
+  label: "OpenCode",
+  commands: ["opencode"],
 };
 
 afterEach(async () => {
@@ -56,15 +56,15 @@ describe("agent registry", () => {
 
   it("appends a user agent to the built-ins with signal-based defaults", async () => {
     const registryPath = await tempRegistryPath();
-    await writeRegistry(registryPath, { gemini: GEMINI });
+    await writeRegistry(registryPath, { opencode: OPENCODE });
 
     const snapshot = await readAgentRegistry({ registryPath, platform: "win32" });
 
-    expect(snapshot.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "agy", "claude-rc", "gemini"]);
+    expect(snapshot.agents.map((agent) => agent.id)).toEqual(["powershell", "claude", "codex", "agy", "claude-rc", "opencode"]);
     expect(snapshot.agents.at(-1)).toMatchObject({
-      id: "gemini",
-      label: "Gemini CLI",
-      commands: ["gemini"],
+      id: "opencode",
+      label: "OpenCode",
+      commands: ["opencode"],
       statusAdapter: "signals",
       conversationId: "none",
       titleSource: "none",
@@ -95,54 +95,54 @@ describe("user agent validation", () => {
   }
 
   it("refuses to let a user agent shadow a built-in", () => {
-    expect(parseOne({ ...GEMINI, id: "claude" })).toThrow(/built-in id/i);
+    expect(parseOne({ ...OPENCODE, id: "claude" })).toThrow(/built-in id/i);
   });
 
   it("rejects an id that is not a slug", () => {
-    expect(parseOne({ ...GEMINI, id: "Gemini CLI" })).toThrow(AgentRegistryError);
+    expect(parseOne({ ...OPENCODE, id: "Open Code" })).toThrow(AgentRegistryError);
   });
 
   it("rejects an unknown placeholder instead of passing it to the CLI as text", () => {
-    expect(parseOne({ ...GEMINI, args: ["--dir", "{workingDirectory}"] })).toThrow(/unknown placeholder/i);
+    expect(parseOne({ ...OPENCODE, args: ["--dir", "{workingDirectory}"] })).toThrow(/unknown placeholder/i);
   });
 
   it("rejects capabilities that only a built-in can have", () => {
-    expect(parseOne({ ...GEMINI, statusAdapter: "claude-hook" })).toThrow(/statusAdapter/i);
-    expect(parseOne({ ...GEMINI, args: ["--settings", "{claudeSettings}"] })).toThrow(/built-in Claude agent/i);
-    expect(parseOne({ ...GEMINI, conversationId: "provider-assigned" })).toThrow(/conversationId/i);
-    expect(parseOne({ ...GEMINI, titleSource: "claude-transcript" })).toThrow(/titleSource/i);
-    expect(parseOne({ ...GEMINI, icon: "claude" })).toThrow(/icon/i);
+    expect(parseOne({ ...OPENCODE, statusAdapter: "claude-hook" })).toThrow(/statusAdapter/i);
+    expect(parseOne({ ...OPENCODE, args: ["--settings", "{claudeSettings}"] })).toThrow(/built-in Claude agent/i);
+    expect(parseOne({ ...OPENCODE, conversationId: "provider-assigned" })).toThrow(/conversationId/i);
+    expect(parseOne({ ...OPENCODE, titleSource: "claude-transcript" })).toThrow(/titleSource/i);
+    expect(parseOne({ ...OPENCODE, icon: "claude" })).toThrow(/icon/i);
   });
 
   it("rejects a placeholder used where it could never have a value", () => {
     // {conversationId} is only bound on resume, so anywhere else it would fail every launch.
-    expect(parseOne({ ...GEMINI, args: ["--chat", "{conversationId}"] })).toThrow(/only use \{conversationId\} in resumeArgs/i);
+    expect(parseOne({ ...OPENCODE, args: ["--chat", "{conversationId}"] })).toThrow(/only use \{conversationId\} in resumeArgs/i);
   });
 
   it("rejects resume arguments an agent could never satisfy", () => {
-    expect(parseOne({ ...GEMINI, resumeArgs: ["--resume", "{conversationId}"], conversationId: "none" })).toThrow(
+    expect(parseOne({ ...OPENCODE, resumeArgs: ["--resume", "{conversationId}"], conversationId: "none" })).toThrow(
       /can never resume/i,
     );
   });
 
   it("rejects unknown fields so a typo does not silently do nothing", () => {
-    expect(parseOne({ ...GEMINI, arguments: ["--yolo"] })).toThrow(/unknown fields/i);
+    expect(parseOne({ ...OPENCODE, arguments: ["--yolo"] })).toThrow(/unknown fields/i);
   });
 
   it("defaults shiftEnter to a plain Enter and lets a crossterm CLI opt into Alt+Enter", () => {
     const registry = parseAgentRegistry({
       schemaVersion: 1,
       updatedAt: "2026-07-13T00:00:00.000Z",
-      agents: { gemini: GEMINI, opencode: { id: "opencode", commands: ["opencode"], shiftEnter: "alt-enter" } },
+      agents: { opencode: OPENCODE, crossterm: { id: "crossterm", commands: ["crossterm"], shiftEnter: "alt-enter" } },
     });
 
-    expect(registry.agents.gemini.shiftEnter).toBe("enter");
-    expect(registry.agents.opencode.shiftEnter).toBe("alt-enter");
+    expect(registry.agents.opencode.shiftEnter).toBe("enter");
+    expect(registry.agents.crossterm.shiftEnter).toBe("alt-enter");
     expect(() =>
       parseAgentRegistry({
         schemaVersion: 1,
         updatedAt: "2026-07-13T00:00:00.000Z",
-        agents: { gemini: { ...GEMINI, shiftEnter: "csi-u" } },
+        agents: { opencode: { ...OPENCODE, shiftEnter: "csi-u" } },
       }),
     ).toThrow(AgentRegistryError);
   });
@@ -160,8 +160,8 @@ describe("user agent validation", () => {
       schemaVersion: 1,
       updatedAt: "2026-07-13T00:00:00.000Z",
       agents: {
-        gemini: {
-          ...GEMINI,
+        opencode: {
+          ...OPENCODE,
           $comment: "Fields are documented in the README.",
           conversationId: "app-generated",
           newSessionArgs: ["--session", "{sessionId}"],
@@ -173,7 +173,7 @@ describe("user agent validation", () => {
       },
     });
 
-    expect(registry.agents.gemini).toMatchObject({
+    expect(registry.agents.opencode).toMatchObject({
       conversationId: "app-generated",
       statusAdapter: "osc9",
       accentColor: "#4285f4",

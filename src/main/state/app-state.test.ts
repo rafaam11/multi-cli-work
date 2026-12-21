@@ -55,9 +55,9 @@ describe("session agent ids", () => {
    * file only checks the shape of an id, never whether an agent by that name still exists.
    */
   it("keeps sessions whose agent is no longer installed", () => {
-    const parsed = parseAppState(stateWithKind("gemini"));
+    const parsed = parseAppState(stateWithKind("opencode"));
 
-    expect(parsed.sessions["session-1"].kind).toBe("gemini");
+    expect(parsed.sessions["session-1"].kind).toBe("opencode");
   });
 
   it("still rejects an id that could never name an agent", () => {

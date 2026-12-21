@@ -2159,8 +2159,8 @@ describe("an agent that is no longer installed", () => {
     const root = await tempRoot();
     const { instance, worker } = await coordinator(root);
 
-    await expect(instance.create({ projectId: "project-1", kind: "gemini", cols: 80, rows: 24 })).rejects.toThrow(
-      /"gemini".*agents\.json/,
+    await expect(instance.create({ projectId: "project-1", kind: "opencode", cols: 80, rows: 24 })).rejects.toThrow(
+      /"opencode".*agents\.json/,
     );
     expect(worker.create).not.toHaveBeenCalled();
   });
