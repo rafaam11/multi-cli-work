@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- doc3d-html · 기술 설계·분석 템플릿 (스크롤형, 왼쪽 목차 자동). 배경 → 구조 → 흐름 → 인터페이스 → 대안 → 결정 순서.
+     대괄호 [ ] 자리를 채운다. 장면 데이터는 맨 아래 <script>.
+     조립: python tools/assemble.py 이파일.html -o 결과.html   ·   폴백 캡처: node tools/render3d.mjs 이파일.html -->
+<title>[시스템] 설계</title>
+<link rel="stylesheet" href="core/tokens.css">
+<link rel="stylesheet" href="core/doc.css">
+</head>
+<body class="doc">
+
+<section class="doc-hero">
+  <div class="hero-text">
+    <div class="eyebrow">DESIGN DOCUMENT</div>
+    <h1>[시스템]<br><span class="accent">[설계 주제]</span></h1>
+    <p class="lead">[이 문서가 정하는 것과 정하지 않는 것 한두 문장]</p>
+    <div class="meta">
+      <div><span class="label">상태</span><span class="value">[초안 · 검토 중 · 확정]</span></div>
+      <div><span class="label">작성</span><span class="value">[이름]</span></div>
+      <div><span class="label">갱신</span><span class="value">[2026-10-23]</span></div>
+    </div>
+  </div>
+  <div class="hero-3d">
+    <div class="view3d" data-scene="hero"><div class="fb"><img src="media/3d/hero.webp" alt=""></div></div>
+  </div>
+</section>
+
+<div class="doc-wrap">
+<nav class="doc-toc" data-title="목차"></nav>
+<main class="doc-main">
+
+  <!-- 1. 배경 -->
+  <section class="doc-sec" id="background" data-toc="배경">
+    <header><div><div class="chapter-tag"><span class="num"></span>BACKGROUND</div><h2>왜 <span class="accent">바꾸는가</span></h2></div>
+      <div class="sum">[현재 문제 한 줄]</div></header>
+    <div class="chips c3">
+      <div class="chip key"><span class="label">현재</span><span class="value">[140]<span class="unit">ms</span></span><span class="desc">[지표 설명]</span></div>
+      <div class="chip"><span class="label">목표</span><span class="value">[≤ 100]<span class="unit">ms</span></span><span class="desc">[근거]</span></div>
+      <div class="chip"><span class="label">영향 범위</span><span class="value">[3]<span class="unit">모듈</span></span><span class="desc">[모듈 이름]</span></div>
+    </div>
+    <ul class="bl"><li><strong>[문제 1]</strong> [설명]</li><li><strong>[문제 2]</strong> [설명]</li><li class="warn"><strong>[제약]</strong> [바꿀 수 없는 조건]</li></ul>
+  </section>
+
+  <!-- 2. 구조: 층 3D + 표시 패널(panel: true) -->
+  <section class="doc-sec" id="arch" data-toc="구조">
+    <header><div><div class="chapter-tag"><span class="num"></span>ARCHITECTURE</div><h2>전체 <span class="accent">구조</span></h2></div>
+      <div class="sum">왼쪽 위 패널로 층을 끄고 켤 수 있다</div></header>
+    <div class="row r-fig">
+      <figure class="m v3 fig"><div class="view3d" data-scene="arch"><div class="fb"><img src="media/3d/arch.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+        <figcaption><span class="t d3">3D</span><b>계층 구조</b><i>[위 = 사용자 쪽]</i></figcaption></figure>
+      <dl class="kv">
+        <dt>[UI]</dt><dd>[역할 · 기술]</dd>
+        <dt>[서비스]</dt><dd>[역할 · 기술]</dd>
+        <dt>[엔진]</dt><dd>[역할 · 기술]</dd>
+        <dt>[장비]</dt><dd>[역할 · 기술]</dd>
+      </dl>
+    </div>
+  </section>
+
+  <!-- 3. 데이터 흐름: 단계 선택기 ↔ 네트워크 3D 단계 -->
+  <section class="doc-sec" id="flow" data-toc="데이터 흐름">
+    <header><div><div class="chapter-tag"><span class="num"></span>DATA FLOW</div><h2>데이터는 <span class="accent">이렇게</span> 흐른다</h2></div>
+      <div class="sum">단계를 고르면 해당 구간만 강조된다</div></header>
+    <div class="stepsel" style="--n:3">
+      <button data-st="0"><i>1</i>[수집]<span>[장비 → 엔진]</span></button>
+      <button data-st="1"><i>2</i>[처리]<span>[엔진 → 서비스]</span></button>
+      <button data-st="2"><i>3</i>[표시 · 저장]<span>[서비스 → UI · DB]</span></button>
+      <button data-st="auto" class="auto">자동 재생</button>
+    </div>
+    <figure class="m v3 fig"><div class="view3d" data-scene="flow"><div class="fb"><img src="media/3d/flow.webp" alt=""></div><div class="readout"></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+      <figcaption><span class="t d3">3D</span><b>데이터 흐름</b><i>공 = 메시지</i></figcaption></figure>
+    <div class="stepdoc">
+      <div data-doc="0"><p>[수집 단계 설명 — 주기 · 형식]</p></div>
+      <div data-doc="1"><p>[처리 단계 설명 — 알고리즘 · 지연]</p></div>
+      <div data-doc="2"><p>[표시 · 저장 설명 — 화면 · 보관 기간]</p></div>
+    </div>
+  </section>
+
+  <!-- 4. 인터페이스 -->
+  <section class="doc-sec" id="iface" data-toc="인터페이스">
+    <header><div><div class="chapter-tag"><span class="num"></span>INTERFACE</div><h2>인터페이스</h2></div>
+      <div class="sum">[버전 규칙]</div></header>
+    <table class="tbl">
+      <tr><th>이름</th><th>방향</th><th>형식</th><th>주기</th><th>비고</th></tr>
+      <tr><td><code>[pose]</code></td><td>[엔진 → 서비스]</td><td>[4x4 float]</td><td class="num">[60 Hz]</td><td>[좌표계]</td></tr>
+      <tr><td><code>[status]</code></td><td>[서비스 → UI]</td><td>[JSON]</td><td class="num">[1 Hz]</td><td>[필드 목록]</td></tr>
+    </table>
+    <pre class="code">[// 예시 메시지
+{ "pose": [[1,0,0,0],[0,1,0,0],[0,0,1,0],[0,0,0,1]], "t": 1730000000 }]</pre>
+  </section>
+
+  <!-- 5. 대안 비교: 표 + 막대 3D -->
+  <section class="doc-sec" id="alt" data-toc="대안 비교">
+    <header><div><div class="chapter-tag"><span class="num"></span>ALTERNATIVES</div><h2>대안 <span class="accent">비교</span></h2></div>
+      <div class="sum">[비교 기준]</div></header>
+    <div class="row r-fig">
+      <figure class="m v3"><div class="view3d" data-scene="alt"><div class="fb"><img src="media/3d/alt.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+        <figcaption><span class="t d3">3D</span><b>[지연 시간] 비교</b><i>빨간 선 = 목표</i></figcaption></figure>
+      <table class="vs"><tr><th></th><th class="a">[A안]</th><th class="b">[B안 · 채택]</th></tr>
+        <tr><td>[성능]</td><td>[값]</td><td>[값]</td></tr>
+        <tr><td>[복잡도]</td><td>[값]</td><td>[값]</td></tr>
+        <tr><td>[이행 비용]</td><td>[값]</td><td>[값]</td></tr></table>
+    </div>
+  </section>
+
+  <!-- 6. 결정 · 미결 -->
+  <section class="doc-sec" id="decision" data-toc="결정 · 미결">
+    <header><div><div class="chapter-tag"><span class="num"></span>DECISIONS</div><h2>결정한 것 · <span class="accent">남은 것</span></h2></div>
+      <div class="sum">[다음 검토일]</div></header>
+    <div class="risk">
+      <div class="rk done"><h4>[결정 1] <span class="st ok">확정</span></h4><ul class="bl"><li>[근거]</li></ul></div>
+      <div class="rk prog"><h4>[결정 2] <span class="st part">검토 중</span></h4><ul class="bl"><li>[선택지]</li></ul></div>
+      <div class="rk open"><h4>[미결 1] <span class="st no">미정</span></h4><ul class="bl"><li>[결정권자 · 기한]</li></ul></div>
+    </div>
+  </section>
+
+  <div class="doc-foot">[시스템] 설계 · [버전] · [작성자] · [2026-10-23]</div>
+</main>
+</div>
+
+<script src="core/common.js"></script>
+<script src="core/doc.js"></script>
+<script src="core/3d/three-r128.min.js"></script>
+<script src="core/3d/GLTFLoader.js"></script>
+<script src="core/3d/deck3d-layout.js"></script>
+<script src="core/3d/post-r128.js"></script>
+<script src="core/3d/deck3d.js"></script>
+<script src="core/3d/doc-kit.js"></script>
+<script>
+// 장면 데이터 — 유형별 필드는 references/deck3d-api.md
+DocKit.scene('hero', { type: 'hero', colors: ['navy', 'blue', 'cyan', 'orange'], items: ['[UI]', '[서비스]', '[엔진]', '[장비]'] });
+DocKit.scene('arch', {
+  type: 'stack', panel: true,
+  layers: [
+    { label: '[UI]', sub: '[Qt]', color: 'cyan' },
+    { label: '[서비스]', sub: '[Python]', color: 'blue' },
+    { label: '[엔진]', sub: '[C++]', color: 'navy' },
+    { label: '[장비]', sub: '[SDK]', color: 'orange' }
+  ]
+});
+DocKit.scene('flow', {
+  type: 'network',
+  nodes: [
+    { id: 'dev', label: '[장비]', kind: 'camera', color: 'orange', pos: [-80, 20] },
+    { id: 'eng', label: '[엔진]', kind: 'server', color: 'navy', pos: [-25, 0] },
+    { id: 'svc', label: '[서비스]', kind: 'pc', color: 'blue', pos: [30, 0] },
+    { id: 'ui', label: '[UI]', kind: 'user', color: 'cyan', pos: [80, -30] },
+    { id: 'db', label: '[DB]', kind: 'db', color: 'steel', pos: [80, 35] }
+  ],
+  links: [['dev', 'eng', { label: '[60 Hz]' }], ['eng', 'svc'], ['svc', 'ui'], ['svc', 'db']],
+  stages: [
+    { focus: ['dev', 'eng'], text: '[1. 수집]' },
+    { focus: ['eng', 'svc'], text: '[2. 처리]' },
+    { focus: ['svc', 'ui', 'db'], text: '[3. 표시 · 저장]' }
+  ]
+});
+DocKit.scene('alt', {
+  type: 'bars', unit: ' ms',
+  items: [{ label: '[현행]', value: 140, color: 'steel' }, { label: '[A안]', value: 110, color: 'warn' }, { label: '[B안]', value: 70, color: 'ok' }],
+  target: { value: 100, label: '목표 100 ms' }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "name": "doc3d-html",
+  "description": "three.js 3D 그림 중심 단일 HTML 문서 — 발표자료·검토 보고서(덱)와 설치 안내서·설계 문서(스크롤형) 템플릿 4종, 조립·폴백 캡처 도구",
+  "author": { "name": "Jinmin" },
+  "repository": "https://github.com/rafaam11/multi-cli-work",
+  "keywords": ["html", "three.js", "slide-deck", "report", "install-guide", "design-doc"],
+  "skills": "./skills/"
+}

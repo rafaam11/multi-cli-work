@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- doc3d-html · 설치·사용 안내서 템플릿 (스크롤형, 왼쪽 목차 자동). 대괄호 [ ] 자리를 채운다.
+     섹션 = main > section.doc-sec. 목차는 h2(또는 data-toc)로 자동 생성된다. 장면 데이터는 맨 아래 <script>.
+     조립: python tools/assemble.py 이파일.html -o 결과.html   ·   폴백 캡처: node tools/render3d.mjs 이파일.html -->
+<title>[제품] 설치 안내</title>
+<link rel="stylesheet" href="core/tokens.css">
+<link rel="stylesheet" href="core/doc.css">
+</head>
+<body class="doc">
+
+<section class="doc-hero">
+  <div class="hero-text">
+    <div class="eyebrow">INSTALL GUIDE</div>
+    <h1>[제품]<br><span class="accent">설치 안내</span></h1>
+    <p class="lead">[무엇을 설치하고, 끝나면 무엇을 할 수 있는지 한두 문장]</p>
+    <div class="meta">
+      <div><span class="label">버전</span><span class="value">[1.0.0]</span></div>
+      <div><span class="label">소요 시간</span><span class="value">[약 10분]</span></div>
+      <div><span class="label">대상</span><span class="value">[Windows 10/11 PC]</span></div>
+    </div>
+  </div>
+  <div class="hero-3d">
+    <div class="view3d" data-scene="hero"><div class="fb"><img src="media/3d/hero.webp" alt=""></div></div>
+  </div>
+</section>
+
+<div class="doc-wrap">
+<nav class="doc-toc" data-title="목차"></nav>
+<main class="doc-main">
+
+  <!-- 1. 준비물: 장비 연결 3D + 체크리스트 -->
+  <section class="doc-sec" id="prepare" data-toc="준비물">
+    <header><div><div class="chapter-tag"><span class="num"></span>PREPARE</div><h2>설치 전에 <span class="accent">준비할 것</span></h2></div>
+      <div class="sum">[장비 · 계정 · 파일을 한 줄로]</div></header>
+    <div class="row r-fig">
+      <figure class="m v3"><div class="view3d" data-scene="setup"><div class="fb"><img src="media/3d/setup.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+        <figcaption><span class="t d3">3D</span><b>장비 연결</b><i>공 = 데이터 흐름</i></figcaption></figure>
+      <ul class="check">
+        <li><span><b>[PC 사양]</b>[CPU · RAM · GPU · 디스크 여유]</span></li>
+        <li><span><b>[장비]</b>[모델명 · 케이블]</span></li>
+        <li><span><b>[설치 파일]</b><span class="path">[setup.exe]</span></span></li>
+        <li><span><b>[권한]</b>[관리자 계정]</span></li>
+      </ul>
+    </div>
+    <div class="callout warn"><span><b>[주의 사항 제목]</b> — [설치 전에 꼭 알아야 할 것 한 줄]</span></div>
+  </section>
+
+  <!-- 2. 설치: 단계 카드(li[data-st]) ↔ 파이프라인 3D 단계 -->
+  <section class="doc-sec" id="install" data-toc="설치">
+    <header><div><div class="chapter-tag"><span class="num"></span>INSTALL</div><h2>설치는 <span class="accent">[네 단계]</span></h2></div>
+      <div class="sum">단계를 누르면 그림에서 해당 위치가 강조된다</div></header>
+    <div class="row r-fig">
+      <figure class="m v3"><div class="view3d" data-scene="install"><div class="fb"><img src="media/3d/install.webp" alt=""></div><div class="readout"></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+        <figcaption><span class="t d3">3D</span><b>설치 흐름</b><i>[파일 → 설치 → 설정 → 실행]</i></figcaption></figure>
+      <ol class="steps">
+        <li data-st="0"><b>[설치 파일 받기]</b><span>[어디서 · 어떤 파일을]</span></li>
+        <li data-st="1"><b>[설치 프로그램 실행]</b><span>[선택할 항목 · 설치 경로 <span class="path">C:\[제품]</span>]</span></li>
+        <li data-st="2"><b>[초기 설정]</b><span>[처음 실행 시 묻는 값]</span></li>
+        <li data-st="3"><b>[실행 확인]</b><span>[정상일 때 보이는 화면]</span></li>
+      </ol>
+    </div>
+    <div class="callout tip"><span><b>[팁]</b> — [시간을 줄이는 방법]</span></div>
+  </section>
+
+  <!-- 3. 설치 결과: 폴더 구조 3D + 표 -->
+  <section class="doc-sec" id="layout" data-toc="설치 결과">
+    <header><div><div class="chapter-tag"><span class="num"></span>LAYOUT</div><h2>설치가 끝나면 <span class="accent">이렇게</span> 생긴다</h2></div>
+      <div class="sum">[폴더 구조 한 줄]</div></header>
+    <div class="row r-fig">
+      <figure class="m v3"><div class="view3d" data-scene="folders"><div class="fb"><img src="media/3d/folders.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+        <figcaption><span class="t d3">3D</span><b>설치 폴더</b><i>주황 = 폴더</i></figcaption></figure>
+      <table class="tbl">
+        <tr><th>경로</th><th>내용</th></tr>
+        <tr><td><span class="path">[bin\]</span></td><td>[실행 파일]</td></tr>
+        <tr><td><span class="path">[config\]</span></td><td>[설정 파일 — 백업 대상]</td></tr>
+        <tr><td><span class="path">[logs\]</span></td><td>[문제 생기면 보낼 파일]</td></tr>
+      </table>
+    </div>
+  </section>
+
+  <!-- 4. 확인: 상태 보드 3D + 체크리스트 -->
+  <section class="doc-sec" id="verify" data-toc="동작 확인">
+    <header><div><div class="chapter-tag"><span class="num"></span>VERIFY</div><h2>제대로 됐는지 <span class="accent">확인</span></h2></div>
+      <div class="sum">[어디서 무엇을 보면 되는지]</div></header>
+    <div class="row r-fig">
+      <figure class="m v3"><div class="view3d" data-scene="status"><div class="fb"><img src="media/3d/status.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+        <figcaption><span class="t d3">3D</span><b>점검 항목</b><i>초록 = 정상</i></figcaption></figure>
+      <ul class="check">
+        <li class="ok"><span><b>[항목 1]</b>[정상일 때 표시]</span></li>
+        <li class="ok"><span><b>[항목 2]</b>[정상일 때 표시]</span></li>
+        <li><span><b>[항목 3]</b>[정상일 때 표시]</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 5. 문제 해결 -->
+  <section class="doc-sec" id="trouble" data-toc="문제 해결">
+    <header><div><div class="chapter-tag"><span class="num"></span>TROUBLESHOOT</div><h2>안 될 때</h2></div>
+      <div class="sum">증상을 누르면 해결 방법이 펼쳐진다</div></header>
+    <div class="faq">
+      <details><summary>[증상 1 — 화면에 보이는 문구 그대로]</summary><div>[원인] → [해결 순서]</div></details>
+      <details><summary>[증상 2]</summary><div>[원인] → [해결 순서]</div></details>
+      <details><summary>[증상 3]</summary><div>[원인] → [해결 순서]</div></details>
+    </div>
+    <div class="callout info"><span><b>그래도 안 되면</b> — <span class="path">[logs\]</span> 폴더를 압축해 [연락처]로 보낸다.</span></div>
+  </section>
+
+  <!-- 6. 제거 -->
+  <section class="doc-sec" id="remove" data-toc="제거">
+    <header><div><div class="chapter-tag"><span class="num"></span>UNINSTALL</div><h2>제거</h2></div>
+      <div class="sum">[설정을 남길지 여부]</div></header>
+    <ol class="steps">
+      <li><b>[설정 백업]</b><span><span class="path">[config\]</span>를 다른 곳에 복사</span></li>
+      <li><b>[제거 실행]</b><span>[설정 → 앱 → 제품 → 제거]</span></li>
+    </ol>
+    <div class="callout bad"><span><b>[되돌릴 수 없는 것]</b> — [삭제되는 데이터]</span></div>
+  </section>
+
+  <div class="doc-foot">[제품] 설치 안내 · [버전] · [작성자] · [2026-10-23]</div>
+</main>
+</div>
+
+<script src="core/common.js"></script>
+<script src="core/doc.js"></script>
+<script src="core/3d/three-r128.min.js"></script>
+<script src="core/3d/GLTFLoader.js"></script>
+<script src="core/3d/deck3d-layout.js"></script>
+<script src="core/3d/post-r128.js"></script>
+<script src="core/3d/deck3d.js"></script>
+<script src="core/3d/doc-kit.js"></script>
+<script>
+// 장면 데이터 — 유형별 필드는 references/deck3d-api.md
+DocKit.scene('hero', { type: 'hero', items: ['[준비]', '[설치]', '[확인]'] });
+DocKit.scene('setup', {
+  type: 'network',
+  nodes: [
+    { id: 'dev', label: '[장비]', kind: 'device', color: 'orange', pos: [-60, 10] },
+    { id: 'pc', label: '[작업 PC]', kind: 'pc', color: 'blue', pos: [0, 0] },
+    { id: 'net', label: '[네트워크]', kind: 'cloud', color: 'soft', pos: [60, 10] }
+  ],
+  links: [['dev', 'pc', { label: '[USB]' }], ['pc', 'net', { label: '[LAN]', both: true }]]
+});
+DocKit.scene('install', {
+  type: 'pipeline',
+  steps: [
+    { label: '[설치 파일]', kind: 'doc', color: 'cyan' },
+    { label: '[설치]', kind: 'pc', color: 'blue' },
+    { label: '[설정]', kind: 'folder', color: 'folder' },
+    { label: '[실행]', kind: 'user', color: 'ok' }
+  ],
+  stages: [
+    { focus: [0], text: '[1. 설치 파일 받기]' }, { focus: [1], text: '[2. 설치 프로그램 실행]' },
+    { focus: [2], text: '[3. 초기 설정]' }, { focus: [3], text: '[4. 실행 확인]' }
+  ]
+});
+DocKit.scene('folders', {
+  type: 'tree',
+  root: { name: 'C:\\[제품]', children: [
+    { name: 'bin', children: [{ name: '[app.exe]' }] },
+    { name: 'config', children: [{ name: '[settings.ini]' }] },
+    { name: 'logs', kind: 'dir' }
+  ] }
+});
+DocKit.scene('status', {
+  type: 'board', cols: 3,
+  items: [{ label: '[장비 연결]', status: 'ok' }, { label: '[라이선스]', status: 'ok' }, { label: '[네트워크]', status: 'todo' }]
+});
+</script>
+</body>
+</html>

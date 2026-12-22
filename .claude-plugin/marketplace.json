@@ -39,6 +39,26 @@
       "name": "jinmin-skills",
       "source": "./plugins/jinmin-skills",
       "description": "개인 범용 스킬: agents-md-sync, handoff-to-codex, ship-release"
+    },
+    {
+      "name": "build-skills",
+      "source": "./plugins/build-skills",
+      "description": "Slicer Custom App 구성·빌드·패키징·실행 검증"
+    },
+    {
+      "name": "doc3d-html",
+      "source": "./plugins/doc3d-html",
+      "description": "3D·2D 그림 중심 단일 HTML 문서: 발표자료, 검토 보고서, 설치 안내서, 설계 문서"
+    },
+    {
+      "name": "dev-workflow",
+      "source": "./plugins/dev-workflow",
+      "description": "PR 병합 안전성 검토와 권한 범위에 따른 작업 마무리"
+    },
+    {
+      "name": "writing-style",
+      "source": "./plugins/writing-style",
+      "description": "발표자료·보고서 한국어 문구의 AI 글투 제거 (개조식 교정)"
     }
   ]
 }

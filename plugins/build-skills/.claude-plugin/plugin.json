@@ -1,0 +1,8 @@
+{
+  "name": "build-skills",
+  "description": "Slicer Custom App 구성·빌드·결과물 및 실행 검증",
+  "author": { "name": "Jinmin" },
+  "repository": "https://github.com/rafaam11/multi-cli-work",
+  "keywords": ["slicer", "cmake", "qt", "build"],
+  "skills": "./skills/"
+}

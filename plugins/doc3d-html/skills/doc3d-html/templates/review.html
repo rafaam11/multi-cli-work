@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- doc3d-html · 검토·보고서 템플릿 (1600x900 덱). 결론 → 근거 → 리스크 → 권고 순서. 대괄호 [ ] 자리를 채운다.
+     조립: python tools/assemble.py 이파일.html -o 결과.html   ·   폴백 캡처: node tools/render3d.mjs 이파일.html -->
+<title>[검토 대상] 검토 보고</title>
+<link rel="stylesheet" href="core/tokens.css">
+<link rel="stylesheet" href="core/deck.css">
+</head>
+<body>
+<div class="stage">
+<div class="deck" id="deck" data-runner="[검토 대상] 검토 보고 · [2026-10-23]">
+
+<!-- 01 표지 -->
+<section class="slide s-cover" data-sid="cover">
+  <div class="cover-left">
+    <div>
+      <div class="cover-eyebrow">REVIEW REPORT</div>
+      <h1 class="cover-title">[검토 대상]<br><span class="accent">검토 결과</span></h1>
+      <div class="cover-sub">[한 줄 결론 — 예: 조건부 승인]</div>
+      <div class="cover-desc">[검토 범위 · 기준 · 방법 한두 문장]</div>
+    </div>
+    <div class="cover-meta">
+      <div><div class="label">검토자</div><div class="value">[이름]</div></div>
+      <div><div class="label">기준일</div><div class="value">[2026-10-23]</div></div>
+      <div><div class="label">대상 버전</div><div class="value">[v1.2 · 커밋]</div></div>
+    </div>
+  </div>
+  <div class="cover-right">
+    <div class="view3d" data-scene="cover"><div class="fb"><img src="media/3d/cover.webp" alt=""></div></div>
+  </div>
+</section>
+
+<!-- 02 결론: 판정 + 점검 항목 보드 -->
+<section class="slide" data-sid="summary">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>VERDICT</div><h2 class="slide-title">판정: <span class="accent">[조건부 승인]</span></h2></div>
+    <div class="slide-subtitle">[판정 근거 한 줄]</div>
+  </div>
+  <div class="row r-13">
+    <div class="col">
+      <div class="big ok"><div class="n">[7]<small>/ 9</small></div><div class="l">기준 충족 항목</div></div>
+      <div class="big bad"><div class="n">[1]<small>건</small></div><div class="l">출시 전 반드시 고칠 항목</div></div>
+      <div class="panel"><div class="panel-title">조건</div><ul class="bl"><li class="bad">[필수 조치]</li><li class="warn">[권고 조치]</li></ul></div>
+    </div>
+    <div class="m v3"><div class="view3d" data-scene="board"><div class="fb"><img src="media/3d/board.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+      <figcaption><span class="t d3">3D</span><b>점검 항목 현황</b><i>초록 완료 · 노랑 주의 · 빨강 미흡</i></figcaption></div>
+  </div>
+</section>
+
+<!-- 03 근거: 등급 표 + 측정값 -->
+<section class="slide" data-sid="evidence">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>EVIDENCE</div><h2 class="slide-title">근거: <span class="accent">[측정 · 시험]</span> 결과</h2></div>
+    <div class="slide-subtitle">[시험 조건 · 표본 수]</div>
+  </div>
+  <div class="row r-11">
+    <div class="panel"><div class="panel-title">기준별 판정</div>
+      <table class="tbl grade">
+        <tr><th>기준</th><th>요구</th><th>결과</th><th>판정</th></tr>
+        <tr><td>[정확도]</td><td>[≤ 2 mm]</td><td class="num">[1.2 mm]</td><td><span class="gd ok"></span>충족</td></tr>
+        <tr><td>[응답 시간]</td><td>[≤ 100 ms]</td><td class="num">[140 ms]</td><td><span class="gd warn"></span>주의</td></tr>
+        <tr><td>[안정성]</td><td>[8 h 무중단]</td><td class="num">[3 h 중단]</td><td><span class="gd stop"></span>미흡</td></tr>
+        <tr><td>[문서]</td><td>[사용 설명서]</td><td class="num">[있음]</td><td><span class="gd ok"></span>충족</td></tr>
+      </table>
+      <div class="src"><b>출처</b> [시험 기록 파일 · 날짜]</div></div>
+    <div class="m v3"><div class="view3d" data-scene="measure"><div class="fb"><img src="media/3d/measure.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+      <figcaption><span class="t d3">3D</span><b>[응답 시간] 분포</b><i>빨간 선 = 요구치</i></figcaption></div>
+  </div>
+</section>
+
+<!-- 04 리스크: 원인 경로 3D + 리스크 카드 -->
+<section class="slide" data-sid="risk">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>RISK</div><h2 class="slide-title">핵심 리스크는 <span class="accent">[한 곳]</span>에서 시작된다</h2></div>
+    <div class="slide-subtitle">[리스크 요약]</div>
+  </div>
+  <div class="row r-31" style="flex:0 0 400px">
+    <div class="m v3"><div class="view3d" data-scene="cause"><div class="fb"><img src="media/3d/cause.webp" alt=""></div><div class="readout"></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+      <figcaption><span class="t d3">3D</span><b>발생 경로</b><i>단계를 누르면 강조</i></figcaption></div>
+    <div class="col">
+      <div class="stepsel" style="grid-template-columns:1fr 1fr">
+        <button data-st="0"><i>1</i>발견</button><button data-st="1"><i>2</i>원인</button>
+        <button data-st="2"><i>3</i>영향</button><button data-st="3"><i>4</i>조치</button>
+      </div>
+      <div class="stepdoc panel">
+        <div data-doc="0"><div class="msg">[어떻게 발견했나]</div><ul class="bl"><li>[재현 조건]</li></ul></div>
+        <div data-doc="1"><div class="msg">[근본 원인]</div><ul class="bl"><li>[근거 · 로그]</li></ul></div>
+        <div data-doc="2"><div class="msg">[영향 범위]</div><ul class="bl"><li class="bad">[최악의 경우]</li></ul></div>
+        <div data-doc="3"><div class="msg">[조치안]</div><ul class="bl"><li>[담당 · 기한]</li></ul></div>
+      </div>
+    </div>
+  </div>
+  <div class="risk" style="margin-top:14px">
+    <div class="rk open"><h4>[리스크 1] <span class="st no">미해결</span></h4><ul class="bl"><li>[내용]</li></ul></div>
+    <div class="rk prog"><h4>[리스크 2] <span class="st part">진행 중</span></h4><ul class="bl"><li>[내용]</li></ul></div>
+    <div class="rk done"><h4>[리스크 3] <span class="st ok">해결</span></h4><ul class="bl"><li>[내용]</li></ul></div>
+  </div>
+</section>
+
+<!-- 05 권고 -->
+<section class="slide" data-sid="advice">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>RECOMMENDATION</div><h2 class="slide-title">권고: <span class="accent">[순서대로 세 가지]</span></h2></div>
+    <div class="slide-subtitle">[권고 요약]</div>
+  </div>
+  <div class="flow">
+    <div class="box on"><h4>1. [즉시]</h4><p>[출시 전 필수 조치 · 담당 · 기한]</p></div><div class="arr">→</div>
+    <div class="box"><h4>2. [단기]</h4><p>[다음 판까지 · 담당]</p></div><div class="arr">→</div>
+    <div class="box hold"><h4>3. [장기]</h4><p>[검토 필요 · 결정권자]</p></div>
+  </div>
+  <div class="row r-11" style="margin-top:14px">
+    <div class="panel"><div class="panel-title">대안 비교</div>
+      <table class="vs"><tr><th></th><th class="a">[현행]</th><th class="b">[권고안]</th></tr>
+        <tr><td>[비용]</td><td>[값]</td><td>[값]</td></tr>
+        <tr><td>[위험]</td><td>[값]</td><td>[값]</td></tr>
+        <tr><td>[일정]</td><td>[값]</td><td>[값]</td></tr></table></div>
+    <div class="panel"><div class="panel-title">결정이 필요한 사항</div><ul class="bl"><li><strong>[결정 1]</strong> [선택지 · 기한]</li><li><strong>[결정 2]</strong> [선택지 · 기한]</li></ul></div>
+  </div>
+</section>
+
+<!-- 06 마무리 -->
+<section class="slide s-closing" data-sid="closing">
+  <div class="closing-eyebrow">CONCLUSION</div>
+  <div class="closing-title">[한 문장 결론]</div>
+  <div class="closing-cards">
+    <div class="closing-card"><div class="c-label">판정</div><div class="c-title">[조건부 승인]</div><div class="c-desc">[근거 요약]</div></div>
+    <div class="closing-card"><div class="c-label">필수 조치</div><div class="c-title">[1건]</div><div class="c-desc">[내용 · 기한]</div></div>
+    <div class="closing-card"><div class="c-label">재검토</div><div class="c-title">[일자]</div><div class="c-desc">[조건]</div></div>
+  </div>
+</section>
+
+<!-- A1 부록: 검토 범위 -->
+<section class="slide apx" data-sid="apx-scope">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>APPENDIX</div><h2 class="slide-title">검토 범위</h2></div>
+    <div class="slide-subtitle">[포함 · 제외 기준]</div>
+  </div>
+  <div class="row r-31">
+    <div class="m v3"><div class="view3d" data-scene="scope"><div class="fb"><img src="media/3d/scope.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+      <figcaption><span class="t d3">3D</span><b>검토한 폴더 · 파일</b><i>주황 = 폴더</i></figcaption></div>
+    <div class="panel"><div class="panel-title">방법</div><dl class="kv"><dt>기준</dt><dd>[규격 · 사내 기준]</dd><dt>도구</dt><dd>[도구]</dd><dt>제외</dt><dd>[제외 범위와 이유]</dd></dl></div>
+  </div>
+</section>
+
+</div>
+</div>
+
+<script src="core/common.js"></script>
+<script src="core/deck.js"></script>
+<script src="core/3d/three-r128.min.js"></script>
+<script src="core/3d/GLTFLoader.js"></script>
+<script src="core/3d/deck3d-layout.js"></script>
+<script src="core/3d/post-r128.js"></script>
+<script src="core/3d/deck3d.js"></script>
+<script src="core/3d/doc-kit.js"></script>
+<script>
+// 장면 데이터 — 유형별 필드는 references/deck3d-api.md
+DocKit.scene('cover', { type: 'hero', colors: ['ok', 'ok', 'warn', 'bad'], items: ['[충족 7]', '[주의 1]', '[미흡 1]'] });
+DocKit.scene('board', {
+  type: 'board', cols: 3,
+  items: [
+    { label: '[정확도]', status: 'ok' }, { label: '[응답 시간]', status: 'warn' }, { label: '[안정성]', status: 'bad' },
+    { label: '[문서]', status: 'ok' }, { label: '[보안]', status: 'ok' }, { label: '[설치]', status: 'ok' },
+    { label: '[로그]', status: 'ok' }, { label: '[복구]', status: 'ok' }, { label: '[교육]', status: 'todo' }
+  ]
+});
+DocKit.scene('measure', {
+  type: 'bars', unit: ' ms',
+  items: [{ label: '[p50]', value: 62, color: 'ok' }, { label: '[p90]', value: 95, color: 'ok' }, { label: '[p99]', value: 140, color: 'bad' }, { label: '[최대]', value: 210, color: 'bad' }],
+  target: { value: 100, label: '요구 100 ms' }
+});
+DocKit.scene('cause', {
+  type: 'pipeline',
+  steps: [
+    { label: '발견', sub: '[로그]', kind: 'doc', color: 'cyan' },
+    { label: '원인', sub: '[모듈]', kind: 'server', color: 'bad' },
+    { label: '영향', sub: '[사용자]', kind: 'user', color: 'warn' },
+    { label: '조치', sub: '[패치]', kind: 'pc', color: 'ok' }
+  ],
+  stages: [{ focus: [0], text: '[발견 경위]' }, { focus: [1], text: '[원인]' }, { focus: [2], text: '[영향]' }, { focus: [3], text: '[조치]' }]
+});
+DocKit.scene('scope', {
+  type: 'tree',
+  root: { name: '[repo]', children: [
+    { name: 'src', children: [{ name: '[core.py]' }, { name: '[ui.py]' }] },
+    { name: 'docs', children: [{ name: '[guide.html]' }] },
+    { name: '[setup.cfg]' }
+  ] }
+});
+</script>
+</body>
+</html>

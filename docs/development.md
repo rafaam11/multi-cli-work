@@ -124,7 +124,7 @@ PR 본문·코멘트를 저장하지 않으며 인증은 `gh` CLI가 관리한�
 
 ## 마켓플레이스와 mod
 
-레포 루트의 `.claude-plugin/marketplace.json`이 Claude Code 마켓플레이스 `jinmin`이다. mod는 `mods/`, 스킬 플러그인은 `plugins/`에 있다. harness-manager에서 옮겨 왔으며(2026-12-11, 히스토리 없이 복사), 계획은 `docs/superpowers/plans/2026-12-11-harness-manager-absorption.md`에 있다.
+레포 루트의 `.claude-plugin/marketplace.json`이 Claude Code 마켓플레이스 `jinmin`이다. mod는 `mods/`, 스킬 플러그인은 `plugins/`에 있다. harness-manager에서 옮겨 왔으며(2026-12-11, 히스토리 없이 복사), 계획은 `docs/superpowers/plans/2026-12-11-harness-manager-absorption.md`에 있다. `build-skills`, `doc3d-html`, `dev-workflow`, `writing-style`은 DtAgentSkills에서 옮겨 왔다(2026-12-22, 히스토리 없이 복사). 플러그인별 요건과 호출 문구는 [plugins/README.md](../plugins/README.md)에 있다.
 
 - 앱 빌드와 상관없다. tsconfig는 `src/`만, electron-builder는 `out/**`만 본다. vitest도 `mods/**`, `plugins/**`를 제외한다. mod 테스트는 `claude plugin test mods/<mod>`로 돌린다.
 - `mods/*/.claude-plugin/plugin.json`에는 version이 있다. **mod를 고칠 때마다 version을 올린다.** GitHub 소스에서 version이 그대로면 `claude plugin update`가 업데이트를 건너뛴다. `plugins/*`(스킬 플러그인)에는 version을 두지 않는다.
