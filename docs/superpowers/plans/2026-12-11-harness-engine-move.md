@@ -223,7 +223,8 @@
 - [x] HM `docs/contracts/repo-sync.md`를 MCW `docs/contracts/`로 옮긴다.
 - [ ] HM README 맨 위에 이전 안내를 적고 HM 레포를 GitHub에서 archive한다(사용자 확인).
 - [ ] 각 PC에서 HM 앱을 제거한다. `~/.harness-manager/`는 지우지 않는다(MCW가 쓴다). 남은 `bin/hm-cli.json`은 실행 파일이 없으면 무시된다.
-- [ ] 업무 프로젝트 레포 목록에서 harness-manager를 뺀다. 로컬 폴더는 사용자가 지운다.
+- [x] 업무 프로젝트 레포 목록에서 harness-manager를 뺀다.
+- [ ] harness-manager 로컬 폴더를 지운다(사용자가 직접).
 
 **폐기 완료 기준:** Task 14의 확인이 PC 3대에서 모두 통과한다.
 
