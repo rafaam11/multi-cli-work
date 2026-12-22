@@ -1,0 +1,8 @@
+{
+  "name": "dev-workflow",
+  "description": "PR 머지 안전성 검토와 권한 범위에 따른 작업 마무리",
+  "author": { "name": "Jinmin" },
+  "repository": "https://github.com/rafaam11/multi-cli-work",
+  "keywords": ["review", "merge-safety", "git", "workflow"],
+  "skills": "./skills/"
+}

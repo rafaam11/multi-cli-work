@@ -1,0 +1,8 @@
+{
+  "name": "writing-style",
+  "description": "발표자료·보고서 한국어 문구의 AI 글투 제거 — 개조식·명사 종결 교정, 수치·고유명사 보존 검증",
+  "author": { "name": "Jinmin" },
+  "repository": "https://github.com/rafaam11/multi-cli-work",
+  "keywords": ["korean", "writing", "humanizer", "copy", "slides"],
+  "skills": "./skills/"
+}

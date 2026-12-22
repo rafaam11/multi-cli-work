@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- doc3d-html · 발표자료 템플릿 (1600x900 덱). 대괄호 [ ] 자리를 채우고, 장면 데이터는 맨 아래 <script>에서 고친다.
+     조립: python tools/assemble.py 이파일.html -o 결과.html   ·   폴백 캡처: node tools/render3d.mjs 이파일.html -->
+<title>[발표 제목]</title>
+<link rel="stylesheet" href="core/tokens.css">
+<link rel="stylesheet" href="core/deck.css">
+</head>
+<body>
+<div class="stage">
+<div class="deck" id="deck" data-runner="[기관 · 과제명 · 2026]">
+
+<!-- 01 표지 -->
+<section class="slide s-cover" data-sid="cover">
+  <div class="cover-left">
+    <div>
+      <div class="cover-eyebrow">[분류 · 행사명]</div>
+      <h1 class="cover-title">[핵심어]<br><span class="accent">[강조어]</span></h1>
+      <div class="cover-sub">[한 줄 부제]</div>
+      <div class="cover-desc">[이 발표가 답하는 질문 한두 문장]</div>
+    </div>
+    <div class="cover-meta">
+      <div><div class="label">발표</div><div class="value">[이름 · 소속]</div></div>
+      <div><div class="label">일자</div><div class="value">[2026-10-23]</div></div>
+      <div><div class="label">대상</div><div class="value">[청중]</div></div>
+    </div>
+  </div>
+  <div class="cover-right">
+    <div class="view3d" data-scene="cover"><div class="fb"><img src="media/3d/cover.webp" alt=""></div></div>
+  </div>
+</section>
+
+<!-- 02 목차: data-goto="장 data-sid" → 쪽 번호 자동 -->
+<section class="slide" data-sid="toc">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>CONTENTS</div><h2 class="slide-title">오늘 말씀드릴 <span class="accent">세 가지</span></h2></div>
+    <div class="slide-subtitle">[목차 한 줄 요약]</div>
+  </div>
+  <div class="toc" style="--n:3">
+    <div class="toc-card" style="--c:var(--bad)">
+      <div class="toc-part">PART 1</div><div class="toc-name">왜</div><div class="toc-q">[무엇이 문제인가]</div>
+      <ol><li data-goto="problem"><i></i>[현재 문제]</li></ol>
+      <div class="toc-out">→ [이 장의 결론]</div>
+    </div>
+    <div class="toc-card" style="--c:var(--primary-blue)">
+      <div class="toc-part">PART 2</div><div class="toc-name">어떻게</div><div class="toc-q">[무엇을 만드는가]</div>
+      <ol><li data-goto="arch"><i></i>[시스템 구조]</li><li data-goto="result"><i></i>[성과 지표]</li></ol>
+      <div class="toc-out">→ [이 장의 결론]</div>
+    </div>
+    <div class="toc-card" style="--c:var(--ok)">
+      <div class="toc-part">PART 3</div><div class="toc-name">언제</div><div class="toc-q">[어떻게 진행하는가]</div>
+      <ol><li data-goto="plan"><i></i>[추진 일정]</li></ol>
+      <div class="toc-out">→ [이 장의 결론]</div>
+    </div>
+  </div>
+  <div class="toc-foot"><b>부록</b><span data-goto="apx-net"><i></i>[연동 구성]</span></div>
+</section>
+
+<!-- 03 문제 + 단계 3D: .stepsel 버튼 ↔ 장면 stages ↔ .stepdoc 설명 -->
+<section class="slide" data-sid="problem">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>PROBLEM</div><h2 class="slide-title">지금은 <span class="accent">[다섯 단계]</span>를 사람이 잇는다</h2></div>
+    <div class="slide-subtitle">[문제 한 줄 요약 — 숫자 하나 포함]</div>
+  </div>
+  <div class="prob5" style="--n:4">
+    <div class="pb5"><b>[문제 1]</b><span>[현상 설명]</span><em>→ [영향]</em></div>
+    <div class="pb5"><b>[문제 2]</b><span>[현상 설명]</span><em>→ [영향]</em></div>
+    <div class="pb5"><b>[문제 3]</b><span>[현상 설명]</span><em>→ [영향]</em></div>
+    <div class="pb5"><b>[문제 4]</b><span>[현상 설명]</span><em>→ [영향]</em></div>
+  </div>
+  <div class="row r-31" style="margin-top:14px">
+    <div class="m v3"><div class="view3d" data-scene="flow"><div class="fb"><img src="media/3d/flow.webp" alt=""></div><div class="readout"></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+      <figcaption><span class="t d3">3D</span><b>[그림 제목]</b><i>[그림 한 줄 설명]</i></figcaption></div>
+    <div class="col">
+      <div class="stepsel" style="--n:2;grid-template-columns:1fr 1fr">
+        <button data-st="0"><i>1</i>[단계 묶음 A]</button><button data-st="1"><i>2</i>[단계 묶음 B]</button>
+        <button data-st="2"><i>3</i>[단계 묶음 C]</button><button data-st="auto" class="auto">자동 재생</button>
+      </div>
+      <div class="stepdoc panel">
+        <div data-doc="0"><div class="msg">[A 요지]</div><ul class="bl"><li>[근거]</li><li>[근거]</li></ul></div>
+        <div data-doc="1"><div class="msg">[B 요지]</div><ul class="bl"><li>[근거]</li><li>[근거]</li></ul></div>
+        <div data-doc="2"><div class="msg">[C 요지]</div><ul class="bl"><li>[근거]</li><li class="warn">[주의 사항]</li></ul></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 04 구조 3D + 설명 -->
+<section class="slide" data-sid="arch">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>ARCHITECTURE</div><h2 class="slide-title">[시스템]은 <span class="accent">네 층</span>으로 나뉜다</h2></div>
+    <div class="slide-subtitle">[구조 한 줄 요약]</div>
+  </div>
+  <div class="row r-31">
+    <div class="m v3"><div class="view3d" data-scene="layers"><div class="fb"><img src="media/3d/layers.webp" alt=""></div><div class="readout"></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+      <figcaption><span class="t d3">3D</span><b>[구조도]</b><i>층을 누르면 강조</i></figcaption></div>
+    <div class="col">
+      <div class="stepsel" style="--n:2;grid-template-columns:1fr 1fr">
+        <button data-st="0"><i>L1</i>[화면]</button><button data-st="1"><i>L2</i>[서비스]</button>
+        <button data-st="2"><i>L3</i>[엔진]</button><button data-st="3"><i>L4</i>[장비]</button>
+      </div>
+      <div class="panel"><div class="panel-title">설계 원칙 <span class="badge">3</span></div>
+        <ul class="bl"><li><strong>[원칙 1]</strong> [설명]<span class="sub">[보충]</span></li><li><strong>[원칙 2]</strong> [설명]</li><li><strong>[원칙 3]</strong> [설명]</li></ul>
+        <div class="src"><b>출처</b> [문서 · 버전]</div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 05 성과: 숫자 칩 + 막대 3D -->
+<section class="slide" data-sid="result">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>RESULT</div><h2 class="slide-title">목표 대비 <span class="accent">[핵심 성과]</span></h2></div>
+    <div class="slide-subtitle">[측정 조건 · 기간]</div>
+  </div>
+  <div class="chips c4">
+    <div class="chip key"><span class="label">핵심 지표</span><span class="value">[1.2]<span class="unit">mm</span></span><span class="desc">[설명]</span></div>
+    <div class="chip"><span class="label">지표 2</span><span class="value">[98]<span class="unit">%</span></span><span class="desc">[설명]</span></div>
+    <div class="chip"><span class="label">지표 3</span><span class="value">[3]<span class="unit">분</span></span><span class="desc">[설명]</span></div>
+    <div class="chip"><span class="label">지표 4</span><span class="value">[0]<span class="unit">건</span></span><span class="desc">[설명]</span></div>
+  </div>
+  <div class="row r-31" style="margin-top:14px">
+    <div class="m v3"><div class="view3d" data-scene="result"><div class="fb"><img src="media/3d/result.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+      <figcaption><span class="t d3">3D</span><b>[지표] 비교</b><i>빨간 선 = 목표</i></figcaption></div>
+    <div class="panel"><div class="panel-title">해석</div>
+      <ul class="bl"><li>[결과 해석 1]</li><li>[결과 해석 2]</li><li class="warn">[한계 · 남은 과제]</li></ul></div>
+  </div>
+</section>
+
+<!-- 06 일정 -->
+<section class="slide" data-sid="plan">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>ROADMAP</div><h2 class="slide-title">[기간] 동안 <span class="accent">세 단계</span>로 간다</h2></div>
+    <div class="slide-subtitle">[일정 한 줄 요약]</div>
+  </div>
+  <div class="ph6" style="--n:3;flex:1">
+    <div class="p6"><span class="py">[2026 상반기]</span><b>[1단계]</b><span class="st">완료</span><ul class="bl"><li>[산출물]</li><li>[산출물]</li></ul></div>
+    <div class="p6 now"><span class="py">[2026 하반기]</span><b>[2단계]</b><span class="st">진행 중</span><ul class="bl"><li>[산출물]</li><li>[산출물]</li></ul></div>
+    <div class="p6 next"><span class="py">[2027]</span><b>[3단계]</b><span class="st">예정</span><ul class="bl"><li>[산출물]</li><li>[산출물]</li></ul></div>
+  </div>
+</section>
+
+<!-- 07 마무리 -->
+<section class="slide s-closing" data-sid="closing">
+  <div class="closing-eyebrow">SUMMARY</div>
+  <div class="closing-title">[한 문장 결론]</div>
+  <div class="closing-cards">
+    <div class="closing-card"><div class="c-label">WHY</div><div class="c-title">[문제]</div><div class="c-desc">[요약]</div></div>
+    <div class="closing-card"><div class="c-label">HOW</div><div class="c-title">[해법]</div><div class="c-desc">[요약]</div></div>
+    <div class="closing-card"><div class="c-label">NEXT</div><div class="c-title">[요청 · 다음 단계]</div><div class="c-desc">[요약]</div></div>
+  </div>
+</section>
+
+<!-- A1 부록: 장비 · 서버 연동 -->
+<section class="slide apx" data-sid="apx-net">
+  <div class="slide-header">
+    <div><div class="chapter-tag"><span class="num"></span>APPENDIX</div><h2 class="slide-title">[연동 구성]</h2></div>
+    <div class="slide-subtitle">[보충 설명]</div>
+  </div>
+  <div class="row r-31">
+    <div class="m v3"><div class="view3d" data-scene="net"><div class="fb"><img src="media/3d/net.webp" alt=""></div><div class="hint">드래그 회전 · 휠 확대</div></div>
+      <figcaption><span class="t d3">3D</span><b>[연동도]</b><i>공 = 데이터 흐름</i></figcaption></div>
+    <div class="panel"><div class="panel-title">연결 목록</div>
+      <table class="tbl"><tr><th>구간</th><th>방식</th><th>주기</th></tr>
+        <tr><td>[장비 → PC]</td><td>[USB3]</td><td class="num">[60 Hz]</td></tr>
+        <tr><td>[PC → 서버]</td><td>[HTTPS]</td><td class="num">[수시]</td></tr>
+        <tr><td>[서버 → DB]</td><td>[SQL]</td><td class="num">[수시]</td></tr></table></div>
+  </div>
+</section>
+
+</div>
+</div>
+
+<script src="core/common.js"></script>
+<script src="core/deck.js"></script>
+<script src="core/3d/three-r128.min.js"></script>
+<script src="core/3d/GLTFLoader.js"></script>
+<script src="core/3d/deck3d-layout.js"></script>
+<script src="core/3d/post-r128.js"></script>
+<script src="core/3d/deck3d.js"></script>
+<script src="core/3d/doc-kit.js"></script>
+<script>
+// 장면 데이터 — 유형별 필드는 references/deck3d-api.md
+DocKit.scene('cover', { type: 'hero', items: ['[키워드 1]', '[키워드 2]', '[키워드 3]', '[키워드 4]'] });
+DocKit.scene('flow', {
+  type: 'pipeline',
+  steps: [
+    { label: '[입력]', sub: '[장비]', kind: 'camera', color: 'cyan' },
+    { label: '[처리]', sub: '[PC]', kind: 'pc', color: 'blue' },
+    { label: '[판단]', sub: '[사람]', kind: 'user', color: 'orange' },
+    { label: '[저장]', sub: '[서버]', kind: 'db', color: 'navy' }
+  ],
+  stages: [
+    { focus: [0, 1], text: '[A 단계 설명]' },
+    { focus: [2], text: '[B 단계 설명]' },
+    { focus: [3], text: '[C 단계 설명]' }
+  ]
+});
+DocKit.scene('layers', {
+  type: 'stack',
+  layers: [
+    { label: '[화면]', sub: '[UI]', color: 'cyan' },
+    { label: '[서비스]', sub: '[API]', color: 'blue' },
+    { label: '[엔진]', sub: '[계산]', color: 'navy' },
+    { label: '[장비]', sub: '[드라이버]', color: 'orange' }
+  ]
+});
+DocKit.scene('result', {
+  type: 'bars', unit: 'mm',
+  items: [{ label: '[기존]', value: 3.1, color: 'steel' }, { label: '[1차]', value: 1.8 }, { label: '[2차]', value: 1.2, color: 'cyan' }],
+  target: { value: 2.0, label: '목표 2.0 mm' }
+});
+DocKit.scene('net', {
+  type: 'network',
+  nodes: [
+    { id: 'cam', label: '[카메라]', kind: 'camera', color: 'cyan', pos: [-70, 0] },
+    { id: 'pc', label: '[작업 PC]', kind: 'pc', color: 'blue', pos: [0, 0] },
+    { id: 'srv', label: '[서버]', kind: 'server', color: 'navy', pos: [70, -20] },
+    { id: 'db', label: '[DB]', kind: 'db', color: 'orange', pos: [70, 40] }
+  ],
+  links: [['cam', 'pc', { label: 'USB3' }], ['pc', 'srv', { label: 'HTTPS', both: true }], ['srv', 'db']]
+});
+</script>
+</body>
+</html>
