@@ -17,7 +17,7 @@ function sync(results: RepoResult[], pending: string[] = []): WorkProjectRepoSyn
 }
 
 describe("repoStatus", () => {
-  it("상태마다 HM 라벨표 문구로 보여 준다", () => {
+  it("상태마다 공유 라벨표 문구로 보여 준다", () => {
     expect(repoStatus(result({ status: "updated", commits: 2 }))).toEqual({ text: "최신화됨 (2커밋)", tone: "ok" });
     expect(repoStatus(result({}))).toEqual({ text: "이미 최신", tone: "quiet" });
     expect(repoStatus(result({ ahead: 1 })).text).toBe("이미 최신 · 로컬이 1커밋 앞섬");

@@ -219,12 +219,15 @@
 - [ ] 나머지 PC 2대의 `jinmin` 마켓플레이스 소스가 MCW로 바뀌었는지 `claude plugin list`로 확인한다(P1의 남은 일).
 
 ### Task 15: 정리
-- [ ] 상위 흡수 계획과 `docs/development.md`에 "개발환경 엔진" 절을 쓴다. 불변 원칙, `HM_*` 환경변수, 경로 규칙, PC 정의를 적는다. HM `docs/contracts/repo-sync.md`를 MCW `docs/contracts/`로 옮긴다.
+- [ ] 상위 흡수 계획과 `docs/development.md`에 "개발환경 엔진" 절을 쓴다. 불변 원칙, `HM_*` 환경변수, 경로 규칙, PC 정의를 적는다.
+- [x] HM `docs/contracts/repo-sync.md`를 MCW `docs/contracts/`로 옮긴다.
 - [ ] HM README 맨 위에 이전 안내를 적고 HM 레포를 GitHub에서 archive한다(사용자 확인).
 - [ ] 각 PC에서 HM 앱을 제거한다. `~/.harness-manager/`는 지우지 않는다(MCW가 쓴다). 남은 `bin/hm-cli.json`은 실행 파일이 없으면 무시된다.
 - [ ] 업무 프로젝트 레포 목록에서 harness-manager를 뺀다. 로컬 폴더는 사용자가 지운다.
 
 **폐기 완료 기준:** Task 14의 확인이 PC 3대에서 모두 통과한다.
+
+**사용자 결정(2026-12-22):** 하네스 화면(Task 6~11)과 Task 14의 확인을 기다리지 않고 HM을 먼저 정리한다.
 
 ## 위험
 | 위험 | 대응 |

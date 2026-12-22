@@ -7,7 +7,7 @@ import { SEEN_LIMIT, type DuetWatchState } from "./duet-state";
  * Duet 커밋 수신 감시기. 앱이 켜져 있는 동안 정해진 간격(기본 5분)마다 대상 레포를 `git fetch`하고, 원격에 새로
  * 올라온 Duet·클라우드 Claude 커밋과 로컬 미커밋 변경과의 겹침을 찾는다.
  *
- * - merge하지 않는다. 레포 최신화(repo-sync, harness-manager 계약)는 건드리지 않고, fetch는 그 엔진과 같은
+ * - merge하지 않는다. 레포 최신화(repo-sync, 계약 docs/contracts/repo-sync.md)는 건드리지 않고, fetch는 그 엔진과 같은
  *   레포별 파일 잠금 안에서 돌려 서로 겹치지 않게 한다.
  * - 처음 보는 레포는 알리지 않고 기준만 잡는다 — 켜자마자 지난 하루치 커밋이 한꺼번에 울리지 않게.
  * - 같은 커밋·같은 겹침은 두 번 알리지 않는다(duet-watch.json).

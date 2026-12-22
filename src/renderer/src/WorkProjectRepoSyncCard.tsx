@@ -29,7 +29,7 @@ function baseName(target: string): string {
   return target.split(/[\\/]/).filter(Boolean).pop() ?? target;
 }
 
-/** 레포 한 줄의 상태 문구와 색 갈래. 문구는 HM 공유 라벨표를 그대로 쓴다(계약 §2). */
+/** 레포 한 줄의 상태 문구와 색 갈래. 문구는 공유 타입의 라벨표를 그대로 쓴다(계약 docs/contracts/repo-sync.md §2). */
 export function repoStatus(result: RepoResult): { text: string; tone: "ok" | "quiet" | "warn" | "danger" } {
   switch (result.status) {
     case "updated":

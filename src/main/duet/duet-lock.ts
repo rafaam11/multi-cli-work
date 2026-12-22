@@ -5,9 +5,9 @@ import { repoSyncKey } from "../repo-sync/engine/paths";
 import { lockTarget } from "../repo-sync/engine/runner";
 
 /**
- * Duet 감시기의 fetch를 레포 최신화(repo-sync 엔진·hm-cli)와 같은 레포별 파일 잠금 안에서 돌린다. 잠금 파일 자리와
- * 옵션은 엔진(`runner.ts`의 acquireRepoLock)과 같다 — 엔진 파일은 harness-manager와 같이 고치는 계약이라 여기서
- * 따로 연다. 감시는 급하지 않으므로 오래 기다리지 않고, 못 얻으면 이번 바퀴의 fetch만 건너뛴다.
+ * Duet 감시기의 fetch를 레포 최신화(repo-sync 엔진)와 같은 레포별 파일 잠금 안에서 돌린다. 잠금 파일 자리와
+ * 옵션은 엔진(`runner.ts`의 acquireRepoLock)과 같아야 한다(계약 docs/contracts/repo-sync.md §4) — 한쪽을 바꾸면
+ * 같이 고친다. 감시는 급하지 않으므로 오래 기다리지 않고, 못 얻으면 이번 바퀴의 fetch만 건너뛴다.
  */
 export const DUET_LOCK_WAIT_MS = 5_000;
 

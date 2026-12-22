@@ -11,7 +11,7 @@ import { classifyGitFailure, FETCH_TIMEOUT_MS, QUERY_TIMEOUT_MS, runGit, type Gi
 
 /**
  * Duet 커밋 수신의 git 쪽. 쓰는 명령은 `fetch --prune` 하나뿐이고 나머지는 읽기다 — merge·reset·checkout은 없다.
- * 반영은 레포 최신화(repo-sync, harness-manager 계약)와 사용자 몫이다. 실행기는 repo-sync 엔진의 것을 써서
+ * 반영은 레포 최신화(repo-sync, 계약 docs/contracts/repo-sync.md)와 사용자 몫이다. 실행기는 repo-sync 엔진의 것을 써서
  * 인증 창이 뜨지 않게 한다.
  */
 

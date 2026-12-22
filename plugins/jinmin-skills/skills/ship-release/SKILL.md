@@ -158,5 +158,6 @@ gh release view v1.24.3 --json url,isDraft,publishedAt
 | --- | --- | --- | --- | --- | --- |
 | `harness-manager` | `package.json`(+lock) | `docs/release/vX.Y.Z.md` | annotated, 메시지=`vX.Y.Z` | `v*` 태그 push → windows·linux x64·arm64를 순차 빌드해 같은 draft에 append. 테스트는 CI에서 돌지 않으니 로컬에서 먼저. 기본 브랜치는 `dev` | `draft: true` → 검토 후 `gh release edit vX.Y.Z --draft=false --latest` |
 | `multi-cli-work` | `package.json`(+lock), README의 "릴리스" 문단 링크 | `docs/release/vX.Y.Z.md` | annotated, 메시지=`vX.Y.Z` | `v*` 태그 push → 버전 일치 검사 → Windows/Linux 테스트·E2E·패키징 (약 7분) | `draft: true`로 생성됨 → `gh release edit vX.Y.Z --draft=false --latest`. 릴리스 본문은 비워두는 것이 관례(노트는 `docs/release/`에만) |
+| `view-anything` | `package.json`(+lock), `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json` — `node scripts/bump-version.mjs X.Y.Z`로 함께 올리고 `node scripts/check-version.mjs vX.Y.Z`로 검사. README의 릴리스 노트 목록(`— 최신` 표시)도 갱신 | `docs/release/vX.Y.Z.md` | **lightweight**, 커밋 `chore: prepare vX.Y.Z release`. 기본 브랜치 `main`에 직접 커밋 | `v*` 태그 push → verify-version → linux·windows 빌드(서명 업데이트) → draft-release. 테스트는 `ci.yml`(push), 설치본 GUI 시험은 수동 `desktop` workflow | `draft: true` → `gh release edit vX.Y.Z --draft=false --latest`. 본문은 workflow가 노트로 채운다. 자산 6개(exe·sig, AppImage·sig, deb, `latest.json`) 확인. 발행이 곧 자동 업데이트 배포 |
 
 새 레포에서 이 스킬을 처음 쓰면, 0단계 실측 결과를 이 표에 한 줄 추가한다.

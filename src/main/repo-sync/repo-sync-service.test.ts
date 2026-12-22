@@ -55,7 +55,7 @@ function fakeStart(gate?: Promise<void>) {
 const target = { label: "VSP", paths: ["D:\\dev\\a", "D:\\dev\\b"] };
 
 describe("createRepoSyncService", () => {
-  it("엔진에 경로·라벨·force와 HM 상태 폴더를 넘기고, 동시에 온 호출은 한 번으로 묶는다", async () => {
+  it("엔진에 경로·라벨·force와 상태 폴더를 넘기고, 동시에 온 호출은 한 번으로 묶는다", async () => {
     const gate = deferred<void>();
     const start = fakeStart(gate.promise);
     const service = createRepoSyncService({ resolve: async () => target, root, start });

@@ -5,8 +5,8 @@ import { lastRepoSyncReport, startRepoSync, type RepoSyncOptions, type RepoSyncR
 import { repoSyncKey } from "./engine/paths";
 
 /**
- * `~/.harness-manager` — repo-sync 상태 폴더의 부모. `HM_HOME`을 주면 그 아래를 쓴다(시험 격리, 계약 §1-1).
- * state.json과 레포별 잠금이 HM과 같은 자리라서, 이전 기간에 HM 앱이 함께 떠 있어도 쿨다운과 중복 제거가 이어진다.
+ * `~/.harness-manager` — repo-sync 상태 폴더의 부모. `HM_HOME`을 주면 그 아래를 쓴다(시험 격리, 계약 §6).
+ * 폴더 이름은 harness-manager 시절의 기록을 이어 쓰려고 그대로 둔다. 옛 HM 앱이 남은 PC에서도 쿨다운과 중복 제거가 이어진다.
  */
 export function harnessManagerRoot(env: NodeJS.ProcessEnv = process.env): string {
   return path.join(env.HM_HOME ? path.resolve(env.HM_HOME) : os.homedir(), ".harness-manager");

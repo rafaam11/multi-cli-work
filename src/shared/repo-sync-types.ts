@@ -1,6 +1,6 @@
 /**
- * 레포 일괄 최신화(repo-sync) 계약. HM의 `hm repos sync` 출력과 `~/.harness-manager/repo-sync/state.json`이
- * 이 형태이고, multi-cli-work가 같은 형태로 읽는다 — 전문은 `docs/contracts/repo-sync.md`.
+ * 레포 일괄 최신화(repo-sync) 계약. 엔진의 보고서와 `~/.harness-manager/repo-sync/state.json`의 레포별 결과가
+ * 이 형태다 — 전문은 `docs/contracts/repo-sync.md`.
  * 필드는 optional로만 늘린다. 읽는 쪽은 모르는 키를 무시해야 한다.
  */
 
@@ -69,13 +69,13 @@ export const REPO_FAIL_LABELS: Record<RepoFailKind, string> = {
   git: "git 오류",
 };
 
-/** multi-cli-work 전용(HM 계약 밖). 업무 프로젝트 하나의 최신화 보고서. */
+/** 업무 프로젝트 하나의 최신화 보고서. */
 export interface WorkProjectRepoSync {
   report: RepoSyncReport;
 }
 
 /**
- * multi-cli-work 전용. 세션 시작 최신화에서 건너뜀·실패가 나왔을 때 렌더러에 보내는 알림. 이름은 레포 폴더명,
+ * 세션 시작 최신화에서 건너뜀·실패가 나왔을 때 렌더러에 보내는 알림. 이름은 레포 폴더명,
  * 사유는 위 라벨표의 문구다.
  */
 export interface RepoSyncSessionNotice {

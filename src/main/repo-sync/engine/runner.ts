@@ -57,7 +57,7 @@ export function lockTarget(stateDir: string, key: string): string {
 }
 
 /**
- * 프로세스 사이의 중복 제거. 앱, hm-cli, multi-cli-work 대체 구현이 같은 레포를 동시에 만지면 index.lock이
+ * 프로세스 사이의 중복 제거. 설치본과 개발 빌드(또는 남아 있는 옛 HM)가 같은 레포를 동시에 만지면 index.lock이
  * 부딪친다. 레포마다 잠금 하나를 두고, 기다리는 동안 다른 쪽이 끝낸 결과는 다시 돌리지 않고 받아 쓴다.
  */
 async function acquireRepoLock(target: string, waitMs: number): Promise<() => Promise<void>> {

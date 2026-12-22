@@ -8,8 +8,8 @@ import { shellDevPath } from "../projects/workspace-index";
 import { repoSyncKey } from "./engine/paths";
 
 /**
- * 업무 프로젝트 하나를 최신화할 레포 경로 목록으로 푼다. 매핑은 mcw만 갖고 있으므로(registry-contract §0)
- * HM 엔진에는 이 목록만 넘긴다. 세 출처를 합친다:
+ * 업무 프로젝트 하나를 최신화할 레포 경로 목록으로 푼다. 엔진은 업무 프로젝트를 모르고
+ * 이 목록만 받는다(계약 docs/contracts/repo-sync.md §1-1). 세 출처를 합친다:
  *  - `role: "repo"` 멤버 폴더
  *  - 링크된 셸의 `repos:` → `<dev>/<repo>`
  *  - 링크된 셸의 `external_paths:`

@@ -117,7 +117,7 @@ describe("resolveWorkProjectRepoPaths", () => {
 });
 
 describe("repoSyncKey ↔ workspacePathKey", () => {
-  // 잠금 이름과 state.json 키가 HM과 mcw에서 갈라지지 않으려면 두 규칙이 절대경로에서 같은 답을 내야 한다(계약 §4).
+  // repo-sync의 경로 키와 앱의 경로 키가 갈라지지 않으려면 두 규칙이 절대경로에서 같은 답을 내야 한다(계약 §4).
   it.each([
     ["D:\\dev\\Repo", "win32"],
     ["d:/dev/Repo/", "win32"],

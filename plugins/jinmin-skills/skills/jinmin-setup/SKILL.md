@@ -1,6 +1,7 @@
 ---
 name: jinmin-setup
 description: >-
+  [현재 사용 불가] harness-manager 폐기로 멈춘 스킬. 부르면 절차를 실행하지 말고 멈춘 상태임을 안내한다.
   harness-manager로 이 PC의 Claude Code·Codex 개발환경(툴체인, 설정, 플러그인, MCP, 스킬)을 레포 manifest와
   같게 맞추는 대화형 셋업. 트리거: "설치해줘", "셋업해줘", "개발환경 맞춰줘", "jinmin-setup", "새 PC 세팅",
   "doctor 돌려줘", "뭐가 빠졌는지 봐줘". hm CLI(doctor → install)를 부르고, 무엇을 할지 먼저 보여 준 뒤
@@ -8,6 +9,12 @@ description: >-
 ---
 
 # jinmin-setup — AI 셋업 위저드
+
+> **현재 사용 불가(2026-12-22).** 이 절차가 쓰는 `hm` CLI는 harness-manager와 함께 폐기 중이고, Multi CLI Work에는
+> 아직 대체 CLI가 없다. 아래 절차를 실행하지 않는다. harness-manager를 새로 클론하거나 설정 파일을 직접 고쳐서
+> 대신하지도 않는다. 사용자에게 이 상태를 알리고 멈춘다.
+> 다시 쓸 조건은 MCW 레포 `docs/superpowers/plans/2026-12-11-harness-engine-move.md`의 Task 13에 있다.
+> 아래 내용은 그때 고쳐 쓰려고 남긴 원문이다.
 
 harness-manager 앱의 셋업 위저드와 같은 일을 대화로 한다. **직접 설정 파일을 고치거나 manifest에 없는 명령을
 돌리지 않는다.** 모든 변경은 `hm` CLI를 거친다 — hm이 관리 키·마커 블록만 바꾸고, 바꾸기 전에 백업한다.

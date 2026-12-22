@@ -16,7 +16,7 @@
 
 따라서 **스키마는 우리가 단독으로 소유한다.** 다른 앱과의 lock-step 배포 의무는 없다. 대신 8절의 다운그레이드 함정이 그 자리를 대신한다.
 
-> HM과 지금 공유하는 계약은 레포 일괄 최신화 하나뿐이고, 이 레지스트리와 별개다 — 출처는 harness-manager `docs/contracts/repo-sync.md`. mcw는 업무 프로젝트를 레포 경로 목록으로 풀어 넘기기만 하고(`src/main/repo-sync/`), HM이 없는 PC용 대체 엔진 `src/main/repo-sync/engine/`은 HM 코드의 복사본이라 HM 쪽이 바뀌면 같이 고친다.
+> 레포 일괄 최신화 계약은 이 레지스트리와 별개이고, 원본은 `docs/contracts/repo-sync.md`다. 엔진 `src/main/repo-sync/engine/`은 HM에서 옮겨 와 지금은 MCW가 소유한다. 상태 폴더만 예전 이름 `~/.harness-manager/repo-sync/`를 이어 쓴다.
 
 ## 1. 파일
 

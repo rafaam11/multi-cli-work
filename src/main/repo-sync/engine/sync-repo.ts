@@ -58,7 +58,7 @@ function parseLeftRight(output: string): { ahead: number; behind: number } | nul
 
 /**
  * 레포 하나를 fast-forward로만 최신화한다. 판정 순서와 사유 코드가 계약이다(docs/contracts/repo-sync.md §3) —
- * multi-cli-work의 대체 구현도 이 순서를 그대로 따른다.
+ * 순서를 바꾸면 그 표도 같이 고친다.
  *
  * 쓰는 명령은 `fetch --prune`과 `merge --ff-only @{u}` 둘뿐이다. reset·force·clean·stash·rebase는 없다.
  * 어떤 실패도 throw하지 않고 결과에 담는다 — 호출자는 세션 시작을 막으면 안 된다.

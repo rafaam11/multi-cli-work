@@ -1,9 +1,9 @@
 import type { RepoSyncReport } from "../../shared/repo-sync-types";
 import type { RepoSyncService } from "./repo-sync-service";
 
-/** 세션 시작에서 HM이 중간 보고서를 쓰기까지 기다리는 시간(계약 §7). */
+/** 세션 시작에서 엔진의 중간 보고서를 받기까지 기다리는 시간(계약 docs/contracts/repo-sync.md §7). */
 export const SESSION_START_WAIT_MS = 3_000;
-/** 그 위에 spawn 비용까지 더한 바깥 상한. 이 안에 답이 없으면 브리프 없이 세션을 띄운다. */
+/** 레포 목록을 푸는 시간과 진행 중이던 실행에 합류하는 경우까지 막는 바깥 상한. 이 안에 답이 없으면 브리프 없이 세션을 띄운다. */
 export const SESSION_START_DEADLINE_MS = 3_500;
 
 export interface SessionRepoSync {
