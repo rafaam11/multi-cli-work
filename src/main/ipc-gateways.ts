@@ -22,7 +22,7 @@ import type { BasePullResult, BasePullTarget } from "../shared/base-pull-types";
 import type { BoardMessage, BoardPostInput } from "../shared/board-types";
 import type { SessionFollowUp } from "../shared/follow-up";
 import type { SessionIndicatorsUpdate } from "../shared/terminal-types";
-import type { UsageSnapshot } from "../shared/usage-types";
+import type { UsageRefreshResult, UsageSnapshot } from "../shared/usage-types";
 import type { LocalHandoffSnapshot } from "../shared/handoff-types";
 import type {
   CrossPcClaim,
@@ -225,8 +225,8 @@ export interface SystemMapGateway {
 
 export interface UsageGateway {
   state(): UsageSnapshot;
-  /** Reads again now — held to once a minute. */
-  refresh(): Promise<UsageSnapshot>;
+  /** Reads again — held to once a minute, unless forced. */
+  refresh(force: boolean): Promise<UsageRefreshResult>;
 }
 
 export interface WorkspaceFilesGateway {

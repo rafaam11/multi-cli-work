@@ -1224,7 +1224,7 @@ export async function createDesktopRuntime(
     }
     if (patch.remote) await remoteAccess.apply(next.remote);
     if (patch.general?.taskbarProgress !== undefined) applyTaskbarProgress();
-    if (patch.usage?.enabled === true) void usageService.refresh(true);
+    if (patch.usage?.enabled === true) void usageService.refresh("scheduled");
     if (patch.appearance) void claudeTheme.sync();
     if (patch.appearance || patch.general?.reduceMotion !== undefined) gitGraphWindows.appearanceChanged();
     if (patch.handoff?.turnRecord !== undefined) {
@@ -1366,7 +1366,7 @@ export async function createDesktopRuntime(
       post: (input) => board.post({ ...input, from: null }),
       recordDirect: (record) => board.recordDirect(record, undefined, { kind: "user" }),
     },
-    usage: { state: () => usageService.snapshot(), refresh: () => usageService.refresh() },
+    usage: { state: () => usageService.snapshot(), refresh: (force) => usageService.refresh(force ? "forced" : "opened") },
     duet: { snapshot: () => duetWatcher.snapshot(), refresh: () => duetWatcher.runNow() },
     assistants: {
       snapshot: () => mailbox.snapshot(),
@@ -1661,9 +1661,9 @@ export async function createDesktopRuntime(
       const credentials = await readClaudeCredentials(configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}, os.homedir());
       if (!credentials) return { kind: "unavailable" };
       // An expired token is Claude Code's to refresh; asking with it would only earn a 401.
-      if (credentials.expiresAt !== null && credentials.expiresAt <= Date.now()) return { kind: "retry", afterMs: 5 * 60_000 };
+      if (credentials.expiresAt !== null && credentials.expiresAt <= Date.now()) return { kind: "retry", reason: "expired", afterMs: 5 * 60_000 };
       const response = await fetchClaudeUsage((url, init) => net.fetch(url, init), credentials.accessToken);
-      if (response.status === 429) return { kind: "retry", afterMs: (response.retryAfterSec ?? 60) * 1_000 };
+      if (response.status === 429) return { kind: "retry", reason: "limited", afterMs: (response.retryAfterSec ?? 60) * 1_000 };
       if (response.status === 401 || response.status === 403) return { kind: "retry", afterMs: 5 * 60_000 };
       if (response.status !== 200) return { kind: "retry" };
       const usage = parseClaudeUsage(response.json, credentials.subscriptionType, new Date());

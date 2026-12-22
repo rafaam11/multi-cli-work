@@ -463,7 +463,7 @@ function createApi(options?: {
     usage: {
       history: vi.fn(async () => ({ samples: [] })),
       state: vi.fn().mockResolvedValue({ claude: null, codex: null }),
-      refresh: vi.fn().mockResolvedValue({ claude: null, codex: null }),
+      refresh: vi.fn().mockResolvedValue({ snapshot: { claude: null, codex: null, agy: null }, issues: {} }),
       onChange: vi.fn(() => () => undefined),
     },
     duet: {
@@ -5354,7 +5354,7 @@ describe("keymap dispatcher", () => {
 });
 
 describe("usage gauge placement", () => {
-  it("renders the usage gauge in the left sidebar (not the title bar) and keeps it visible when collapsed", async () => {
+  it("renders the usage gauge in the title bar, reads on opening, and forces a reading from its button", async () => {
     const harness = createApi();
     const usageSnapshot = {
       claude: null,
@@ -5366,22 +5366,27 @@ describe("usage gauge placement", () => {
       agy: null,
     };
     vi.mocked(harness.api.usage.state).mockResolvedValue(usageSnapshot);
-    vi.mocked(harness.api.usage.refresh).mockResolvedValue(usageSnapshot);
+    vi.mocked(harness.api.usage.refresh).mockResolvedValue({ snapshot: usageSnapshot, issues: {} });
     window.multiCliWork = harness.api;
 
     const { container } = render(<App />);
     const sidebar = container.querySelector(".project-sidebar") as HTMLElement;
     const titleBar = container.querySelector(".title-bar") as HTMLElement;
 
-    const gauge = await within(sidebar).findByRole("button", { name: /구독 사용량/ });
-    expect(within(titleBar).queryByRole("button", { name: /구독 사용량/ })).toBeNull();
+    const gauge = await within(titleBar).findByRole("button", { name: /구독 사용량/ });
+    expect(within(sidebar).queryByRole("button", { name: /구독 사용량/ })).toBeNull();
 
     fireEvent.click(gauge);
     expect(await screen.findByRole("dialog", { name: "구독 사용량" })).toBeInTheDocument();
     expect(harness.api.usage.refresh).toHaveBeenCalledTimes(1);
+    expect(harness.api.usage.refresh).toHaveBeenLastCalledWith();
 
-    fireEvent.click(within(sidebar).getByRole("button", { name: "사이드바 접기" }));
-    await waitFor(() => expect(sidebar).toHaveClass("collapsed"));
-    expect(within(sidebar).getByRole("button", { name: /구독 사용량/ })).toBeInTheDocument();
+    vi.mocked(harness.api.usage.refresh).mockRejectedValueOnce(new Error("ipc"));
+    fireEvent.click(await screen.findByRole("button", { name: "새로 읽기" }));
+    expect(harness.api.usage.refresh).toHaveBeenLastCalledWith({ force: true });
+    expect(await screen.findByText("사용량을 읽지 못했습니다.")).toBeInTheDocument();
+
+    fireEvent.click(await screen.findByRole("button", { name: "새로 읽기" }));
+    await waitFor(() => expect(screen.queryByText("사용량을 읽지 못했습니다.")).toBeNull());
   });
 });

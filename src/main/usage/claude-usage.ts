@@ -74,6 +74,8 @@ export function parseClaudeUsage(json: unknown, plan: string | null, now: Date):
 
 type FetchFn = (url: string, init: RequestInit) => Promise<Response>;
 
+const REQUEST_TIMEOUT_MS = 15_000;
+
 export async function fetchClaudeUsage(
   fetchFn: FetchFn,
   accessToken: string,
@@ -85,6 +87,8 @@ export async function fetchClaudeUsage(
       "anthropic-beta": "oauth-2025-04-20",
       Accept: "application/json",
     },
+    // Without a limit, one unanswered request would hold up every later reading.
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const retryAfter = Number(response.headers.get("Retry-After"));
   const retryAfterSec = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null;

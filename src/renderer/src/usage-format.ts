@@ -1,8 +1,13 @@
-import type { UsageWindowKind } from "@shared/usage-types";
+import type { UsageReadIssue, UsageWindowKind } from "@shared/usage-types";
 
 export type GaugeLevel = "ok" | "warn" | "high";
 
-/** Green below 60%, amber below 85%, red from there — the gauge's colour. */
+/** What is left of a window, to a tenth of a percent. */
+export function remainingPercent(usedPercent: number): number {
+  return Math.min(100, Math.max(0, Math.round((100 - usedPercent) * 10) / 10));
+}
+
+/** By percent used: calm below 60, amber below 85, red from there — the gauge's colour. */
 export function gaugeLevel(percent: number): GaugeLevel {
   if (percent >= 85) return "high";
   if (percent >= 60) return "warn";
@@ -33,6 +38,18 @@ export function resetText(resetsAt: string | null, now: number): string | null {
   if (left <= 0) return "초기화됨 — 다음 갱신 때 반영";
   if (left < 60_000) return "곧 초기화";
   return `${span(left)} 후 초기화`;
+}
+
+/** Why a provider's figures did not move, and what to do about it. */
+export function issueText(name: string, issue: UsageReadIssue, hasFigures: boolean, now: number): string {
+  if (issue.kind === "expired") return `${name} 로그인이 만료되었습니다. Claude Code를 실행하면 갱신됩니다.`;
+  if (issue.kind === "waiting") {
+    const minutes = Math.ceil((Date.parse(issue.retryAt) - now) / 60_000);
+    return minutes > 0
+      ? `${name} 서버가 대기를 요청했습니다. ${minutes}분 뒤 다시 시도할 수 있습니다.`
+      : `${name} 서버가 대기를 요청했습니다. 이제 다시 시도할 수 있습니다.`;
+  }
+  return `${name} 사용량을 읽지 못했습니다.${hasFigures ? " 이전 값을 표시합니다." : ""}`;
 }
 
 /** "12분 전 갱신" — Codex figures are only as fresh as its last turn, so this matters. */

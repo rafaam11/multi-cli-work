@@ -307,7 +307,7 @@ const api: MultiCliWorkApi = {
   usage: {
     history: () => ipcRenderer.invoke("usage:history"),
     state: () => ipcRenderer.invoke("usage:state"),
-    refresh: () => ipcRenderer.invoke("usage:refresh"),
+    refresh: (options) => ipcRenderer.invoke("usage:refresh", options),
     onChange(listener) {
       const handler = (_event: Electron.IpcRendererEvent, snapshot: UsageSnapshot) => listener(snapshot);
       ipcRenderer.on("usage:changed", handler);

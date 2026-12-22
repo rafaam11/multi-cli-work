@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProviderUsage } from "../../shared/usage-types";
+import type { ProviderUsage, UsageSnapshot } from "../../shared/usage-types";
 import { parseUsageSnapshot, UsageService, type ClaudeReading } from "./usage-service";
 
 const usage = (percent: number, kind: "5h" | "weekly" = "5h", resetsAt = "2026-10-09T05:00:00.000Z"): ProviderUsage => ({
@@ -124,6 +124,98 @@ describe("UsageService", () => {
     await instance.refresh();
     expect(claude).toHaveBeenCalledTimes(2);
     expect(instance.snapshot().claude).toEqual(usage(30));
+    instance.stop();
+  });
+
+  it("reads every provider at once when forced, whatever the minute limit and live sessions say", async () => {
+    const agy = vi.fn(async () => usage(33));
+    const { instance, claude, codex } = service({ agy, hasLiveClaudeSession: () => false, hasLiveAgySession: () => false });
+    await instance.start();
+    expect([claude, codex, agy].map((read) => read.mock.calls.length)).toEqual([1, 1, 0]);
+    const result = await instance.refresh("forced");
+    expect([claude, codex, agy].map((read) => read.mock.calls.length)).toEqual([2, 2, 1]);
+    expect(result).toEqual({ snapshot: { claude: usage(10), codex: usage(20, "weekly"), agy: usage(33) }, issues: {} });
+    await instance.refresh("forced");
+    expect(claude).toHaveBeenCalledTimes(3);
+    instance.stop();
+  });
+
+  it("follows a scheduled reading in progress with a forced one of its own, shared by further presses", async () => {
+    const agy = vi.fn(async () => usage(33));
+    const { instance, claude } = service({ agy, hasLiveAgySession: () => false });
+    const starting = instance.start();
+    await vi.advanceTimersByTimeAsync(0);
+    const scheduled = instance.refresh("scheduled");
+    await Promise.all([scheduled, instance.refresh("forced"), instance.refresh("forced"), starting]);
+    expect(claude).toHaveBeenCalledTimes(3);
+    expect(agy).toHaveBeenCalledTimes(1);
+    instance.stop();
+  });
+
+  it("shows each provider as soon as it is read instead of after the slowest", async () => {
+    let finishAgy!: (value: ProviderUsage) => void;
+    const agy = () => new Promise<ProviderUsage>((resolve) => (finishAgy = resolve));
+    const figures = [usage(10), usage(55)];
+    const { instance } = service({ agy, claude: async () => ({ kind: "ok", usage: figures.shift()! }) });
+    await instance.start();
+    const seen: UsageSnapshot[] = [];
+    instance.onChange((snapshot) => seen.push(snapshot));
+    const forced = instance.refresh("forced");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(seen.at(-1)).toMatchObject({ claude: usage(55), agy: null });
+    finishAgy(usage(33));
+    expect((await forced).snapshot).toMatchObject({ claude: usage(55), agy: usage(33) });
+    expect(seen.at(-1)?.agy).toEqual(usage(33));
+    instance.stop();
+  });
+
+  it("does not ask Claude while its server said to wait, even when forced, and says until when", async () => {
+    // Longer than the five-minute cap on our own backoff: the server's word is not cut short.
+    const readings: ClaudeReading[] = [{ kind: "retry", reason: "limited", afterMs: 10 * 60_000 }];
+    const claude = vi.fn(async () => readings.shift() ?? { kind: "ok" as const, usage: usage(30) });
+    const { instance } = service({ claude });
+    await instance.start();
+    await vi.advanceTimersByTimeAsync(6 * 60_000);
+    const waiting = { claude: { kind: "waiting", retryAt: "2026-10-09T03:10:00.000Z" } };
+    expect((await instance.refresh("forced")).issues).toEqual(waiting);
+    expect(claude).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect((await instance.refresh("forced")).issues).toEqual({});
+    expect(instance.snapshot().claude).toEqual(usage(30));
+    instance.stop();
+  });
+
+  it("lets a forced reading past our own backoff", async () => {
+    const readings: ClaudeReading[] = [{ kind: "retry", reason: "expired", afterMs: 5 * 60_000 }];
+    const claude = vi.fn(async () => readings.shift() ?? { kind: "ok" as const, usage: usage(30) });
+    const { instance } = service({ claude });
+    await instance.start();
+    await instance.refresh("forced");
+    expect(claude).toHaveBeenCalledTimes(2);
+    expect(instance.snapshot().claude).toEqual(usage(30));
+    instance.stop();
+  });
+
+  it("names the providers a reading failed for and keeps their last figures", async () => {
+    let broken = false;
+    const { instance } = service({
+      claude: async () => (broken ? { kind: "retry", reason: "expired" } : { kind: "ok", usage: usage(10) }),
+      codex: async () => (broken ? Promise.reject(new Error("unreadable")) : usage(20)),
+      agy: async () => (broken ? null : usage(30)),
+    });
+    await instance.start();
+    await instance.refresh("forced");
+    broken = true;
+    const { snapshot, issues } = await instance.refresh("forced");
+    expect(issues).toEqual({ claude: { kind: "expired" }, codex: { kind: "failed" }, agy: { kind: "failed" } });
+    expect(snapshot).toEqual({ claude: usage(10), codex: usage(20), agy: usage(30) });
+    instance.stop();
+  });
+
+  it("does not call a provider that was never used here a failure", async () => {
+    const { instance } = service({ claude: async () => ({ kind: "unavailable" }), codex: async () => null, agy: async () => null });
+    await instance.start();
+    expect((await instance.refresh("forced")).issues).toEqual({});
     instance.stop();
   });
 

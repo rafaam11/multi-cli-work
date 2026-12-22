@@ -1729,10 +1729,11 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
               ) : null}
               <h3>구독 사용량</h3>
               <p className="settings-hint">
-                왼쪽 사이드바 하단에 Claude·Codex의 5시간·주간 한도를 링으로 보입니다. Claude는 로그인 토큰으로 Anthropic 사용량
-                API를(Claude 세션이 있는 동안 5분마다), Codex는 이 PC의 세션 기록을 읽습니다.
+                타이틀바 오른쪽에 Claude·Codex·Antigravity의 5시간·주간 한도가 몇 퍼센트 남았는지 보입니다. Claude는 로그인
+                토큰으로 Anthropic 사용량 API를, Antigravity는 agy usage 명령을(각각 세션이 있는 동안 5분마다), Codex는 이 PC의
+                세션 기록을 읽습니다. 게이지의 새로 읽기는 세션이 없어도 바로 읽습니다.
               </p>
-              {checkboxRow("왼쪽 사이드바 하단에 사용량 게이지 표시", "settings-usage-enabled", settings.usage.enabled, (next) => ({
+              {checkboxRow("타이틀바에 사용량 게이지 표시", "settings-usage-enabled", settings.usage.enabled, (next) => ({
                 usage: { enabled: next },
               }))}
               {checkboxRow("한도 90%를 넘으면 알림", "settings-usage-notify", settings.usage.notifyAt90, (next) => ({

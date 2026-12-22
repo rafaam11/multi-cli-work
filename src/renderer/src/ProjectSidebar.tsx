@@ -48,8 +48,6 @@ import { ProjectMetadataEditor } from "./ProjectMetadataEditor";
 import { SessionPanel } from "./SessionPanel";
 import { RemoteHostsSection } from "./RemoteHostsSection";
 import { UpdateBadge } from "./UpdateBadge";
-import { UsageGauge } from "./UsageGauge";
-import type { UsageProvider, UsageSnapshot } from "@shared/usage-types";
 import { AgentIcon, GitHubIcon } from "./brand-icons";
 import { DocsFolderIcon } from "./docs-folder-icon";
 import { DocumentPaneIcon, paneRowClass, type DocumentPane, type PaneRow } from "./pane-items";
@@ -161,12 +159,6 @@ interface ProjectSidebarProps {
   flashProjectId: string | null;
   collapsed: boolean;
   onToggleCollapse(): void;
-  /** 구독 사용량 게이지. 없으면(설정에서 끔) 그리지 않는다. */
-  usage?: UsageSnapshot | null;
-  onRefreshUsage?(): void;
-  /** 사용량 팝오버에서 바로 인계할 수 있는 에이전트(실행 중인 폴더 세션 보유). */
-  handoffProviders?: ReadonlySet<UsageProvider>;
-  onHandoffProvider?(provider: UsageProvider): void;
   /** 데스크톱 알림이 음소거된 폴더 id 집합. */
   mutedProjectIds?: ReadonlySet<string>;
 }
@@ -320,10 +312,6 @@ export function ProjectSidebar({
   flashProjectId,
   collapsed,
   onToggleCollapse,
-  usage = null,
-  onRefreshUsage,
-  handoffProviders,
-  onHandoffProvider,
   mutedProjectIds,
 }: ProjectSidebarProps) {
   const readOnly = Boolean(snapshot && !snapshot.writable);
@@ -1404,14 +1392,6 @@ export function ProjectSidebar({
         ) : null}
         <RemoteHostsSection onOpenSettings={onOpenRemoteSettings} />
         <UpdateBadge />
-        {usage ? (
-          <UsageGauge
-            usage={usage}
-            onOpen={() => onRefreshUsage?.()}
-            handoffProviders={handoffProviders}
-            onHandoff={onHandoffProvider}
-          />
-        ) : null}
         <footer className="sidebar-footer">
           <span className="connection-dot" aria-hidden="true" />
           <span>폴더 {projects.length}개</span>

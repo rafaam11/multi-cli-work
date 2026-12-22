@@ -1,6 +1,6 @@
 import type { SessionAttention } from "@shared/api-types";
 import { ChevronRight, Copy, House, Minus, Search, Square, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { TitleBarEntry, TitleBarMenu } from "./title-bar-menu";
 import { useDismissable } from "./use-dismissable";
 
@@ -20,6 +20,8 @@ interface TitleBarProps {
   onQuickOpen(): void;
   /** 기다리는 세션으로 간다 — 주의 표시를 누를 때. */
   onJumpToWaiting?(): void;
+  /** 창 버튼 왼쪽에 놓이는 구독 사용량 게이지. */
+  usageGauge?: ReactNode;
 }
 
 const ATTENTION_MARK: Record<SessionAttention, { mark: string; label: string }> = {
@@ -38,6 +40,7 @@ export function TitleBar({
   attention,
   onQuickOpen,
   onJumpToWaiting,
+  usageGauge,
 }: TitleBarProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [openSubmenuId, setOpenSubmenuId] = useState<string | null>(null);
@@ -270,6 +273,8 @@ export function TitleBar({
           </button>
         ) : null}
       </div>
+
+      {usageGauge}
 
       <div className="window-controls">
         <button type="button" aria-label="최소화" onClick={() => void window.multiCliWork.window.minimize()}>

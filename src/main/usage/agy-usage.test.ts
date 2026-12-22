@@ -59,11 +59,11 @@ describe("parseAgyUsage", () => {
 });
 
 describe("tightestWindows", () => {
-  it("keeps, per window kind, the group closest to its limit", () => {
+  it("keeps, per window kind, the group closest to its limit, five hours first", () => {
     const usage = parseAgyUsage(OUTPUT, new Date("2026-12-19T06:00:00.000Z"))!;
     expect(tightestWindows(usage.windows)).toEqual([
-      { kind: "weekly", usedPercent: 25, resetsAt: "2026-12-26T05:26:19.000Z", group: "Gemini" },
       { kind: "5h", usedPercent: 60, resetsAt: "2026-12-19T10:26:19.000Z", group: "Gemini" },
+      { kind: "weekly", usedPercent: 25, resetsAt: "2026-12-26T05:26:19.000Z", group: "Gemini" },
     ]);
   });
 

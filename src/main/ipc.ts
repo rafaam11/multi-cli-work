@@ -800,7 +800,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("board:post", (_event, input: unknown) => dependencies.board.post(validateBoardPostInput(input)));
   ipc.handle("usage:state", () => dependencies.usage.state());
   ipc.handle("usage:history", () => dependencies.usageHistory?.list() ?? { samples: [] });
-  ipc.handle("usage:refresh", () => dependencies.usage.refresh());
+  ipc.handle("usage:refresh", (_event, options?: { force?: unknown }) => dependencies.usage.refresh(options?.force === true));
   ipc.handle("duet:snapshot", () => dependencies.duet?.snapshot() ?? EMPTY_DUET_SNAPSHOT);
   ipc.handle("duet:refresh", () => dependencies.duet?.refresh() ?? EMPTY_DUET_SNAPSHOT);
   ipc.handle("assistants:snapshot", () => dependencies.assistants?.snapshot() ?? EMPTY_ASSISTANT_SNAPSHOT);

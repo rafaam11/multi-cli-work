@@ -21,7 +21,7 @@ import type { ProjectTagsV1 } from "./project-tags-types";
 import type { BasePullResult, BasePullTarget } from "./base-pull-types";
 import type { RepoSyncSessionNotice, WorkProjectRepoSync } from "./repo-sync-types";
 import type { SessionIndicatorsUpdate, TerminalEvent, TerminalKind, TerminalStatus, ToolCommand } from "./terminal-types";
-import type { UsageSnapshot } from "./usage-types";
+import type { UsageRefreshResult, UsageSnapshot } from "./usage-types";
 import type {
   WorkProjectLocalFolder,
   WorkProjectRegistryV1,
@@ -299,12 +299,12 @@ export interface MultiCliWorkApi {
     sendAll(sessionId?: string): Promise<import("./delivery-types").DeliveryRecord[]>;
     move(id: string, direction: "up" | "down"): Promise<import("./delivery-types").DeliveryRecord | null>;
   };
-  /** Claude·Codex 구독 사용량(타이틀바 게이지). */
+  /** Claude·Codex·Antigravity 구독 사용량(타이틀바 게이지). */
   usage: {
     history(): Promise<import("./usage-types").UsageHistorySnapshot>;
     state(): Promise<UsageSnapshot>;
-    /** 지금 다시 읽는다 — 1분에 한 번까지. */
-    refresh(): Promise<UsageSnapshot>;
+    /** 다시 읽는다 — 1분에 한 번까지. `force`면 그 제한과 세션 유무에 상관없이 모두 읽는다. */
+    refresh(options?: { force?: boolean }): Promise<UsageRefreshResult>;
     onChange(listener: (snapshot: UsageSnapshot) => void): () => void;
   };
   /** Duet 커밋 수신: 원격에 올라온 Duet·클라우드 Claude 커밋과 로컬 미커밋 변경과의 겹침(fetch만, merge 없음). */

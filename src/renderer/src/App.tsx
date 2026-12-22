@@ -35,6 +35,7 @@ import { QuickOpenPalette } from "./QuickOpenPalette";
 import { SessionContextMenu } from "./SessionContextMenu";
 import type { TerminalCommands } from "./TerminalPane";
 import { TitleBar } from "./TitleBar";
+import { UsageGauge } from "./UsageGauge";
 import { buildTitleBarMenus } from "./title-bar-menu";
 import { buildCommandItems, commandEnabled, NEW_SESSION_PREFIX, notificationsSnoozed, type CommandContext } from "./commands";
 import { TerminalContextMenu } from "./TerminalContextMenu";
@@ -175,7 +176,7 @@ export function App() {
   const remoteSizeOwners = useRemoteSizeOwners();
   const sessionIndicators = useSessionIndicators();
   const lastPrompts = useLocalHandoff();
-  const { usage, refresh: refreshUsage } = useUsage();
+  const subscriptionUsage = useUsage();
   const { keymap, handleMenuActionRef, keyActionEnabledRef } = useAppShortcuts(appSettings.keybindings);
   const [auxiliaryTool, setAuxiliaryTool] = useState<AuxiliaryTool | null>(null);
   const [rightSidebarTab, setRightSidebarTab] = useState<RightSidebarTab>("files");
@@ -2267,6 +2268,20 @@ export function App() {
         attention={titleBarAttention}
         onQuickOpen={() => handleMenuAction("view.quick-open")}
         onJumpToWaiting={jumpToNextWaiting}
+        usageGauge={
+          appSettings.usage.enabled ? (
+            <UsageGauge
+              usage={subscriptionUsage.usage}
+              refreshing={subscriptionUsage.refreshing}
+              issues={subscriptionUsage.issues}
+              refreshFailed={subscriptionUsage.refreshFailed}
+              onOpen={subscriptionUsage.refresh}
+              onRefresh={subscriptionUsage.forceRefresh}
+              handoffProviders={handoffProviders}
+              onHandoff={(provider) => void handoffFromUsageProvider(provider)}
+            />
+          ) : null
+        }
       />
     <div
       className={`app-shell ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${rightSidebarCollapsed ? "right-sidebar-collapsed" : ""}`}
@@ -2366,10 +2381,6 @@ export function App() {
         onSelectShelfPane={revealShelfPane}
         onMovePaneToOtherShelf={movePaneToOtherShelf}
         flashProjectId={flashProjectId}
-        usage={appSettings.usage.enabled ? usage : null}
-        onRefreshUsage={refreshUsage}
-        handoffProviders={handoffProviders}
-        onHandoffProvider={(provider) => void handoffFromUsageProvider(provider)}
         mutedProjectIds={mutedProjectIds}
       />
 

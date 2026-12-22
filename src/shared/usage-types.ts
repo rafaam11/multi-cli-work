@@ -37,22 +37,49 @@ export type UsageSnapshot = Record<UsageProvider, ProviderUsage | null>;
 
 export const EMPTY_USAGE_SNAPSHOT: UsageSnapshot = { claude: null, codex: null, agy: null };
 
+/** Why the last reading of a provider brought no new figures. */
+export type UsageReadIssue =
+  | { kind: "failed" }
+  /** Claude's login has run out; Claude Code renews it when it next runs. */
+  | { kind: "expired" }
+  /** The provider's server asked to be left alone until then (ISO time). */
+  | { kind: "waiting"; retryAt: string };
+export type UsageIssues = Partial<Record<UsageProvider, UsageReadIssue>>;
+
+export interface UsageRefreshResult {
+  snapshot: UsageSnapshot;
+  issues: UsageIssues;
+}
+
 export interface UsageSample extends UsageWindow {
   provider: UsageProvider;
   observedAt: string;
 }
 export interface UsageHistorySnapshot { samples: UsageSample[]; warning?: string }
 
+const WINDOW_ORDER: Record<UsageWindowKind, number> = { "5h": 0, weekly: 1, other: 2 };
+
 /**
- * Per window kind, the one closest to its limit — what the title bar's rings and the history chart
- * show for a provider with several quota groups. Windows without a group pass through unchanged.
+ * Five hours, then the week, within each quota group. Providers list their windows in orders of
+ * their own (Antigravity: the week first), so every place that shows them goes through this.
+ */
+export function orderedWindows(windows: readonly UsageWindow[]): UsageWindow[] {
+  const groups = [...new Set(windows.map((window) => window.group))];
+  return [...windows].sort(
+    (a, b) => groups.indexOf(a.group) - groups.indexOf(b.group) || WINDOW_ORDER[a.kind] - WINDOW_ORDER[b.kind],
+  );
+}
+
+/**
+ * Per window kind, the one closest to its limit — what the title bar's figures and the history chart
+ * show for a provider with several quota groups. Windows without a group are only put in order.
  */
 export function tightestWindows(windows: readonly UsageWindow[]): UsageWindow[] {
-  if (!windows.some((window) => window.group)) return [...windows];
+  if (!windows.some((window) => window.group)) return orderedWindows(windows);
   const tightest = new Map<UsageWindowKind, UsageWindow>();
   for (const window of windows) {
     const current = tightest.get(window.kind);
     if (!current || window.usedPercent > current.usedPercent) tightest.set(window.kind, window);
   }
-  return [...tightest.values()];
+  return [...tightest.values()].sort((a, b) => WINDOW_ORDER[a.kind] - WINDOW_ORDER[b.kind]);
 }

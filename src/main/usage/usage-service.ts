@@ -1,4 +1,13 @@
-import { EMPTY_USAGE_SNAPSHOT, USAGE_PROVIDERS, type ProviderUsage, type UsageProvider, type UsageSnapshot, type UsageWindow } from "../../shared/usage-types";
+import {
+  EMPTY_USAGE_SNAPSHOT,
+  USAGE_PROVIDERS,
+  type ProviderUsage,
+  type UsageIssues,
+  type UsageProvider,
+  type UsageRefreshResult,
+  type UsageSnapshot,
+  type UsageWindow,
+} from "../../shared/usage-types";
 
 const POLL_MS = 5 * 60_000;
 const MIN_REFRESH_MS = 60_000;
@@ -31,11 +40,20 @@ export function parseUsageSnapshot(text: string): UsageSnapshot | null {
   }
 }
 
-/** One attempt to read Claude usage: figures, nothing to read (no login, API key), or try later. */
+/**
+ * One attempt to read Claude usage: figures, nothing to read (no login, API key), or try later.
+ * `limited` is the server's own request to wait; `expired` a login only Claude Code can renew.
+ */
 export type ClaudeReading =
   | { kind: "ok"; usage: ProviderUsage }
   | { kind: "unavailable" }
-  | { kind: "retry"; afterMs?: number };
+  | { kind: "retry"; afterMs?: number; reason?: "limited" | "expired" };
+
+/**
+ * `scheduled` is the timer's own tick, `opened` the popover opening (held to once a minute), and
+ * `forced` its button: every provider, now, whether or not a session of it runs.
+ */
+export type UsageRefreshTrigger = "scheduled" | "opened" | "forced";
 
 export interface UsageServiceOptions {
   claude(): Promise<ClaudeReading>;
@@ -59,8 +77,9 @@ export interface UsageServiceOptions {
 
 /**
  * Keeps the subscription usage of Claude, Codex and Antigravity current: a reading on start, then every five
- * minutes, and on demand (the gauge's popover) no more than once a minute. Claude failures back off
- * from 15 seconds to five minutes, or as long as the server's Retry-After asks.
+ * minutes, when the gauge's popover opens (no more than once a minute), and whenever its button is
+ * pressed. Claude failures back off from 15 seconds to five minutes; the button may skip that, but
+ * not a wait the server itself asked for.
  */
 export class UsageService {
   private current: UsageSnapshot = { ...EMPTY_USAGE_SNAPSHOT };
@@ -68,6 +87,8 @@ export class UsageService {
   private timer: ReturnType<typeof setInterval> | null = null;
   private lastRefreshAt = 0;
   private claudeBlockedUntil = 0;
+  /** The part of the wait Claude's server asked for, which nothing here overrides. */
+  private claudeLimitedUntil = 0;
   private claudeBackoffMs = FIRST_BACKOFF_MS;
   private claudeRead = false;
   private readonly warned = new Set<string>();
@@ -75,7 +96,7 @@ export class UsageService {
     string,
     { provider: UsageProvider; kind: UsageWindow["kind"]; group?: string; resetsAt: string | null }
   >();
-  private refreshing: Promise<UsageSnapshot> | null = null;
+  private refreshing: { forced: boolean; result: Promise<UsageRefreshResult> } | null = null;
 
   constructor(private readonly options: UsageServiceOptions) {}
 
@@ -97,8 +118,8 @@ export class UsageService {
       }
     }
     if (saved) this.publish();
-    await this.refresh(true);
-    this.timer = setInterval(() => void this.refresh(true), POLL_MS);
+    await this.refresh("scheduled");
+    this.timer = setInterval(() => void this.refresh("scheduled"), POLL_MS);
   }
 
   stop(): void {
@@ -115,54 +136,88 @@ export class UsageService {
     return () => this.listeners.delete(listener);
   }
 
-  /** `scheduled` is the timer's own tick; a request from the UI is held to once a minute. */
-  refresh(scheduled = false): Promise<UsageSnapshot> {
-    if (this.refreshing) return this.refreshing;
-    if (!this.options.enabled()) return Promise.resolve(this.current);
+  refresh(trigger: UsageRefreshTrigger = "opened"): Promise<UsageRefreshResult> {
+    const forced = trigger === "forced";
+    if (this.refreshing) {
+      const { result } = this.refreshing;
+      // A reading already under way may be leaving providers out; a forced one follows it.
+      return forced && !this.refreshing.forced ? result.then(() => this.refresh("forced")) : result;
+    }
     const now = this.options.now?.() ?? Date.now();
-    if (!scheduled && now - this.lastRefreshAt < MIN_REFRESH_MS) return Promise.resolve(this.current);
+    if (!this.options.enabled() || (trigger === "opened" && now - this.lastRefreshAt < MIN_REFRESH_MS)) {
+      return Promise.resolve({ snapshot: this.current, issues: {} });
+    }
     this.lastRefreshAt = now;
-    this.refreshing = this.read(now).finally(() => {
+    const result = this.read(now, forced).finally(() => {
       this.refreshing = null;
     });
-    return this.refreshing;
+    this.refreshing = { forced, result };
+    return result;
   }
 
-  private async read(now: number): Promise<UsageSnapshot> {
-    const next: UsageSnapshot = { ...this.current };
-    const askClaude = (!this.claudeRead || this.options.hasLiveClaudeSession()) && now >= this.claudeBlockedUntil;
-    if (askClaude) {
+  private async read(now: number, forced: boolean): Promise<UsageRefreshResult> {
+    const before = JSON.stringify(this.current);
+    // Shown as each arrives: agy's command alone can take ten seconds.
+    const arrived = (provider: UsageProvider, figures: ProviderUsage) => {
+      if (JSON.stringify(figures) === JSON.stringify(this.current[provider])) return;
+      this.current = { ...this.current, [provider]: figures };
+      this.publish();
+    };
+    const issues: UsageIssues = {};
+    // No figures from a provider that never had any here means it is not in use, not that it failed.
+    const missed = (provider: UsageProvider) => {
+      if (this.current[provider]) issues[provider] = { kind: "failed" };
+    };
+
+    const readClaude = async () => {
+      if (!forced && this.claudeRead && !this.options.hasLiveClaudeSession()) return;
+      if (now < this.claudeLimitedUntil) {
+        issues.claude = { kind: "waiting", retryAt: new Date(this.claudeLimitedUntil).toISOString() };
+        return;
+      }
+      if (!forced && now < this.claudeBlockedUntil) return;
       const reading = await this.options.claude().catch((): ClaudeReading => ({ kind: "retry" }));
       if (reading.kind === "ok") {
         this.claudeRead = true;
         this.claudeBackoffMs = FIRST_BACKOFF_MS;
-        next.claude = reading.usage;
+        this.claudeBlockedUntil = 0;
+        arrived("claude", reading.usage);
       } else if (reading.kind === "unavailable") {
         this.claudeRead = true;
+        missed("claude");
       } else {
-        const wait = Math.min(MAX_BACKOFF_MS, reading.afterMs ?? this.claudeBackoffMs);
-        this.claudeBlockedUntil = now + wait;
+        const limited = reading.reason === "limited" && reading.afterMs !== undefined;
+        const asked = reading.afterMs ?? this.claudeBackoffMs;
+        this.claudeBlockedUntil = now + (limited ? asked : Math.min(MAX_BACKOFF_MS, asked));
         this.claudeBackoffMs = Math.min(MAX_BACKOFF_MS, this.claudeBackoffMs * 2);
+        if (limited) {
+          this.claudeLimitedUntil = this.claudeBlockedUntil;
+          issues.claude = { kind: "waiting", retryAt: new Date(this.claudeLimitedUntil).toISOString() };
+        } else {
+          issues.claude = { kind: reading.reason === "expired" ? "expired" : "failed" };
+        }
       }
-    }
-    const codex = await this.options.codex().catch(() => null);
-    if (codex) next.codex = codex;
+    };
+    const readCodex = async () => {
+      const codex = await this.options.codex().catch(() => null);
+      if (codex) arrived("codex", codex);
+      else missed("codex");
+    };
     // Unlike Claude, not even once at start: agy is run as a process that asks its server, which an
     // installed-but-unused CLI should not be made to do on every launch. The saved figures show meanwhile.
-    if (this.options.agy && this.options.hasLiveAgySession?.()) {
+    const readAgy = async () => {
+      if (!this.options.agy || !(forced || this.options.hasLiveAgySession?.())) return;
       const agy = await this.options.agy().catch(() => null);
-      if (agy) next.agy = agy;
-    }
+      if (agy) arrived("agy", agy);
+      else missed("agy");
+    };
+    // Side by side, so one slow provider does not hold up the rest of what the button waits for.
+    await Promise.all([readClaude(), readCodex(), readAgy()]);
 
-    const changed = JSON.stringify(next) !== JSON.stringify(this.current);
-    this.current = next;
     this.notifyOnReset(now);
     this.warnOnCrossing();
-    if (changed) {
-      this.publish();
-      await this.options.store.write(next).catch(() => undefined);
-    }
-    return next;
+    if (JSON.stringify(this.current) !== before) await this.options.store.write(this.current).catch(() => undefined);
+    return { snapshot: this.current, issues };
   }
 
   private slotKey(provider: string, window: Pick<UsageWindow, "kind" | "group">): string {

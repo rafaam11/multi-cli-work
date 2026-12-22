@@ -327,7 +327,7 @@ button:focus-visible {
  */
 .title-bar {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   flex: 0 0 auto;
   height: 35px;
   align-items: center;
@@ -530,26 +530,26 @@ button:focus-visible {
   background: var(--wash);
 }
 
-/* Subscription usage: a ring per limit window, filling green → amber → red. */
+/* Subscription usage: percent left of each limit window, turning amber → red as it runs out. */
 .usage-gauges {
   position: relative;
-  min-width: 0;
-  padding: 5px 10px;
-  border-top: 1px solid var(--line);
+  grid-column: 3;
+  padding: 0 6px;
+  -webkit-app-region: no-drag;
 }
 
 .usage-gauge-button {
   display: flex;
-  width: 100%;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 6px 10px;
-  min-height: 24px;
-  padding: 2px 4px;
+  gap: 12px;
+  height: 24px;
+  padding: 0 7px;
   border: 1px solid transparent;
   border-radius: 5px;
   color: var(--muted);
   background: transparent;
+  font: var(--type-secondary);
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -562,58 +562,81 @@ button:focus-visible {
 .usage-provider {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
 }
 
-.usage-ring {
-  --usage-color: var(--green);
-  overflow: visible;
+.usage-figure {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
 }
 
-.usage-ring[data-level="warn"],
+.usage-figure[data-level="warn"] {
+  color: var(--amber);
+}
+
+.usage-figure[data-level="high"] {
+  color: var(--red);
+}
+
+.usage-figure-label {
+  color: var(--muted);
+}
+
+/* The menus and window buttons do not shrink, so in a narrow window the labels give way: the order
+   is always five hours, then the week, and the tooltip and popover still spell it out. */
+@media (max-width: 1100px) {
+  .usage-figure-label {
+    display: none;
+  }
+}
+
 .usage-bar[data-level="warn"] {
   --usage-color: var(--amber);
 }
 
-.usage-ring[data-level="high"],
 .usage-bar[data-level="high"] {
   --usage-color: var(--red);
 }
 
-.usage-ring-track {
-  fill: none;
-  stroke: var(--line-strong);
-  stroke-width: 4;
+.usage-refresh { align-self: flex-end; }
+
+.usage-refresh .spinning {
+  animation: update-spin 1.4s linear infinite;
 }
 
-.usage-ring-value {
-  fill: none;
-  stroke: var(--usage-color);
-  stroke-linecap: round;
-  stroke-width: 4;
-  transition: stroke-dasharray 600ms ease-out, stroke 300ms;
-}
-
-/* Nearly spent: the ring breathes, so a full limit is noticed before the next prompt bounces off it. */
-.usage-ring[data-level="high"] .usage-ring-value {
-  animation: usage-ring-breathe 2.4s ease-in-out infinite;
-}
-
-@keyframes usage-ring-breathe {
-  50% {
-    opacity: 0.55;
+@media (prefers-reduced-motion: reduce) {
+  .usage-refresh .spinning {
+    animation: none;
   }
 }
 
-.usage-refresh { align-self: flex-end; }
+:root[data-reduce-motion] .usage-refresh .spinning {
+  animation: none;
+}
+
+.usage-problems {
+  color: var(--amber);
+}
+
+.usage-problems p,
+.usage-note {
+  margin: 0;
+}
+
+.usage-note {
+  color: var(--quiet);
+  font: var(--type-caption);
+}
 
 .usage-popover {
   position: absolute;
-  bottom: calc(100% + 6px);
-  left: 8px;
+  top: calc(100% + 6px);
+  right: 6px;
   z-index: 60;
   display: flex;
-  width: 300px;
+  width: 320px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   padding: 10px;
   flex-direction: column;
   gap: 10px;
@@ -648,9 +671,14 @@ button:focus-visible {
 
 .usage-row {
   display: grid;
-  grid-template-columns: 34px 1fr 36px;
+  grid-template-columns: 36px 1fr 58px;
   align-items: center;
   column-gap: 8px;
+}
+
+/* Rows that name a model group ("Claude·GPT 5시간") need the wider label. */
+.usage-section[data-grouped] .usage-row {
+  grid-template-columns: 104px 1fr 58px;
 }
 
 .usage-row-label {
@@ -693,35 +721,11 @@ button:focus-visible {
   font: var(--type-caption);
 }
 
-.project-sidebar.collapsed .usage-gauges {
-  padding: 6px 2px;
-}
-
-.project-sidebar.collapsed .usage-gauge-button {
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-  padding: 4px 0;
-}
-
-.project-sidebar.collapsed .usage-provider {
-  gap: 2px;
-}
-
-.project-sidebar.collapsed .usage-ring {
-  width: 13px;
-  height: 13px;
-}
-
-.project-sidebar.collapsed .usage-popover {
-  bottom: 6px;
-  left: calc(100% + 6px);
-}
-
 .window-controls {
   display: flex;
   height: 100%;
   align-items: stretch;
+  grid-column: 4;
   justify-self: end;
 }
 
