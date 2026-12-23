@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
 import type { TerminalSessionView } from "@shared/api-types";
+import { isControlRefusal } from "@shared/session-control";
 import type { TerminalSettings } from "@shared/settings-types";
 import { useEffect, useRef, useState } from "react";
 import { splitReplay } from "@shared/terminal-replay";
@@ -137,6 +138,10 @@ export function TerminalPane({
     const reportError = (error: unknown) => {
       if (!disposed) onErrorRef.current(getErrorMessage(error));
     };
+    // 다른 곳에서 제어 중이면 패인의 띠가 이미 알린다. 키를 누를 때마다 오류를 띄우지 않는다.
+    const reportWriteError = (error: unknown) => {
+      if (!isControlRefusal(error)) reportError(error);
+    };
     const terminal = new Terminal({
       allowTransparency: false,
       cursorBlink: settingsRef.current.cursorBlink,
@@ -239,7 +244,7 @@ export function TerminalPane({
         if (bytes === null) return true;
         event.preventDefault();
         if (event.type === "keydown" && !isReadOnly(sessionRef.current)) {
-          void window.multiCliWork.terminals.write(session.id, bytes).catch(reportError);
+          void window.multiCliWork.terminals.write(session.id, bytes).catch(reportWriteError);
         }
         return false;
       }
@@ -324,7 +329,7 @@ export function TerminalPane({
 
     const inputDisposable = terminal.onData((data) => {
       if (isReadOnly(sessionRef.current)) return;
-      void window.multiCliWork.terminals.write(session.id, data).catch(reportError);
+      void window.multiCliWork.terminals.write(session.id, data).catch(reportWriteError);
     });
 
     // A dropped file arrives as its quoted path on the prompt. paste() (rather than a direct

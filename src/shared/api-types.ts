@@ -1,6 +1,7 @@
 import type { AgentView } from "./agent-types";
 import type { BoardMessage, BoardPostInput } from "./board-types";
 import type { SessionFollowUp } from "./follow-up";
+import type { SessionControlView } from "./session-control";
 import type {
   ActivePullRequestReview, GitHubIntegrationStatus, GitHubRemote, PullRequestDetail,
   PullRequestDiffFile, PullRequestListPage, PullRequestListQuery, PullRequestReviewAgent,
@@ -45,6 +46,7 @@ import type { LinearFlowSummary, LinearKeyStatus } from "./linear-types";
 import type {
   RemoteAccessStatus,
   RemoteDeviceInfo,
+  RemoteDeviceRole,
   RemoteHostAddInput,
   RemoteHostView,
   RemoteMirror,
@@ -682,6 +684,12 @@ export interface MultiCliWorkApi {
     onSizeOwner(listener: (owner: TerminalSizeOwner) => void): () => void;
     /** 원격 기기가 가진 크기를 이 PC 패인 크기로 되찾는다. */
     reclaimSize(sessionId: string): Promise<void>;
+    /** 지금 누군가 제어하는 세션들. */
+    controls(): Promise<SessionControlView[]>;
+    /** 제어권과 화면 크기를 이 PC로 가져온다. */
+    claimControl(sessionId: string): Promise<void>;
+    /** 제어권이 바뀌었다. */
+    onControl(listener: (view: SessionControlView) => void): () => void;
     /** 지금 진행률이나 상태 칩을 보이는 세션들. */
     indicators(): Promise<SessionIndicatorsUpdate[]>;
     /** 한 세션의 진행률·칩이 바뀌었다. */
@@ -703,6 +711,7 @@ export interface MultiCliWorkApi {
     issuePairingCode(): Promise<RemotePairingCode>;
     listDevices(): Promise<RemoteDeviceInfo[]>;
     revokeDevice(deviceId: string): Promise<void>;
+    setDeviceRole(deviceId: string, role: RemoteDeviceRole): Promise<void>;
     /** 원격 화면이 이 창과 맞추는 테마와 세션 이름. 바뀔 때마다 보낸다. */
     publishMirror(mirror: RemoteMirror): Promise<void>;
   };

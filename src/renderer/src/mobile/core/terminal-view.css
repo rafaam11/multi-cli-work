@@ -22,3 +22,33 @@
 .t-frozen .t-host > .xterm { flex: 0 0 auto; }
 /* xterm.css가 viewport를 검게 칠해 마지막 줄 아래로 띠가 비친다 — 라이트에서 특히. 데스크톱과 같은 처리. */
 .t-host .xterm .xterm-viewport { background-color: var(--bg); }
+
+/* 누가 제어 중인지 알리는 띠(ControlBand). 터미널 위에 떠서 자리를 줄이지 않는다 — 줄이면 PTY를 다시 잰다. */
+.control-band-anchor { position: absolute; z-index: 3; top: 8px; left: 10px; max-width: calc(100% - 20px); }
+.control-band {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--surface-raised);
+  color: var(--warning-text);
+  font-family: var(--m-font);
+  font-size: 11px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.control-band-label { overflow: hidden; text-overflow: ellipsis; }
+.control-band-claim {
+  flex: 0 0 auto;
+  min-height: 0;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}

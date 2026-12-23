@@ -629,3 +629,52 @@ describe("TerminalView measuring", () => {
     expect(sentOf("resize")).toHaveLength(2);
   });
 });
+
+describe("TerminalView while blocked", () => {
+  it("sends neither input nor a resize, but still sends automatic replies", async () => {
+    const { client, deliver, sentOf } = fakeClient();
+    const handle = createRef<TerminalViewHandle>();
+    const { rerender } = render(view({ client }, handle));
+    attached(deliver, "desktop");
+    sized(deliver, "desktop");
+    await replayDrawn();
+    const resizes = sentOf("resize").length;
+    rerender(view({ client, blocked: true }, handle));
+    const terminal = terminals.at(-1)!;
+
+    act(() => {
+      handle.current!.send("a");
+      terminal.keyHandler!(keyEvent("a"));
+      terminal.emitData("a");
+    });
+    expect(sentOf("write")).toEqual([]);
+    expect(sentOf("resize")).toHaveLength(resizes);
+
+    act(() => void terminal.emitData("\x1b[I"));
+    expect(sentOf("write")).toEqual([{ type: "write", sessionId: "s1", data: "\x1b[I" }]);
+  });
+
+  it("does not take the size when opened, until it is claimed", () => {
+    const { client, deliver, sentOf } = fakeClient();
+    const handle = createRef<TerminalViewHandle>();
+    render(view({ client, blocked: true }, handle));
+    attached(deliver, "desktop");
+    expect(sentOf("resize")).toEqual([]);
+    act(() => handle.current!.claim());
+    expect(sentOf("resize")).toEqual([RESIZE]);
+  });
+
+  it("does not take the size when the window is resized on a PC", () => {
+    vi.useFakeTimers();
+    try {
+      const { client, deliver, sentOf } = fakeClient();
+      render(view({ client, blocked: true, variant: "desk" }));
+      attached(deliver, "desktop");
+      act(() => void window.dispatchEvent(new Event("resize")));
+      act(() => void vi.advanceTimersByTime(1_000));
+      expect(sentOf("resize")).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

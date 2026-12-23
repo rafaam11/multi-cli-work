@@ -185,6 +185,34 @@ test.describe.serial("Remote PC window", () => {
     await expect(remoteRows).toBeVisible();
     // 입력창이 없고 키보드가 터미널로 바로 간다.
     await expect(remote.getByLabel("입력", { exact: true })).toHaveCount(0);
+    await expect(remoteTerminal.locator(".xterm-helper-textarea")).toBeFocused();
+
+    // 아직 아무도 입력하지 않아 제어하는 쪽이 없다. 이때는 크기만 주고받는다.
+    // 원격의 크기 안내는 칸 머리줄의 버튼이다. 누르면 이 창이 크기를 가져온다.
+    const hostHoldsSize = remote.getByRole("button", { name: /^호스트가 크기 사용 중/ });
+    await expect(hostHoldsSize).toHaveCount(0);
+    // 호스트 패인은 원격이 크기를 쓰는 동안 그렇다고 알리고, 버튼 하나로 되찾는다.
+    const remoteSizeNotice = page.getByRole("status").filter({ hasText: "에서 크기 사용 중" });
+    await expect(remoteSizeNotice).toBeVisible();
+    await remoteSizeNotice.getByRole("button", { name: "크기 되찾기" }).click();
+    await expect(remoteSizeNotice).toHaveCount(0);
+    await expect(hostHoldsSize).toBeVisible();
+    // 호스트 크기로 그려진 터미널이 이 창을 넘쳐 스크롤바가 생겨도, 그것을 창 크기 변경으로 보고
+    // 크기를 도로 가져가면 안 된다 — 멈춘 채로 있어야 한다.
+    await remote.waitForTimeout(1_000);
+    await expect(hostHoldsSize).toBeVisible();
+    // 사용자가 창 크기를 바꾸면 다시 맞춘다.
+    await remote.setViewportSize({ width: 960, height: 640 });
+    await expect(hostHoldsSize).toHaveCount(0);
+    await expect(remoteSizeNotice).toBeVisible();
+    // 호스트가 또 되찾으면 다시 멈추고, 안내 버튼으로도 다시 맞출 수 있다.
+    await remoteSizeNotice.getByRole("button", { name: "크기 되찾기" }).click();
+    await expect(hostHoldsSize).toBeVisible();
+    await hostHoldsSize.click();
+    await expect(remoteSizeNotice).toBeVisible();
+
+    // 입력한 원격이 제어권을 갖는다. 호스트에는 크기 안내 대신 제어권 띠가 보인다.
+    await remoteTerminal.click();
     await remote.keyboard.type(echo("MCW_FROM_PC"));
     await remote.keyboard.press("Enter");
     await expect(remoteRows).toContainText("MCW_FROM_PC");
@@ -205,7 +233,7 @@ test.describe.serial("Remote PC window", () => {
       await expect(paneMenu).toHaveCount(0);
     };
 
-    // 자동 맞춤: 원격 창이 크기를 가져갔다가, 호스트에서 입력하면 내주고 멈춘다.
+    // 자동 맞춤: 원격 창이 크기를 가져갔다가, 호스트가 제어권을 가져오면 크기도 내주고 멈춘다.
     await paneMenuButton.click();
     await expect(paneMenu.getByRole("menuitemcheckbox", { name: "호스트 크기 유지" })).toHaveAttribute(
       "aria-checked",
@@ -213,37 +241,27 @@ test.describe.serial("Remote PC window", () => {
     );
     await remote.keyboard.press("Escape");
     await expect(paneMenu).toHaveCount(0);
-    // 크기 안내는 칸 머리줄의 버튼이다. 누르면 이 창이 크기를 가져온다.
-    const hostHoldsSize = remote.getByRole("button", { name: /^호스트가 크기 사용 중/ });
-    await expect(hostHoldsSize).toHaveCount(0);
+    const deviceOwnsSize = () => page.evaluate(() => window.multiCliWork.terminals.sizeOwners().then((owners) => owners.length > 0));
+    await expect.poll(deviceOwnsSize).toBe(true);
+    const hostBand = page.locator(".control-band");
+    await expect(remoteSizeNotice).toHaveCount(0);
+    const remoteBand = remote.locator(".control-band");
+    await hostBand.getByRole("button", { name: "가져오기" }).click();
+    await expect(remoteBand).toContainText("PC에서 제어 중");
     await hostTerminal.click();
     await page.keyboard.type(echo("MCW_FROM_HOST"));
     await page.keyboard.press("Enter");
-    await expect(hostHoldsSize).toBeVisible();
     await expect(remoteRows).toContainText("MCW_FROM_HOST");
-    // 호스트 크기로 그려진 터미널이 이 창을 넘쳐 스크롤바가 생겨도, 그것을 창 크기 변경으로 보고
-    // 크기를 도로 가져가면 안 된다 — 멈춘 채로 있어야 한다.
+    await expect.poll(deviceOwnsSize).toBe(false);
+    // 막힌 동안에는 띠의 가져오기 하나만 보인다. 창 크기를 바꿔도 호스트의 크기를 빼앗지 않는다.
+    await expect(hostHoldsSize).toHaveCount(0);
+    await remote.setViewportSize({ width: 940, height: 630 });
     await remote.waitForTimeout(1_000);
-    await expect(hostHoldsSize).toBeVisible();
-    // 사용자가 창 크기를 바꾸면 다시 맞춘다.
-    await remote.setViewportSize({ width: 960, height: 640 });
-    await expect(hostHoldsSize).toHaveCount(0);
-    // 호스트가 또 되찾으면 다시 멈추고, 안내 버튼으로도 다시 맞출 수 있다.
-    await hostTerminal.click();
-    await page.keyboard.type(echo("MCW_HOST_AGAIN"));
-    await page.keyboard.press("Enter");
-    await expect(hostHoldsSize).toBeVisible();
-    await hostHoldsSize.click();
-    await expect(hostHoldsSize).toHaveCount(0);
-
-    // 호스트 패인은 원격이 크기를 쓰는 동안 그렇다고 알리고, 버튼 하나로 되찾는다.
-    const remoteSizeNotice = page.getByRole("status").filter({ hasText: "에서 크기 사용 중" });
-    await expect(remoteSizeNotice).toBeVisible();
-    await remoteSizeNotice.getByRole("button", { name: "크기 되찾기" }).click();
-    await expect(remoteSizeNotice).toHaveCount(0);
-    await expect(hostHoldsSize).toBeVisible();
-    await hostHoldsSize.click();
-    await expect(remoteSizeNotice).toBeVisible();
+    expect(await deviceOwnsSize()).toBe(false);
+    // 가져오기는 제어권과 크기를 함께 가져온다.
+    await remoteBand.getByRole("button", { name: "가져오기" }).click();
+    await expect(remoteBand).toHaveCount(0);
+    await expect.poll(deviceOwnsSize).toBe(true);
 
     // 붙여넣기: 이 PC의 클립보드가 브라우저 paste 이벤트로 xterm에 들어간다.
     await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), echo("MCW_PASTED"));

@@ -181,6 +181,8 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* 손가락으로 누르는 단추라 띠의 가져오기를 키운다. */
+.p-terminal .control-band-claim { min-height: 28px; padding: 0 12px; }
 .p-size-notice:hover:not(:disabled) { background: color-mix(in srgb, var(--amber) calc(26% * var(--tint-scale)), var(--surface-raised)); }
 
 /* 새 세션 크기를 어림할 때 잠깐 놓는 보이지 않는 세션 화면 틀(PhoneApp measureTerminalSlot). */

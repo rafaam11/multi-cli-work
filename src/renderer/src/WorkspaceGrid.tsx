@@ -2,10 +2,12 @@ import type { AgentView } from "@shared/agent-types";
 import { SHIFT_ENTER_BYTES } from "@shared/agent-types";
 import type { TerminalSessionView } from "@shared/api-types";
 import type { FileExplorerTarget } from "@shared/file-explorer-types";
+import { sameController, type HumanController, type SessionControlHolder } from "@shared/session-control";
 import type { TerminalSettings } from "@shared/settings-types";
 import type { SessionIndicators } from "@shared/terminal-types";
 import { Plus, X } from "lucide-react";
 import { useContext, useState, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from "react";
+import { ControlBand } from "./ControlBand";
 import { canSplitColumn, columnOfSlot, type GridLayout } from "./grid-layouts";
 import type { PaneContext } from "./pane-context";
 import { DocumentPaneIcon, paneContentId, type PaneContent } from "./pane-items";
@@ -39,6 +41,9 @@ interface WorkspaceGridProps {
   /** 세션 → 그 터미널 크기를 가진 원격 기기 이름. 이 PC가 가진 세션은 없다. */
   remoteSizeOwners?: Readonly<Record<string, string>>;
   onReclaimSize?(sessionId: string): void;
+  /** 세션 → 지금 입력하는 쪽. 이 PC가 아니면 패인에 띠를 띄운다. */
+  sessionControl?: Readonly<Record<string, SessionControlHolder>>;
+  onClaimControl?(sessionId: string): void;
   /** 세션 → 진행률·상태 칩. 아무것도 보이지 않는 세션은 없다. */
   sessionIndicators?: Readonly<Record<string, SessionIndicators>>;
   /**
@@ -92,6 +97,12 @@ interface WorkspaceGridProps {
   onCancelRename(): void;
 }
 
+const LOCAL: HumanController = { kind: "local" };
+
+function controlledElsewhere(holder: SessionControlHolder | undefined): boolean {
+  return holder !== undefined && !sameController(holder, LOCAL);
+}
+
 /** 이 세션이 일하는 레포. 도구 세션은 폴더 밖에서 돌아 레포가 없다. */
 function repoTargetOf(session: TerminalSessionView): FileExplorerTarget | null {
   if (session.projectId === null) return null;
@@ -122,6 +133,8 @@ export function WorkspaceGrid({
   isProjectMissing,
   remoteSizeOwners,
   onReclaimSize,
+  sessionControl,
+  onClaimControl,
   sessionIndicators,
   zoomedPaneId = null,
   onToggleZoom,
@@ -366,7 +379,8 @@ export function WorkspaceGrid({
               resumeBlocked={!session.tool && isProjectMissing(session.projectId)}
               repoTarget={isProjectMissing(session.projectId) ? null : repoTargetOf(session)}
               columnSplit={columnSplitFor(index)}
-              remoteSizeDevice={remoteSizeOwners?.[session.id] ?? null}
+              // 띠의 가져오기가 크기도 함께 가져온다. 버튼을 둘 보이지 않는다.
+              remoteSizeDevice={controlledElsewhere(sessionControl?.[session.id]) ? null : (remoteSizeOwners?.[session.id] ?? null)}
               onReclaimSize={() => onReclaimSize?.(session.id)}
               indicators={sessionIndicators?.[session.id]}
               zoomed={index === zoomedIndex}
@@ -381,6 +395,11 @@ export function WorkspaceGrid({
               onClearSlot={() => onClearSlot(index)}
               onRemove={() => onRemoveSession(session)}
               onContextMenu={(event) => onSessionContextMenu(session, event)}
+            />
+            <ControlBand
+              holder={sessionControl?.[session.id] ?? null}
+              self={LOCAL}
+              onClaim={() => onClaimControl?.(session.id)}
             />
             <TerminalPane
               session={session}

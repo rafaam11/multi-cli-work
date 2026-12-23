@@ -28,6 +28,8 @@ export function applySessionMessage(
       return sessions.map((session) => (session.id === message.sessionId ? { ...session, label: message.title } : session));
     case "exit":
       return sessions.map((session) => (session.id === message.sessionId ? { ...session, status: "exited" } : session));
+    case "control":
+      return sessions.map((session) => (session.id === message.sessionId ? { ...session, control: message.holder } : session));
     default:
       return sessions;
   }

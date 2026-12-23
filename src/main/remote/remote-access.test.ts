@@ -9,15 +9,17 @@ function setup(overrides: Partial<RemoteAccessOptions> = {}) {
   const start = vi.fn(async (options: { host: string; port: number }) => ({ host: options.host, port: options.port, close }));
   const devices = {
     hostId: vi.fn(async () => "host-1"),
-    list: vi.fn(async () => [{ deviceId: "d1", name: "폰", tokenHash: "x".repeat(64), createdAt: "c", lastSeenAt: null }]),
+    list: vi.fn(async () => [{ deviceId: "d1", name: "폰", tokenHash: "x".repeat(64), createdAt: "c", lastSeenAt: null, role: "control" as const }]),
     register: vi.fn(async () => ({
-      device: { deviceId: "d2", name: "폰", tokenHash: "", createdAt: "", lastSeenAt: null },
+      device: { deviceId: "d2", name: "폰", tokenHash: "", createdAt: "", lastSeenAt: null, role: "control" as const },
       token: "tok",
     })),
     revoke: vi.fn(async () => true),
+    setRole: vi.fn(async (_deviceId: string, _role: "control" | "view") => undefined),
   };
   const pairing = { issue: vi.fn(() => ({ code: "ABCD-EFGH", expiresAt: 1_000 })), consume: vi.fn(() => "ok" as const) };
-  const hub = { open: vi.fn(), disconnectDevice: vi.fn(), dispose: vi.fn() };
+  const hub = { open: vi.fn(), disconnectDevice: vi.fn(), setDeviceRole: vi.fn(), dispose: vi.fn() };
+  const releaseControl = vi.fn();
   const access = new RemoteAccess({
     hub,
     devices,
@@ -27,10 +29,11 @@ function setup(overrides: Partial<RemoteAccessOptions> = {}) {
     bindOverride: null,
     addresses: () => addresses,
     start: start as never,
+    releaseControl,
     retryMs: 20,
     ...overrides,
   });
-  return { access, start, close, devices, pairing, hub, setAddresses: (next: string[]) => (addresses = next) };
+  return { access, start, close, devices, pairing, hub, releaseControl, setAddresses: (next: string[]) => (addresses = next) };
 }
 
 afterEach(() => vi.useRealTimers());
@@ -126,8 +129,36 @@ describe("RemoteAccess", () => {
 
   it("lists devices without hashes and disconnects a revoked one", async () => {
     const { access, hub } = setup();
-    expect(await access.listDevices()).toEqual([{ deviceId: "d1", name: "폰", createdAt: "c", lastSeenAt: null }]);
+    expect(await access.listDevices()).toEqual([
+      { deviceId: "d1", name: "폰", createdAt: "c", lastSeenAt: null, role: "control" },
+    ]);
     await access.revokeDevice("d1");
     expect(hub.disconnectDevice).toHaveBeenCalledWith("d1");
+  });
+
+  it("saves a role before it reaches open connections", async () => {
+    const { access, devices, hub, releaseControl } = setup();
+    await access.setDeviceRole("d1", "control");
+    expect(devices.setRole).toHaveBeenCalledWith("d1", "control");
+    expect(hub.setDeviceRole).toHaveBeenCalledWith("d1", "control");
+    expect(devices.setRole.mock.invocationCallOrder[0]!).toBeLessThan(hub.setDeviceRole.mock.invocationCallOrder[0]!);
+    expect(releaseControl).not.toHaveBeenCalled();
+  });
+
+  it("leaves open connections alone when the role could not be saved", async () => {
+    const { access, devices, hub, releaseControl } = setup();
+    devices.setRole.mockRejectedValueOnce(new Error("disk full"));
+    await expect(access.setDeviceRole("d1", "view")).rejects.toThrow("disk full");
+    expect(hub.setDeviceRole).not.toHaveBeenCalled();
+    expect(releaseControl).not.toHaveBeenCalled();
+  });
+
+  it("releases what a device controls when it becomes view-only or is revoked", async () => {
+    const { access, releaseControl } = setup();
+    await access.setDeviceRole("d1", "view");
+    expect(releaseControl).toHaveBeenCalledWith("d1");
+    releaseControl.mockClear();
+    await access.revokeDevice("d1");
+    expect(releaseControl).toHaveBeenCalledWith("d1");
   });
 });

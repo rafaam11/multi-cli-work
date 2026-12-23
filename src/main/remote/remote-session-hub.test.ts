@@ -21,6 +21,8 @@ import type { RemoteFlowListener } from "./remote-flow-feed";
 import type { RemoteFlowSnapshot } from "../../shared/remote-flow-types";
 import type { RemoteAssistantSnapshot, RemoteSendResult } from "../../shared/remote-assistant-types";
 import { TerminalSizeArbiter } from "./size-arbiter";
+import { SessionControl } from "../session-control/session-control";
+import { CONTROL_REFUSED, VIEW_ONLY_REFUSED } from "../../shared/session-control";
 
 const view = (id: string, overrides: Partial<TerminalSessionView> = {}): TerminalSessionView => ({
   id,
@@ -75,7 +77,7 @@ function setup(attention?: MobileAttentionStore, flow?: RemoteHubFlowSource, ass
   };
   const devices = {
     verify: vi.fn(async (token: string) =>
-      token === "good" ? { deviceId: "phone", name: "폰", tokenHash: "", createdAt: "", lastSeenAt: null } : null,
+      token === "good" ? { deviceId: "phone", name: "폰", tokenHash: "", createdAt: "", lastSeenAt: null, role: "control" as const } : null,
     ),
     touch: vi.fn(async () => undefined),
   };
@@ -765,7 +767,7 @@ describe("RemoteSessionHub size ownership across connections", () => {
       projectName: vi.fn(async () => "Sample Project"),
     };
     const devices = {
-      verify: vi.fn(async () => ({ deviceId: "phone", name: "폰", tokenHash: "", createdAt: "", lastSeenAt: null })),
+      verify: vi.fn(async () => ({ deviceId: "phone", name: "폰", tokenHash: "", createdAt: "", lastSeenAt: null, role: "control" as const })),
       touch: vi.fn(async () => undefined),
     };
     const sizes = new TerminalSizeArbiter(vi.fn(async () => undefined));
@@ -1336,7 +1338,7 @@ describe("RemoteSessionHub card answers", () => {
     const t = await answering("awaiting-approval");
     t.devices.verify.mockImplementation(async (token: string) =>
       token === "good" || token === "other"
-        ? { deviceId: token === "good" ? "phone" : "tablet", name: token, tokenHash: "", createdAt: "", lastSeenAt: null }
+        ? { deviceId: token === "good" ? "phone" : "tablet", name: token, tokenHash: "", createdAt: "", lastSeenAt: null, role: "control" as const }
         : null,
     );
     const otherSent: RemoteServerMessage[] = [];
@@ -1544,6 +1546,245 @@ describe("RemoteSessionHub mark-seen", () => {
     await vi.waitFor(() => expect(t.sent.some((m) => m.type === "seen" && m.sessionId === "s1")).toBe(true));
     expect(await attention.current("s1")).toEqual({ generation: 1, seenThrough: 1 });
     expect(markSeen).toHaveBeenCalledWith("s1");
+    t.hub.dispose();
+  });
+});
+
+describe("RemoteSessionHub control", () => {
+  const controls: SessionControl[] = [];
+  const dirs: string[] = [];
+  afterEach(async () => {
+    for (const control of controls.splice(0)) control.dispose();
+    await Promise.all(dirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  });
+
+  async function controlled(role: "control" | "view" = "control", attention?: MobileAttentionStore) {
+    const control = new SessionControl();
+    controls.push(control);
+    const assistants = { enabled: () => true, subscribe: vi.fn(() => () => undefined), send: vi.fn(async (): Promise<RemoteSendResult> => ({ ok: false, message: "x" })) };
+    const t = setup(attention, undefined, assistants, {
+      control,
+      deviceName: async (id) => (id === "phone" ? "폰" : null),
+      ...(attention ? { answers: { sleep: async () => undefined } } : {}),
+    });
+    const extra = { rename: vi.fn(async () => undefined), moveToShelf: vi.fn(async () => undefined) };
+    Object.assign(t.gateway, extra);
+    t.devices.verify.mockImplementation(async (token: string) =>
+      ({ deviceId: token === "good" ? "phone" : token, name: "폰", tokenHash: "", createdAt: "", lastSeenAt: null, role } as never));
+    t.gateway.attach.mockImplementation(async () => ({ session: view("s1"), replay: "", sequence: 0 }));
+    await t.hello();
+    await vi.waitFor(() => expect(t.sent.some((m) => m.type === "sessions")).toBe(true));
+    const send = async (message: object, handle = t.handle) => {
+      handle.receive(JSON.stringify(message));
+      await flush();
+      await flush();
+    };
+    const connect = async (token = "good") => {
+      const received: RemoteServerMessage[] = [];
+      const handle = t.hub.open({ send: (message) => received.push(message), close: vi.fn() });
+      await send({ type: "hello", token, protocolVersion: REMOTE_PROTOCOL_VERSION, mode: "ui" }, handle);
+      return { handle, received };
+    };
+    await send({ type: "attach", sessionId: "s1" });
+    return { ...t, ...extra, control, assistants, send, connect };
+  }
+
+  it("announces control-v1, the role, and who controls each session", async () => {
+    const t = await controlled();
+    expect(t.sent[0]).toMatchObject({ type: "welcome", role: "control", capabilities: expect.arrayContaining(["control-v1"]) });
+    expect(t.sent.find((m) => m.type === "sessions")).toMatchObject({ sessions: [{ id: "s1", control: null }] });
+    t.control.input("s1", { kind: "local" });
+    await t.send({ type: "list" });
+    expect(t.sent.filter((m) => m.type === "sessions").at(-1)).toMatchObject({ sessions: [{ control: { kind: "local" } }] });
+  });
+
+  it("says nothing about control without the control option", async () => {
+    const t = setup();
+    await t.hello();
+    expect(t.sent[0]).not.toHaveProperty("role");
+    expect(t.sent[0]).not.toHaveProperty("capabilities");
+    const list = t.sent.find((m) => m.type === "sessions") as { sessions: RemoteSessionSummary[] };
+    expect(list.sessions[0]).not.toHaveProperty("control");
+    t.hub.setDeviceRole("phone", "view");
+    expect(t.sent.some((m) => m.type === "role")).toBe(false);
+  });
+
+  it.each([
+    { type: "write", sessionId: "s1", data: "a" },
+    { type: "stop", sessionId: "s1" },
+    { type: "resume", sessionId: "s1" },
+    { type: "remove", sessionId: "s1" },
+    { type: "rename", sessionId: "s1", name: "이름" },
+    { type: "create", projectId: "p1", kind: "claude" },
+    { type: "shelf", sessionId: "s1", shelf: "hidden" },
+    { type: "claim-control", sessionId: "s1" },
+    { type: "assistants-send", requestId: "req-00001", run: "r", mail: {} },
+    { type: "answer", sessionId: "s1", generation: 1, action: "approve", pendingId: 1, requestId: "req-00001" },
+    { type: "answer", sessionId: "s1", generation: 1, action: "text", text: "a", requestId: "req-00001" },
+  ])("refuses $type from a view-only device", async (message) => {
+    const t = await controlled("view");
+    await t.send(message);
+    expect(t.sent.at(-1)).toEqual({ type: "error", code: "failed", message: VIEW_ONLY_REFUSED });
+    for (const change of [t.gateway.write, t.gateway.stop, t.gateway.resume, t.gateway.remove, t.gateway.create, t.rename, t.moveToShelf, t.assistants.send]) {
+      expect(change).not.toHaveBeenCalled();
+    }
+    expect(t.control.entries()).toEqual([]);
+  });
+
+  it.each([
+    { type: "write", sessionId: "s1", data: "\x1b[I" },
+    { type: "resize", sessionId: "s1", cols: 40, rows: 20 },
+    { type: "releaseSize", sessionId: "s1" },
+  ])("quietly drops automatic $type from a view-only device", async (message) => {
+    const t = await controlled("view");
+    const before = t.sent.length;
+    await t.send(message);
+    expect(t.sent).toHaveLength(before);
+    expect(t.gateway.write).not.toHaveBeenCalled();
+    expect(t.resize).not.toHaveBeenCalled();
+  });
+
+  it("lets a view-only device watch", async () => {
+    const t = await controlled("view");
+    expect(t.sent[0]).toMatchObject({ role: "view" });
+    expect(t.sent.some((m) => m.type === "attached")).toBe(true);
+    await t.send({ type: "catalog" });
+    expect(t.sent.at(-1)).toMatchObject({ type: "catalog" });
+  });
+
+  it("applies a role change to an open connection", async () => {
+    const t = await controlled();
+    await t.send({ type: "write", sessionId: "s1", data: "a" });
+    t.hub.setDeviceRole("phone", "view");
+    expect(t.sent.at(-1)).toEqual({ type: "role", role: "view" });
+    await t.send({ type: "write", sessionId: "s1", data: "b" });
+    expect(t.gateway.write).toHaveBeenCalledTimes(1);
+    expect(t.sent.at(-1)).toMatchObject({ type: "error", code: "failed" });
+  });
+
+  it("gives the sizes back when a device becomes view-only", async () => {
+    const t = await controlled();
+    t.gateway.list.mockReturnValue([view("s1"), view("s2")]);
+    await t.sizes.desktopResize("s1", 120, 40);
+    await t.sizes.desktopResize("s2", 100, 30);
+    await t.send({ type: "resize", sessionId: "s1", cols: 40, rows: 20 });
+    await t.send({ type: "attach", sessionId: "s2" });
+    await t.send({ type: "resize", sessionId: "s2", cols: 40, rows: 20 });
+    await t.send({ type: "detach", sessionId: "s2", keepSize: true });
+    expect(t.sizes.deviceOwned()).toHaveLength(2);
+    t.hub.setDeviceRole("tablet", "view");
+    await flush();
+    expect(t.sizes.deviceOwned()).toHaveLength(2);
+    t.hub.setDeviceRole("phone", "view");
+    await flush();
+    expect(t.sizes.deviceOwned()).toEqual([]);
+    expect(t.resize).toHaveBeenCalledWith("s1", 120, 40);
+    expect(t.resize).toHaveBeenCalledWith("s2", 100, 30);
+  });
+
+  it("refuses typing while the PC controls, until the phone claims it", async () => {
+    const t = await controlled();
+    const other = await t.connect("tablet");
+    t.control.input("s1", { kind: "local" });
+    await flush();
+    await t.send({ type: "write", sessionId: "s1", data: "a" });
+    expect(t.sent.at(-1)).toEqual({ type: "error", code: "controlled", message: CONTROL_REFUSED });
+    expect(t.gateway.write).not.toHaveBeenCalled();
+    await t.send({ type: "claim-control", sessionId: "s1" });
+    await t.send({ type: "write", sessionId: "s1", data: "a" });
+    expect(t.gateway.write).toHaveBeenCalledWith("s1", "a");
+    const news = { type: "control", sessionId: "s1", holder: { kind: "remote", deviceId: "phone", name: "폰" } };
+    expect(t.sent).toContainEqual(news);
+    expect(other.received).toContainEqual(news);
+  });
+
+  it("lets automatic replies and sizes through while the PC controls", async () => {
+    const t = await controlled();
+    t.control.input("s1", { kind: "local" });
+    await t.send({ type: "write", sessionId: "s1", data: "\x1b[I" });
+    await t.send({ type: "resize", sessionId: "s1", cols: 40, rows: 20 });
+    expect(t.gateway.write).toHaveBeenCalledWith("s1", "\x1b[I");
+    expect(t.resize).toHaveBeenCalled();
+    expect(t.control.holder("s1")).toEqual({ kind: "local" });
+  });
+
+  it.each([
+    { type: "stop", sessionId: "s1" },
+    { type: "resume", sessionId: "s1" },
+    { type: "remove", sessionId: "s1" },
+    { type: "rename", sessionId: "s1", name: "이름" },
+  ])("refuses $type while the PC controls and does not take control when free", async (message) => {
+    const t = await controlled();
+    if (message.type === "resume") t.gateway.list.mockReturnValue([view("s1", { status: "exited", pid: null })]);
+    const change = message.type === "rename" ? t.rename : t.gateway[message.type as "stop" | "resume" | "remove"];
+    t.control.input("s1", { kind: "local" });
+    await flush();
+    await t.send(message);
+    // Not "controlled": the client keeps that one quiet, and a menu action must say why it did nothing.
+    expect(t.sent.at(-1)).toEqual({ type: "error", code: "failed", message: CONTROL_REFUSED });
+    expect(change).not.toHaveBeenCalled();
+    t.control.forget("s1");
+    await t.send(message);
+    expect(change).toHaveBeenCalledTimes(1);
+    expect(t.control.holder("s1")).toBeNull();
+  });
+
+  it("does not take control by typing into a session it is not attached to or that has ended", async () => {
+    const t = await controlled();
+    await t.send({ type: "detach", sessionId: "s1" });
+    await t.send({ type: "write", sessionId: "s1", data: "a" });
+    expect(t.sent.at(-1)).toMatchObject({ code: "not-attached" });
+    await t.send({ type: "attach", sessionId: "s1" });
+    t.gateway.list.mockReturnValue([view("s1", { status: "exited", pid: null })]);
+    await t.send({ type: "write", sessionId: "s1", data: "a" });
+    await t.send({ type: "claim-control", sessionId: "s1" });
+    await t.send({ type: "claim-control", sessionId: "none" });
+    expect(t.control.entries()).toEqual([]);
+  });
+
+  it("keeps the phone's control across a short disconnect", async () => {
+    const t = await controlled();
+    await t.send({ type: "write", sessionId: "s1", data: "a" });
+    t.handle.closed();
+    await flush();
+    const again = await t.connect();
+    expect(again.received.find((m) => m.type === "sessions")).toMatchObject({
+      sessions: [{ control: { kind: "remote", deviceId: "phone", name: "폰" } }],
+    });
+  });
+
+  it("answers cards without control but needs it for text", async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-hub-control-"));
+    dirs.push(dir);
+    const attention = new MobileAttentionStore(path.join(dir, "attention.json"));
+    const t = await controlled("control", attention);
+    Object.assign(t.gateway, {
+      pending: () => ({ id: 1, tool: "Bash", summary: "npm test", answerable: true }),
+      settle: vi.fn(),
+      promptOpen: () => true,
+    });
+    const status = async (next: TerminalSessionView["status"]) => {
+      t.gateway.list.mockReturnValue([view("s1", { status: next })]);
+      t.emit({ type: "status", sessionId: "s1", status: next });
+      await vi.waitFor(() => expect(t.sent.at(-1)).toMatchObject({ type: "status", status: next }));
+      return (await attention.current("s1")).generation;
+    };
+    const answer = async (requestId: string, body: object) => {
+      await t.send({ type: "answer", sessionId: "s1", requestId, ...body });
+      await vi.waitFor(() => expect(t.sent.some((m) => m.type === "answered" && m.requestId === requestId)).toBe(true));
+      return t.sent.find((m) => m.type === "answered" && m.requestId === requestId);
+    };
+    t.control.input("s1", { kind: "local" });
+    await flush();
+    const approval = await status("awaiting-approval");
+    expect(await answer("req-00001", { generation: approval, action: "approve", pendingId: 1 })).toMatchObject({ result: "sent" });
+    expect(t.control.holder("s1")).toEqual({ kind: "local" });
+    await status("working");
+    const input = await status("awaiting-input");
+    const text = { generation: input, action: "text", text: "안녕" };
+    expect(await answer("req-00002", text)).toMatchObject({ result: "failed", message: CONTROL_REFUSED });
+    await t.send({ type: "claim-control", sessionId: "s1" });
+    expect(await answer("req-00003", text)).toMatchObject({ result: "sent" });
     t.hub.dispose();
   });
 });

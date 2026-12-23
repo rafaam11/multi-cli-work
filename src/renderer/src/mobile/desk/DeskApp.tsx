@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { RemoteSessionSummary, RemoteShelf, SizeOwner } from "@shared/remote-types";
+import { sameController, type HumanController } from "@shared/session-control";
+import { ControlBand } from "../../ControlBand";
 import { RemoteRoot, type RemoteConnection } from "../core/RemoteRoot";
 import type { SizeMode, TerminalGrid } from "../core/size-policy";
 import { startSize } from "../core/start-size";
@@ -80,6 +82,13 @@ function Desk({ connection }: { connection: RemoteConnection }) {
   const measuredRef = useRef<TerminalGrid | null>(null);
 
   const openSession = sessions.find((session) => session.id === openId) ?? null;
+  const viewOnly = connection.role === "view";
+  const self: HumanController = { kind: "remote", deviceId: connection.pairing.deviceId };
+  const control = openSession?.control ?? null;
+  /** 이 창의 입력이 들어가지 않는다 — 다른 쪽이 제어 중이거나 보기 전용 기기다. */
+  const blocked = viewOnly || (control !== null && !sameController(control, self));
+  // 보기만 하는 기기는 크기를 가져가지 않는다.
+  const pinned = prefs.pinned || viewOnly;
   /** 목록의 폴더 접힘 — 목록과 단축키가 같이 본다. */
   const folders = useFolderCollapse(connection.hostId);
   // "대기 N"과 지워진 세션의 다음 세션은 목록 순서를 따른다(숨김 제외).
@@ -91,7 +100,7 @@ function Desk({ connection }: { connection: RemoteConnection }) {
   const waiting = awaitingCount(visible, openId);
 
   const paneSize =
-    size && size.sessionId === openId ? size : { mode: prefs.pinned ? ("pinned" as const) : ("own" as const), owner: null };
+    size && size.sessionId === openId ? size : { mode: pinned ? ("pinned" as const) : ("own" as const), owner: null };
 
   useSessionViewing(client, bridge, openSession, state === "open" && openId !== null && readyId === openId, false, connection.seenCapable);
 
@@ -205,6 +214,11 @@ function Desk({ connection }: { connection: RemoteConnection }) {
     return () => clearInterval(timer);
   }, []);
 
+  // 새 세션 창을 연 채 보기 전용이 되면 닫는다 — 권한이 돌아와도 저절로 다시 뜨지 않는다.
+  useEffect(() => {
+    if (viewOnly) setNewSessionOpen(false);
+  }, [viewOnly]);
+
   const openNewSession = () => {
     connection.requestCatalog();
     setNewSessionOpen(true);
@@ -242,7 +256,7 @@ function Desk({ connection }: { connection: RemoteConnection }) {
         onJumpWaiting={jumpToWaiting}
         listCollapsed={prefs.listCollapsed}
         onToggleList={() => setPref("listCollapsed", !prefs.listCollapsed)}
-        onNewSession={openNewSession}
+        onNewSession={viewOnly ? undefined : openNewSession}
         leaveLabel={connection.leaveLabel}
         onLeave={connection.leave}
         onShowFlow={connection.flowCapable ? () => setFlowOpen(true) : undefined}
@@ -257,7 +271,9 @@ function Desk({ connection }: { connection: RemoteConnection }) {
           waitingOnly={false}
           now={now}
           onSelect={select}
-          onMoveShelf={(sessionId: string, shelf: RemoteShelf) => client.send({ type: "shelf", sessionId, shelf })}
+          onMoveShelf={
+            viewOnly ? undefined : (sessionId: string, shelf: RemoteShelf) => client.send({ type: "shelf", sessionId, shelf })
+          }
         />
       </aside>
       <main className="d-main" ref={mainRef}>
@@ -268,6 +284,8 @@ function Desk({ connection }: { connection: RemoteConnection }) {
             mode={paneSize.mode}
             owner={paneSize.owner}
             pinned={prefs.pinned}
+            viewOnly={viewOnly}
+            blocked={blocked}
             onClaim={() => {
               terminalRef.current?.claim();
               focusTerminal();
@@ -300,7 +318,8 @@ function Desk({ connection }: { connection: RemoteConnection }) {
               variant="desk"
               fontSize={prefs.fontSize}
               lineHeight={DESK_LINE_HEIGHT}
-              pinned={prefs.pinned}
+              pinned={pinned}
+              blocked={blocked}
               autoFocus
               onMode={(mode, owner) => setSize({ sessionId: openSession.id, mode, owner })}
               onMeasured={(grid) => {
@@ -312,11 +331,23 @@ function Desk({ connection }: { connection: RemoteConnection }) {
               }}
               onProgramCopy={copyFromProgram}
             />
+            <ControlBand
+              holder={control}
+              self={self}
+              viewOnly={viewOnly}
+              onClaim={() => {
+                client.send({ type: "claim-control", sessionId: openSession.id });
+                terminalRef.current?.claim();
+                focusTerminal();
+              }}
+            />
           </div>
         ) : (
           <p className="d-empty">
             {sessions.length === 0
-              ? "세션이 없습니다 — 머리줄의 +로 새 세션을 시작하세요"
+              ? viewOnly
+                ? "세션이 없습니다"
+                : "세션이 없습니다 — 머리줄의 +로 새 세션을 시작하세요"
               : prefs.listCollapsed
                 ? "목록을 펼쳐 세션을 고르세요"
                 : "왼쪽 목록에서 세션을 고르세요"}

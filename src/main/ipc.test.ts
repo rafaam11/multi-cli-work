@@ -8,6 +8,9 @@ import type { SlotViewsInput } from "../shared/api-types";
 import { DEFAULT_SETTINGS, type AppSettingsPatch } from "../shared/settings-types";
 import type { PcRootsInfo } from "../shared/pc-roots-types";
 import { registerMainIpc, type IpcRegistrar } from "./ipc";
+import { SessionControl } from "./session-control/session-control";
+import { viewOfControl } from "./session-control/control-events";
+import { CONTROL_REFUSED } from "../shared/session-control";
 import type { DeliveryRecord } from "../shared/delivery-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
 import { EMPTY_ASSISTANT_SNAPSHOT } from "../shared/assistant-types";
@@ -259,6 +262,7 @@ function setup(
     issuePairingCode: vi.fn(async () => ({ code: "ABCD-EFGH", expiresAt: "x", url: "u", pairUri: "p", installUrl: "i" })),
     listDevices: vi.fn(async () => []),
     revokeDevice: vi.fn(async (_deviceId: string) => undefined),
+    setDeviceRole: vi.fn(async (_deviceId: string, _role: "control" | "view") => undefined),
     publishMirror: vi.fn(),
   };
   const remoteHostsGateway = {
@@ -269,6 +273,13 @@ function setup(
     setNotify: vi.fn(async (_hostId: string, _notify: boolean) => undefined),
   };
   const humanInput = { note: vi.fn() };
+  const control = new SessionControl();
+  const controlGateway = {
+    input: vi.fn(control.input.bind(control)),
+    allows: vi.fn(control.allows.bind(control)),
+    claim: vi.fn(control.claim.bind(control)),
+    views: () => Promise.all(control.entries().map(([id, holder]) => viewOfControl(id, holder, async () => "내 폰"))),
+  };
   const sizesGateway = {
     desktopResize: vi.fn(async (_id: string, _cols: number, _rows: number) => undefined),
     desktopRepaint: vi.fn(async (_id: string) => undefined),
@@ -352,6 +363,7 @@ function setup(
     remoteHosts: remoteHostsGateway as never,
     sizes: sizesGateway,
     humanInput,
+    control: controlGateway,
     board,
     deliveries,
     indicators: { snapshot: () => [] },
@@ -371,6 +383,8 @@ function setup(
     remoteHostsGateway,
     sizesGateway,
     humanInput,
+    control,
+    controlGateway,
     projectService,
     settingsGateway,
     pcRootsInfo,
@@ -1278,6 +1292,11 @@ describe("main IPC boundary", () => {
     await handlers.get("remote:revoke-device")!({}, "d1");
     expect(remoteGateway.revokeDevice).toHaveBeenCalledWith("d1");
     expect(() => handlers.get("remote:revoke-device")!({}, "")).toThrow(/Device id/);
+    await handlers.get("remote:set-device-role")!({}, "d1", "view");
+    expect(remoteGateway.setDeviceRole).toHaveBeenCalledWith("d1", "view");
+    for (const role of ["admin", "", undefined]) {
+      expect(() => handlers.get("remote:set-device-role")!({}, "d1", role)).toThrow(/Device role/);
+    }
   });
 
   it("publishes the host mirror and rejects malformed snapshots", async () => {
@@ -1911,4 +1930,96 @@ it("forwards deliveries:send-all with optional sessionId and rejects empty sessi
   await h.handlers.get("deliveries:send-all")!({}, "session-1");
   expect(h.deliveries.sendAllNow).toHaveBeenCalledWith("session-1");
   expect(() => h.handlers.get("deliveries:send-all")!({}, "")).toThrow(/Session id/);
+});
+
+describe("session control", () => {
+  const phone = { kind: "remote", deviceId: "phone" } as const;
+  const sessions = (h: ReturnType<typeof setup>, ...list: Array<{ id: string; projectId?: string; status?: string }>) =>
+    h.coordinator.list.mockReturnValue(list.map((session) => ({ projectId: "project-1", status: "working", ...session })) as never);
+  const call = async (h: ReturnType<typeof setup>, channel: string, ...args: unknown[]) => h.handlers.get(channel)!({}, ...args);
+
+  it("refuses typing while a phone controls the session", async () => {
+    const h = setup();
+    sessions(h, { id: "s" });
+    h.control.input("s", phone);
+    await expect(call(h, "terminals:write", "s", "a")).rejects.toThrow(CONTROL_REFUSED);
+    expect(h.sizesGateway.desktopInput).not.toHaveBeenCalled();
+    expect(h.humanInput.note).not.toHaveBeenCalled();
+    expect(h.coordinator.write).not.toHaveBeenCalled();
+  });
+
+  it("lets the terminal's automatic replies through without moving control", async () => {
+    const h = setup();
+    sessions(h, { id: "s" });
+    h.control.input("s", phone);
+    await call(h, "terminals:write", "s", "\x1b[I");
+    expect(h.coordinator.write).toHaveBeenCalledWith("s", "\x1b[I");
+    expect(h.control.holder("s")).toEqual(phone);
+  });
+
+  it("takes free control by typing, but not on a session that has ended", async () => {
+    const h = setup();
+    sessions(h, { id: "s" }, { id: "done", status: "exited" });
+    await call(h, "terminals:write", "s", "a");
+    await call(h, "terminals:write", "done", "a");
+    expect(h.control.entries()).toEqual([["s", { kind: "local" }]]);
+  });
+
+  it.each([
+    ["terminals:stop", "stop", ["s"]],
+    ["terminals:resume", "resume", [{ sessionId: "s", cols: 80, rows: 24 }]],
+    ["terminals:remove", "remove", ["s"]],
+    ["terminals:rename", "rename", ["s", "이름"]],
+  ] as const)("runs %s only when nobody else controls the session", async (channel, method, args) => {
+    const h = setup();
+    sessions(h, { id: "s" });
+    h.control.input("s", phone);
+    await expect(call(h, channel, ...args)).rejects.toThrow(CONTROL_REFUSED);
+    expect(h.coordinator[method]).not.toHaveBeenCalled();
+    h.control.forget("s");
+    await call(h, channel, ...args);
+    expect(h.coordinator[method]).toHaveBeenCalledTimes(1);
+    expect(h.control.holder("s")).toBeNull();
+  });
+
+  it("removes nothing of a folder while a phone controls one of its sessions", async () => {
+    const h = setup();
+    sessions(h, { id: "a" }, { id: "b" }, { id: "other", projectId: "project-2" });
+    h.control.input("b", phone);
+    await expect(call(h, "projects:remove", "project-1")).rejects.toThrow(CONTROL_REFUSED);
+    expect(h.coordinator.removeProjectSessions).not.toHaveBeenCalled();
+    h.control.forget("b");
+    h.control.input("other", phone);
+    await call(h, "projects:remove", "project-1");
+    expect(h.coordinator.removeProjectSessions).toHaveBeenCalledWith("project-1");
+  });
+
+  it("claims control first and the size after it", async () => {
+    const h = setup();
+    sessions(h, { id: "s" });
+    h.control.input("s", phone);
+    h.sizesGateway.desktopInput.mockImplementationOnce(async () => {
+      expect(h.control.holder("s")).toEqual({ kind: "local" });
+      throw new Error("resize failed");
+    });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    await call(h, "terminals:claim-control", "s");
+    logged.mockRestore();
+    expect(h.sizesGateway.desktopInput).toHaveBeenCalledWith("s");
+    expect(h.control.holder("s")).toEqual({ kind: "local" });
+  });
+
+  it("does not claim a session that is missing or has ended", async () => {
+    const h = setup();
+    sessions(h, { id: "done", status: "exited" });
+    await expect(call(h, "terminals:claim-control", "none")).rejects.toThrow();
+    await expect(call(h, "terminals:claim-control", "done")).rejects.toThrow();
+    expect(h.control.entries()).toEqual([]);
+  });
+
+  it("lists who controls what", async () => {
+    const h = setup();
+    h.control.input("s", phone);
+    expect(await call(h, "terminals:controls")).toEqual([{ sessionId: "s", holder: { kind: "remote", deviceId: "phone", name: "내 폰" } }]);
+  });
 });

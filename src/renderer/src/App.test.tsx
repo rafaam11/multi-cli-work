@@ -450,6 +450,7 @@ function createApi(options?: {
       issuePairingCode: vi.fn(),
       listDevices: vi.fn().mockResolvedValue([]),
       revokeDevice: vi.fn().mockResolvedValue(undefined),
+      setDeviceRole: vi.fn().mockResolvedValue(undefined),
       publishMirror: vi.fn().mockResolvedValue(undefined),
     },
     remoteHosts: {
@@ -690,6 +691,9 @@ function createApi(options?: {
       sizeOwners: vi.fn().mockResolvedValue([]),
       onSizeOwner: vi.fn(() => () => undefined),
       reclaimSize: vi.fn().mockResolvedValue(undefined),
+      controls: vi.fn().mockResolvedValue([]),
+      onControl: vi.fn(() => () => undefined),
+      claimControl: vi.fn().mockResolvedValue(undefined),
       indicators: vi.fn().mockResolvedValue([]),
       onIndicators: vi.fn(() => () => undefined),
     },

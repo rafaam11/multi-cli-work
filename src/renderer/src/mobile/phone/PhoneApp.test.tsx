@@ -1129,3 +1129,86 @@ describe("PhoneApp embedded in the native app", () => {
     expect(attachedIds()).toEqual([]);
   });
 });
+
+describe("PhoneApp control", () => {
+  const CONTROL_WELCOME = { ...WELCOME, capabilities: ["control-v1", "assistants-v1"] };
+  const VIEW_WELCOME = { ...CONTROL_WELCOME, role: "view" };
+  const withS1 = (patch: Partial<RemoteSessionSummary>) =>
+    SESSIONS.map((session) => (session.id === "s1" ? { ...session, ...patch } : session));
+  const band = () => document.querySelector<HTMLElement>(".control-band");
+
+  it("shows the band instead of the size notice and takes control with the size", () => {
+    start("#session=s1", withS1({ control: { kind: "local" } }));
+    receive(CONTROL_WELCOME);
+    attached("s1", "desktop");
+    expect(band()).toHaveTextContent("PC에서 제어 중");
+    expect(screen.queryByRole("button", { name: /크기 사용 중/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "가져오기" }));
+    expect(socket().sent.map((message) => message.type).slice(-2)).toEqual(["claim-control", "resize"]);
+    receive({ type: "control", sessionId: "s1", holder: { kind: "remote", deviceId: "d", name: "폰" } });
+    expect(band()).toBeNull();
+  });
+
+  it("keeps the draft and turns sending off while someone else controls the session", () => {
+    start("#session=s1");
+    receive(CONTROL_WELCOME);
+    attached("s1");
+    fireEvent.click(composerButton());
+    const input = screen.getByRole("textbox", { name: "입력" });
+    fireEvent.change(input, { target: { value: "쓰던 글" } });
+    receive({ type: "control", sessionId: "s1", holder: { kind: "local" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(sentOf("write")).toEqual([]);
+    expect(input).toHaveValue("쓰던 글");
+    receive({ type: "control", sessionId: "s1", holder: null });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(sentOf("write")).toHaveLength(1);
+  });
+
+  it("hides the approval keys while someone else controls the session", () => {
+    start("#session=s1", withS1({ status: "awaiting-approval", control: { kind: "local" } }));
+    receive(CONTROL_WELCOME);
+    expect(screen.queryByRole("group", { name: "승인 키" })).toBeNull();
+    receive({ type: "control", sessionId: "s1", holder: null });
+    expect(screen.getByRole("group", { name: "승인 키" })).toBeInTheDocument();
+  });
+
+  it("only shows the session on a view-only device", () => {
+    start("#session=s1", withS1({ status: "awaiting-approval" }));
+    receive(VIEW_WELCOME);
+    attached("s1", "desktop");
+    expect(band()).toHaveTextContent("보기 전용");
+    expect(screen.queryByRole("button", { name: "가져오기" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "승인 키" })).toBeNull();
+    expect(within(bar()).queryByRole("button", { name: "입력" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "세션 메뉴" }));
+    const menu = within(screen.getByRole("dialog", { name: "세션 메뉴" }));
+    for (const name of ["이름 바꾸기", "중지", "재시작"]) expect(menu.queryByRole("button", { name })).toBeNull();
+    expect(menu.queryByRole("region", { name: "삭제" })).toBeNull();
+    expect(menu.queryByRole("switch", { name: /호스트 크기 유지/ })).toBeNull();
+    expect(menu.getByRole("button", { name: "글자 크게" })).toBeInTheDocument();
+    expect(sentOf("write")).toEqual([]);
+  });
+
+  it("offers neither a new session, the shelf nor mail on a view-only device", () => {
+    start();
+    receive(VIEW_WELCOME);
+    expect(screen.queryByRole("button", { name: "새 세션" })).toBeNull();
+    expect(list().querySelector(".sl-shelf")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "비서" }));
+    expect(screen.queryByRole("button", { name: "우편 쓰기" })).toBeNull();
+  });
+
+  it("closes the composer when the device becomes view-only", async () => {
+    start("#session=s1");
+    receive(CONTROL_WELCOME);
+    attached("s1");
+    fireEvent.click(composerButton());
+    receive({ type: "role", role: "view" });
+    expect(screen.queryByRole("textbox", { name: "입력" })).toBeNull();
+    await waitFor(() => expect(window.history.state).not.toEqual({ mcw: "composer" }));
+    receive({ type: "role", role: "control" });
+    expect(screen.queryByRole("textbox", { name: "입력" })).toBeNull();
+  });
+});

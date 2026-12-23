@@ -541,3 +541,72 @@ describe("DeskApp", () => {
     expect(searchHarness.calls.at(-1)).toBe("clear");
   });
 });
+
+describe("DeskApp control", () => {
+  const CONTROL_WELCOME = { ...WELCOME, capabilities: ["control-v1"] };
+  const VIEW_WELCOME = { ...CONTROL_WELCOME, role: "view" };
+  const byDesktop: RemoteSessionSummary[] = SESSIONS.map((session) =>
+    session.id === "s1" ? { ...session, control: { kind: "local" } } : session,
+  );
+  const types = () => socket().sent.map((message) => message.type);
+  const band = () => document.querySelector<HTMLElement>(".control-band");
+  /** 지난 화면을 다 그릴 때까지의 입력은 원래 버려진다 — 그 뒤에 눌러야 막힌 것을 확인할 수 있다. */
+  const replayDrawn = () => act(async () => {});
+
+  it("shows who controls the session and takes it back with its size", async () => {
+    start("#session=s1", byDesktop);
+    receive(CONTROL_WELCOME);
+    attached("s1");
+    await replayDrawn();
+    expect(band()).toHaveTextContent("PC에서 제어 중");
+    // 띠가 크기까지 가져오므로 크기 안내를 겹쳐 보이지 않는다.
+    expect(screen.queryByRole("button", { name: /크기 사용 중/ })).toBeNull();
+    act(() => terminals.at(-1)!.emitData("a"));
+    expect(sentOf("write")).toEqual([]);
+    expect(sentOf("resize")).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "가져오기" }));
+    expect(types().slice(-2)).toEqual(["claim-control", "resize"]);
+    expect(sentOf("claim-control")).toEqual([{ type: "claim-control", sessionId: "s1" }]);
+    receive({ type: "control", sessionId: "s1", holder: { kind: "remote", deviceId: "d", name: "노트북" } });
+    expect(band()).toBeNull();
+    act(() => terminals.at(-1)!.emitData("a"));
+    expect(sentOf("write")).toHaveLength(1);
+  });
+
+  it("only shows sessions on a view-only device", async () => {
+    start("#session=s1");
+    receive(VIEW_WELCOME);
+    attached("s1");
+    await replayDrawn();
+    expect(band()).toHaveTextContent("보기 전용");
+    expect(screen.queryByRole("button", { name: "가져오기" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "새 세션" })).toBeNull();
+    expect(list().querySelector(".sl-shelf")).toBeNull();
+    const menu = within(paneMenu());
+    expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["경로 복사"]);
+    fireEvent.doubleClick(document.querySelector(".d-pane-name")!);
+    expect(screen.queryByRole("textbox", { name: "세션 이름" })).toBeNull();
+    act(() => terminals.at(-1)!.emitData("a"));
+    expect(sentOf("write")).toEqual([]);
+    // 다른 세션을 여는 것은 된다.
+    fireEvent.click(row("테스트"));
+    expect(attachedIds().at(-1)).toBe("s2");
+  });
+
+  it("follows a role change while connected", () => {
+    start("#session=s1");
+    receive(CONTROL_WELCOME);
+    attached("s1");
+    fireEvent.click(screen.getByRole("button", { name: "새 세션" }));
+    expect(screen.getByRole("dialog", { name: "새 세션" })).toBeInTheDocument();
+    receive({ type: "role", role: "view" });
+    expect(screen.queryByRole("dialog", { name: "새 세션" })).toBeNull();
+    expect(band()).toHaveTextContent("보기 전용");
+    receive({ type: "role", role: "control" });
+    expect(band()).toBeNull();
+    // 저절로 다시 열리지 않는다.
+    expect(screen.queryByRole("dialog", { name: "새 세션" })).toBeNull();
+    expect(screen.getByRole("button", { name: "새 세션" })).toBeInTheDocument();
+  });
+});

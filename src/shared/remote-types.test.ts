@@ -232,6 +232,14 @@ describe("choice and plan answers", () => {
   });
 });
 
+describe("claim-control", () => {
+  it("needs a session id", () => {
+    expect(parseRemoteClientMessage('{"type":"claim-control","sessionId":"s"}')).toEqual({ type: "claim-control", sessionId: "s" });
+    expect(parseRemoteClientMessage('{"type":"claim-control","sessionId":""}')).toBeNull();
+    expect(parseRemoteClientMessage('{"type":"claim-control"}')).toBeNull();
+  });
+});
+
 describe("parseRemoteQuestions", () => {
   const question = (extra: Record<string, unknown> = {}) => ({
     question: "Pick a color", header: "Color", multiSelect: false,

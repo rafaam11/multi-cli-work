@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from
 import { encodeComposerInput, phoneQuickKeys } from "../terminal-input";
 
 export interface ComposerPanelProps {
+  /** 다른 쪽이 제어 중이다. 쓰던 글은 두고 보내기와 키만 끈다. */
+  disabled?: boolean;
   /** 키 줄의 키나 입력창 내용 — TerminalViewHandle.send로 간다(양보 중이면 크기를 먼저 가져온다). */
   onSend(data: string): void;
   onClose(): void;
@@ -18,7 +20,7 @@ const keepFocus = (event: MouseEvent) => event.preventDefault();
  * 않는다(PhoneApp이 TerminalView를 얼린다) — 패널과 키보드가 가린 높이로 PTY를 줄이지 않게.
  * Enter는 보내기, Shift+Enter는 줄바꿈이고, 여러 줄은 bracketed paste로 한 번에 간다(encodeComposerInput).
  */
-export function ComposerPanel({ onSend, onClose }: ComposerPanelProps) {
+export function ComposerPanel({ disabled = false, onSend, onClose }: ComposerPanelProps) {
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -36,7 +38,7 @@ export function ComposerPanel({ onSend, onClose }: ComposerPanelProps) {
 
   const submit = () => {
     // 빈 Enter는 보내지 않는다 — 승인 프롬프트의 기본 선택을 고를 수 있다. Enter 키는 키 줄에 있다.
-    if (!draft) return;
+    if (!draft || disabled) return;
     onSend(encodeComposerInput(draft));
     setDraft("");
     if (inputRef.current) inputRef.current.style.height = "";
@@ -65,6 +67,7 @@ export function ComposerPanel({ onSend, onClose }: ComposerPanelProps) {
             key={key.ariaLabel}
             className="p-quick"
             aria-label={key.ariaLabel}
+            disabled={disabled}
             onMouseDown={keepFocus}
             onClick={() => onSend(key.data)}
           >
@@ -92,7 +95,7 @@ export function ComposerPanel({ onSend, onClose }: ComposerPanelProps) {
           }}
           onKeyDown={onKeyDown}
         />
-        <button type="submit" className="p-send" onMouseDown={keepFocus}>
+        <button type="submit" className="p-send" disabled={disabled} onMouseDown={keepFocus}>
           전송
         </button>
       </form>

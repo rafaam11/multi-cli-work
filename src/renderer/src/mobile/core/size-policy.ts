@@ -14,6 +14,8 @@ export interface SizePolicyOptions {
   pinned: boolean;
   /** 지금 터미널 영역에 들어가는 크기. 아직 잴 수 없으면 null. */
   measure(): TerminalGrid | null;
+  /** 다른 쪽이 세션을 제어 중이다. 그동안은 claim()으로만 크기를 가져온다. */
+  blocked?(): boolean;
   resize(size: TerminalGrid): void;
   release(): void;
   onChange(mode: SizeMode): void;
@@ -42,6 +44,8 @@ export function createSizePolicy(options: SizePolicyOptions): SizePolicy {
   let lastSent: TerminalGrid | null = null;
   /** 얼리기 전까지 마지막으로 잰 유효한 크기. */
   let lastMeasured: TerminalGrid | null = null;
+
+  const blocked = () => options.blocked?.() ?? false;
 
   const set = (next: SizeMode) => {
     if (mode === next) return;
@@ -76,7 +80,7 @@ export function createSizePolicy(options: SizePolicyOptions): SizePolicy {
     if (frozen) return;
     // 양보·유지 중에도 재어 둔다 — 얼린 채(입력 패널·키보드) 가져올 때 이 값을 보낸다. 보내는 것은 own일 때뿐이다.
     const size = measure();
-    if (!attachedOnce || mode !== "own" || !size) return;
+    if (!attachedOnce || mode !== "own" || !size || blocked()) return;
     if (lastSent && lastSent.cols === size.cols && lastSent.rows === size.rows) return;
     send(size);
   };
@@ -91,8 +95,9 @@ export function createSizePolicy(options: SizePolicyOptions): SizePolicy {
         if (owner === options.deviceId) options.release();
         return;
       }
-      if (first || owner === options.deviceId) set("own");
-      if (mode === "own") sendMeasured();
+      if (owner === options.deviceId || (first && !blocked())) set("own");
+      else if (first || blocked()) set("yielded");
+      if (mode === "own" && !blocked()) sendMeasured();
     },
 
     owner(owner) {
@@ -113,6 +118,10 @@ export function createSizePolicy(options: SizePolicyOptions): SizePolicy {
         set("pinned");
         lastSent = null;
         if (attachedOnce) options.release();
+        return;
+      }
+      if (blocked()) {
+        set("yielded");
         return;
       }
       set("own");

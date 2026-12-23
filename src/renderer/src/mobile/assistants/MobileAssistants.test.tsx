@@ -382,3 +382,14 @@ describe("MobileAssistants rooms", () => {
     expect(body.scrollTop).toBe(100);
   });
 });
+
+describe("MobileAssistants on a view-only device", () => {
+  it("reads mail but offers no way to write it", () => {
+    const view = render(<MobileAssistants {...props({ readOnly: true })} />);
+    expect(screen.queryByRole("button", { name: "우편 쓰기" })).toBeNull();
+    expect(region("보낸 일")).toBeInTheDocument();
+    // 쓰는 중에 권한이 바뀌었다.
+    view.rerender(<MobileAssistants {...props({ readOnly: true, page: "compose" })} />);
+    expect(screen.getByText("보기 전용 기기라 우편을 쓸 수 없습니다")).toBeInTheDocument();
+  });
+});

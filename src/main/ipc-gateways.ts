@@ -55,6 +55,7 @@ import type { LinearFlowSummary, LinearKeyStatus } from "../shared/linear-types"
 import type {
   RemoteAccessStatus,
   RemoteDeviceInfo,
+  RemoteDeviceRole,
   RemoteHostAddInput,
   RemoteHostView,
   RemoteMirror,
@@ -67,6 +68,8 @@ import type { WorkspaceSnapshot } from "../shared/workspace-types";
 import type { SharedWorktree, WorktreeWorkspaceSnapshot } from "../shared/worktree-types";
 import type { ProjectMetadataUpdate } from "./projects/project-service";
 import type { WorkProjectMetadataUpdate } from "./projects/work-project-service";
+import type { SessionControlView } from "../shared/session-control";
+import type { SessionControl } from "./session-control/session-control";
 
 /**
  * main 프로세스의 서비스들 가운데 IPC가 쓰는 부분. registerMainIpc가 이것들을 받아 채널을 단다 —
@@ -143,6 +146,7 @@ export interface RemoteGateway {
   issuePairingCode(): Promise<RemotePairingCode>;
   listDevices(): Promise<RemoteDeviceInfo[]>;
   revokeDevice(deviceId: string): Promise<void>;
+  setDeviceRole(deviceId: string, role: RemoteDeviceRole): Promise<void>;
   /** 메인 창이 보내는 테마·세션 이름. main은 들고 있다가 원격 화면들에 그대로 전한다. */
   publishMirror(mirror: RemoteMirror): void;
 }
@@ -168,6 +172,11 @@ export interface TerminalSizeGateway {
   /** 원격 기기가 크기를 가졌다면 데스크톱의 마지막 크기로 되찾는다. */
   desktopInput(sessionId: string): Promise<void>;
   deviceOwners(): Promise<TerminalSizeOwner[]>;
+}
+
+/** 세션마다 누가 제어하는가. 이 PC의 입력과 관리 명령이 여기서 허락을 받는다. */
+export interface SessionControlGateway extends Pick<SessionControl, "input" | "allows" | "claim"> {
+  views(): Promise<SessionControlView[]>;
 }
 
 /** The folder's team board, as the user sees and posts to it. */
@@ -361,6 +370,7 @@ export interface MainIpcDependencies {
   remoteHosts: RemoteHostsGateway;
   sizes: TerminalSizeGateway;
   humanInput: HumanInputGateway;
+  control: SessionControlGateway;
   board: BoardGateway;
   activity?: { list(sessionId?: string): import("../shared/activity-types").ProviderActivity[] };
   workbench?: Awaited<ReturnType<typeof import("./workbench/workbench-store").createWorkbenchStore>>;

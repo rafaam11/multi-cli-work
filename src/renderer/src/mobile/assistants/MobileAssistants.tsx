@@ -38,6 +38,8 @@ interface MobileAssistantsProps {
   snapshot: RemoteAssistantSnapshot | null;
   /** 지금 연결에서 목록을 받았다. 다시 붙은 직후의 옛 목록으로는 우편을 넣지 않는다. */
   ready: boolean;
+  /** 보기 전용 기기 — 읽기만 하고 우편을 쓰지 않는다. */
+  readOnly?: boolean;
   reconnecting: boolean;
   now: number;
   page: AssistantPage;
@@ -65,7 +67,7 @@ function mailboxProblem(snapshot: RemoteAssistantSnapshot | null): string | null
  * 승인 단추, 답장 칸, 폴더 경로는 없다. 쓰던 글은 compose-store에 있어 쪽을 오가도 남는다.
  */
 export function MobileAssistants(props: MobileAssistantsProps) {
-  const { snapshot, ready, reconnecting, now, page, room: roomId, send, noticeOf } = props;
+  const { snapshot, ready, readOnly = false, reconnecting, now, page, room: roomId, send, noticeOf } = props;
   const { onCompose, onOpenRoom, onOpenMail, onBack } = props;
   const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -98,7 +100,8 @@ export function MobileAssistants(props: MobileAssistantsProps) {
 
   const problem = mailboxProblem(snapshot);
   const status = reconnecting ? "PC와 다시 연결하는 중" : problem;
-  const waiting = status ?? (ready ? null : "불러오는 중");
+  const waiting =
+    status ?? (!ready ? "불러오는 중" : readOnly ? "보기 전용 기기라 우편을 쓸 수 없습니다" : null);
   const writable = waiting === null;
 
   const mails = snapshot?.mails;
@@ -128,7 +131,7 @@ export function MobileAssistants(props: MobileAssistantsProps) {
           <ArrowLeft size={18} aria-hidden="true" />
         </button>
         <h1>{page === "room" && room ? room.title : PAGE_TITLE[page]}</h1>
-        {page === "list" ? (
+        {page === "list" && !readOnly ? (
           <button type="button" className="ma-compose" disabled={problem !== null} onClick={onCompose}>
             우편 쓰기
           </button>

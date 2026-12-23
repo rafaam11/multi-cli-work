@@ -3,6 +3,7 @@ import type { TerminalSessionView } from "@shared/api-types";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "@shared/settings-types";
+import { CONTROL_REFUSED } from "@shared/session-control";
 import { sizeMarker } from "@shared/terminal-replay";
 import { TerminalPane } from "./TerminalPane";
 
@@ -30,6 +31,7 @@ const terminalHarness = vi.hoisted(() => ({
   fittedCols: 200,
   fittedRows: 50,
   keyHandler: null as ((event: KeyboardEvent) => boolean) | null,
+  type: (_data: string): void => undefined,
   searches: [] as string[],
   searchResult: true,
   focused: 0,
@@ -107,7 +109,8 @@ vi.mock("@xterm/xterm", () => ({
     getSelection() {
       return "";
     }
-    onData() {
+    onData(listener: (data: string) => void) {
+      terminalHarness.type = listener;
       return { dispose: () => undefined };
     }
     registerLinkProvider() {
@@ -607,6 +610,20 @@ describe("TerminalPane sized replay", () => {
     await settle();
 
     expect(window.multiCliWork.terminals.resize).toHaveBeenCalledWith(session.id, 200, 50);
+  });
+});
+
+describe("TerminalPane control", () => {
+  it("stays quiet when typing is refused for control, but reports any other failure", async () => {
+    const { onError } = renderPane();
+    const write = vi.mocked(window.multiCliWork.terminals.write);
+    write.mockRejectedValueOnce(new Error(`Error invoking remote method 'terminals:write': Error: ${CONTROL_REFUSED}`));
+    await act(async () => terminalHarness.type("a"));
+    expect(write).toHaveBeenCalledWith(session.id, "a");
+    expect(onError).not.toHaveBeenCalled();
+    write.mockRejectedValueOnce(new Error("worker gone"));
+    await act(async () => terminalHarness.type("b"));
+    expect(onError).toHaveBeenCalledWith("worker gone");
   });
 });
 

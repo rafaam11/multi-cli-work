@@ -17,6 +17,10 @@ interface PaneHeaderProps {
   mode: SizeMode;
   owner: SizeOwner | null;
   pinned: boolean;
+  /** 보기 전용 기기 — 세션을 바꾸는 조작을 두지 않는다. */
+  viewOnly?: boolean;
+  /** 입력이 막혀 있다. 크기도 제어권 띠에서 함께 가져오므로 크기 안내를 두지 않는다. */
+  blocked?: boolean;
   onClaim(): void;
   onPinned(on: boolean): void;
   onRename(name: string): void;
@@ -36,6 +40,8 @@ export function PaneHeader({
   mode,
   owner,
   pinned,
+  viewOnly = false,
+  blocked = false,
   onClaim,
   onPinned,
   onRename,
@@ -45,7 +51,8 @@ export function PaneHeader({
   onDone,
 }: PaneHeaderProps) {
   const running = session.status !== "exited" && session.status !== "error";
-  const [renaming, setRenaming] = useState<string | null>(null);
+  const [draftName, setRenaming] = useState<string | null>(null);
+  const renaming = viewOnly ? null : draftName;
   const [menuOpen, setMenuOpen] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [copied, setCopied] = useState<boolean | null>(null);
@@ -97,8 +104,8 @@ export function PaneHeader({
       ) : (
         <span
           className="d-pane-name"
-          title={`${session.label} — 두 번 눌러 이름 바꾸기`}
-          onDoubleClick={() => setRenaming(session.label)}
+          title={viewOnly ? session.label : `${session.label} — 두 번 눌러 이름 바꾸기`}
+          onDoubleClick={viewOnly ? undefined : () => setRenaming(session.label)}
         >
           {session.label}
         </span>
@@ -115,7 +122,7 @@ export function PaneHeader({
       </span>
       <span className={`m-status m-status-${session.status} d-pane-status`}>{statusLabels[session.status]}</span>
       <span className="d-pane-fill" />
-      {mode === "yielded" ? (
+      {mode === "yielded" && !blocked ? (
         <button type="button" className="d-size-notice" onClick={onClaim}>
           {owner === HOST_OWNER ? "호스트가 크기 사용 중 — 누르면 가져옴" : "다른 기기가 크기 사용 중 — 누르면 가져옴"}
         </button>
@@ -124,16 +131,19 @@ export function PaneHeader({
           호스트 크기 유지
         </span>
       ) : null}
+      {viewOnly && !session.cwd ? null : (
       <DeskMenu label="세션 메뉴" open={menuOpen} onOpenChange={setMenu}>
-        <DeskMenuItem
-          onSelect={() => {
-            // 키보드는 터미널이 아니라 이름 칸으로 간다(autoFocus).
-            setMenu(false);
-            setRenaming(session.label);
-          }}
-        >
-          이름 바꾸기
-        </DeskMenuItem>
+        {viewOnly ? null : (
+          <DeskMenuItem
+            onSelect={() => {
+              // 키보드는 터미널이 아니라 이름 칸으로 간다(autoFocus).
+              setMenu(false);
+              setRenaming(session.label);
+            }}
+          >
+            이름 바꾸기
+          </DeskMenuItem>
+        )}
         {session.cwd ? (
           <DeskMenuItem
             onSelect={() => setCopied(copyText(session.cwd!))}
@@ -142,27 +152,32 @@ export function PaneHeader({
             경로 복사
           </DeskMenuItem>
         ) : null}
-        <DeskMenuItem checked={pinned} onSelect={choose(() => onPinned(!pinned))}>
-          호스트 크기 유지
-        </DeskMenuItem>
-        <DeskMenuSeparator />
-        {running ? (
-          <DeskMenuItem onSelect={choose(onStop)}>중지</DeskMenuItem>
-        ) : (
-          <DeskMenuItem onSelect={choose(onResume)}>재시작</DeskMenuItem>
-        )}
-        <DeskMenuItem danger expanded={confirmingRemove} onSelect={() => setConfirmingRemove(true)}>
-          삭제
-        </DeskMenuItem>
-        {confirmingRemove ? (
-          <span className="d-menu-confirm">
-            <DeskMenuItem onSelect={() => setConfirmingRemove(false)}>취소</DeskMenuItem>
-            <DeskMenuItem danger onSelect={choose(onRemove)}>
-              정말 삭제
+        {viewOnly ? null : (
+          <>
+            <DeskMenuItem checked={pinned} onSelect={choose(() => onPinned(!pinned))}>
+              호스트 크기 유지
             </DeskMenuItem>
-          </span>
-        ) : null}
+            <DeskMenuSeparator />
+            {running ? (
+              <DeskMenuItem onSelect={choose(onStop)}>중지</DeskMenuItem>
+            ) : (
+              <DeskMenuItem onSelect={choose(onResume)}>재시작</DeskMenuItem>
+            )}
+            <DeskMenuItem danger expanded={confirmingRemove} onSelect={() => setConfirmingRemove(true)}>
+              삭제
+            </DeskMenuItem>
+            {confirmingRemove ? (
+              <span className="d-menu-confirm">
+                <DeskMenuItem onSelect={() => setConfirmingRemove(false)}>취소</DeskMenuItem>
+                <DeskMenuItem danger onSelect={choose(onRemove)}>
+                  정말 삭제
+                </DeskMenuItem>
+              </span>
+            ) : null}
+          </>
+        )}
       </DeskMenu>
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AppSettings } from "@shared/settings-types";
 import { REMOTE_PORT_RANGE } from "@shared/settings-types";
-import type { RemoteAccessStatus, RemoteDeviceInfo, RemotePairingCode } from "@shared/remote-types";
+import type { RemoteAccessStatus, RemoteDeviceInfo, RemoteDeviceRole, RemotePairingCode } from "@shared/remote-types";
 import QRCode from "qrcode";
 import { errorMessage } from "./ipc-error";
 import { RemoteHostsSettings } from "./RemoteHostsSettings";
@@ -30,6 +30,7 @@ export function RemoteSettings({ settings }: { settings: AppSettings }) {
   const [qr, setQr] = useState<{ pair: string; install: string } | null>(null);
   const [portDraft, setPortDraft] = useState(String(settings.remote.port));
   const [error, setError] = useState<string | null>(null);
+  const [savingRole, setSavingRole] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     Promise.all([window.multiCliWork.remote.status(), window.multiCliWork.remote.listDevices()])
@@ -77,6 +78,21 @@ export function RemoteSettings({ settings }: { settings: AppSettings }) {
       .revokeDevice(deviceId)
       .then(refresh)
       .catch((cause: unknown) => setError(errorMessage(cause)));
+  };
+
+  const changeRole = (device: RemoteDeviceInfo, role: RemoteDeviceRole) => {
+    const show = (next: RemoteDeviceRole) =>
+      setDevices((current) => current.map((item) => (item.deviceId === device.deviceId ? { ...item, role: next } : item)));
+    setError(null);
+    setSavingRole(device.deviceId);
+    show(role);
+    window.multiCliWork.remote
+      .setDeviceRole(device.deviceId, role)
+      .catch((cause: unknown) => {
+        show(device.role);
+        setError(errorMessage(cause));
+      })
+      .finally(() => setSavingRole(null));
   };
 
   const listening = status?.state === "listening";
@@ -157,18 +173,49 @@ export function RemoteSettings({ settings }: { settings: AppSettings }) {
           </p>
         </div>
       ) : null}
-      {devices.length === 0 ? <p className="settings-hint">페어링된 기기가 없습니다.</p> : null}
-      {devices.map((device) => (
-        <div className="settings-row" key={device.deviceId}>
-          <span>
-            {device.name}
-            <small className="settings-hint"> · {formatTime(device.lastSeenAt)}</small>
-          </span>
-          <button type="button" className="text-button compact" aria-label={`${device.name} 연결 해제`} onClick={() => revoke(device.deviceId)}>
-            연결 해제
-          </button>
-        </div>
-      ))}
+      {devices.length === 0 ? (
+        <p className="settings-hint">페어링된 기기가 없습니다.</p>
+      ) : (
+        <table className="settings-device-table" aria-label="페어링된 기기">
+          <thead>
+            <tr>
+              <th scope="col">기기</th>
+              <th scope="col">마지막 연결</th>
+              <th scope="col">권한</th>
+              <th scope="col" aria-label="연결 해제" />
+            </tr>
+          </thead>
+          <tbody>
+            {devices.map((device) => (
+              <tr key={device.deviceId}>
+                <td>{device.name}</td>
+                <td>{formatTime(device.lastSeenAt)}</td>
+                <td>
+                  <select
+                    aria-label={`${device.name} 권한`}
+                    value={device.role}
+                    disabled={savingRole !== null}
+                    onChange={(event) => changeRole(device, event.target.value as RemoteDeviceRole)}
+                  >
+                    <option value="control">제어 가능</option>
+                    <option value="view">보기 전용</option>
+                  </select>
+                </td>
+                <td>
+                  <button
+                    type="button"
+                    className="text-button compact"
+                    aria-label={`${device.name} 연결 해제`}
+                    onClick={() => revoke(device.deviceId)}
+                  >
+                    연결 해제
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
       {error ? <p className="settings-error">{error}</p> : null}
       <RemoteHostsSettings />
     </>

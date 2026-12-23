@@ -48,7 +48,8 @@ import {
   projectForPath,
 } from "./ipc-validation";
 import { assertNotReviewSession } from "./terminal/review-guard";
-import { isHumanTerminalInput } from "./terminal/human-input";
+import { isHumanTerminalInput } from "../shared/human-input";
+import { CONTROL_REFUSED } from "../shared/session-control";
 import { driveKindLabel, isDriveKind } from "../shared/drive-kind";
 import { findFolderTemplate } from "../shared/folder-template";
 import type { DriveAlignChoices } from "../shared/drive-types";
@@ -177,8 +178,19 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     );
     return workspaceSnapshot();
   });
+  const sessionRunning = (sessionId: string): boolean => {
+    const session = dependencies.coordinator.list().find((item) => item.id === sessionId);
+    return session !== undefined && session.status !== "exited" && session.status !== "error";
+  };
+  /** 다른 곳에서 제어 중인 세션의 관리 명령을 막는다. 제어권을 얻지는 않는다. */
+  const requireControl = (sessionId: string): string => {
+    if (!dependencies.control.allows(sessionId, { kind: "local" })) throw new Error(CONTROL_REFUSED);
+    return sessionId;
+  };
   ipc.handle("projects:remove", async (_event, projectId: unknown) => {
     const id = nonEmptyString(projectId, "Project id");
+    // 하나라도 다른 곳에서 제어 중이면 아무것도 지우지 않는다.
+    for (const session of dependencies.coordinator.list()) if (session.projectId === id) requireControl(session.id);
     // Sessions first: unregistering the folder before its sessions are torn down would strand
     // any surviving PTY with no UI left to reach it.
     await dependencies.coordinator.removeProjectSessions(id);
@@ -772,11 +784,14 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("terminals:write", async (_event, sessionId: unknown, data: unknown) => {
     if (typeof data !== "string") throw new Error("Terminal input must be a string");
     const id = nonEmptyString(sessionId, "Session id");
+    // 사람이 입력하면 비어 있는 제어권을 얻고, 다른 곳이 갖고 있으면 크기도 건드리지 않고 거절한다.
     // 폰이 이 세션의 크기를 가져갔다면 데스크톱이 입력하는 순간 되찾는다. 되찾기가 실패해도 입력은 보낸다.
     // xterm sends focus reports and its replies to terminal queries through onData as well. They
     // reach the PTY, but are not a person typing: reclaiming a phone's size or updating presence
     // here would make focus and every program's terminal query destructive.
     if (isHumanTerminalInput(data)) {
+      requireControl(id);
+      if (sessionRunning(id)) dependencies.control.input(id, { kind: "local" });
       await dependencies.sizes.desktopInput(id).catch((error) => console.error("Failed to reclaim terminal size", error));
       dependencies.humanInput.note(id, data);
     }
@@ -793,6 +808,13 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     dependencies.sizes.desktopRepaint(nonEmptyString(sessionId, "Session id")),
   );
   ipc.handle("terminals:size-owners", () => dependencies.sizes.deviceOwners());
+  ipc.handle("terminals:controls", () => dependencies.control.views());
+  ipc.handle("terminals:claim-control", async (_event, sessionId: unknown) => {
+    const id = nonEmptyString(sessionId, "Session id");
+    if (!sessionRunning(id)) throw new Error("실행 중인 세션이 아닙니다");
+    dependencies.control.claim(id, { kind: "local" });
+    await dependencies.sizes.desktopInput(id).catch((error) => console.error("Failed to reclaim terminal size", error));
+  });
   ipc.handle("terminals:indicators", () => dependencies.indicators.snapshot());
   ipc.handle("board:list", (_event, projectId: unknown) =>
     dependencies.board.list(nonEmptyString(projectId, "Project id")),
@@ -867,9 +889,13 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     dependencies.sizes.desktopInput(nonEmptyString(sessionId, "Session id")),
   );
   ipc.handle("terminals:stop", (_event, sessionId: unknown) =>
-    dependencies.coordinator.stop(nonEmptyString(sessionId, "Session id")),
+    dependencies.coordinator.stop(requireControl(nonEmptyString(sessionId, "Session id"))),
   );
-  ipc.handle("terminals:resume", (_event, input: unknown) => dependencies.coordinator.resume(validateResumeInput(input)));
+  ipc.handle("terminals:resume", (_event, input: unknown) => {
+    const value = validateResumeInput(input);
+    requireControl(value.sessionId);
+    return dependencies.coordinator.resume(value);
+  });
   ipc.handle("terminals:fork", async (_event, input: unknown) => {
     const value = exactObject(input, ["sourceSessionId", "name", "cols", "rows"], "Fork input");
     const sourceSessionId = nonEmptyString(value.sourceSessionId, "Source session id");
@@ -885,7 +911,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("terminals:remove", async (_event, sessionId: unknown) => {
     const id = nonEmptyString(sessionId, "Session id");
     assertNotReviewSession(await dependencies.github.activeReviews(), id);
-    return dependencies.coordinator.remove(id);
+    return dependencies.coordinator.remove(requireControl(id));
   });
   ipc.handle("terminals:export-log", async (_event, sessionId: unknown, fileLabel: unknown) => {
     const id = nonEmptyString(sessionId, "Session id");
@@ -904,7 +930,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("terminals:rename", async (_event, sessionId: unknown, name: unknown) => {
     if (name !== null && typeof name !== "string") throw new Error("Session name must be a string or null");
     if (typeof name === "string" && name.length > 120) throw new Error("Session name is too long");
-    return dependencies.coordinator.rename(nonEmptyString(sessionId, "Session id"), name);
+    return dependencies.coordinator.rename(requireControl(nonEmptyString(sessionId, "Session id")), name);
   });
   ipc.handle("terminals:select", async (_event, projectId: unknown, sessionId: unknown) => {
     if (projectId !== null && typeof projectId !== "string") throw new Error("Selected project id is invalid");
@@ -959,6 +985,10 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("remote:revoke-device", (_event, deviceId: unknown) =>
     dependencies.remote.revokeDevice(nonEmptyString(deviceId, "Device id")),
   );
+  ipc.handle("remote:set-device-role", (_event, deviceId: unknown, role: unknown) => {
+    if (role !== "control" && role !== "view") throw new Error("Device role is invalid");
+    return dependencies.remote.setDeviceRole(nonEmptyString(deviceId, "Device id"), role);
+  });
   ipc.handle("remote:publish-mirror", (_event, mirror: unknown) =>
     dependencies.remote.publishMirror(validateRemoteMirror(mirror)),
   );

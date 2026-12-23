@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { Ellipsis, Mail, PanelLeftClose, PanelLeftOpen, Plus, Waypoints } from "lucide-react";
 import type { RemoteSessionSummary, RemoteShelf, SizeOwner } from "@shared/remote-types";
+import { sameController, type HumanController } from "@shared/session-control";
+import { ControlBand } from "../../ControlBand";
 import { NEW_ROOM } from "../../orchestra/compose-store";
 import { MobileAssistants } from "../assistants/MobileAssistants";
 import { MAILBOX_OFF, useAssistantFeed } from "../assistants/use-assistant-feed";
@@ -132,6 +134,13 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
   const [pinching, setPinching] = useState(false);
 
   const openSession = sessions.find((session) => session.id === openId) ?? null;
+  const viewOnly = connection.role === "view";
+  const self: HumanController = { kind: "remote", deviceId: connection.pairing.deviceId };
+  const control = openSession?.control ?? null;
+  /** 이 화면의 입력이 들어가지 않는다 — 다른 쪽이 제어 중이거나 보기 전용 기기다. */
+  const blocked = viewOnly || (control !== null && !sameController(control, self));
+  // 보기만 하는 기기는 크기를 가져가지 않는다.
+  const keepsHostSize = pinned || viewOnly;
   // "대기 N"은 목록에 보이는 순서를 따른다(숨김 제외).
   const order = listOrder(sessions);
   const byId = new Map(sessions.map((session) => [session.id, session]));
@@ -139,7 +148,7 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
   const waiting = awaitingCount(visible, openId);
   const waitingAll = awaitingCount(visible, null);
   const sizeNow =
-    size && size.sessionId === openId ? size : { mode: pinned ? ("pinned" as const) : ("own" as const), owner: null };
+    size && size.sessionId === openId ? size : { mode: keepsHostSize ? ("pinned" as const) : ("own" as const), owner: null };
   /** 좁은 화면에서 세션 위로 덮는 목록. 세션이 없으면 목록이 첫 화면이라 서랍이 아니다. */
   const drawerShown = narrow && drawer.isOpen && openSession !== null;
   const collapsed = rail && railCollapsed;
@@ -196,6 +205,11 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
   useEffect(() => {
     if (rail && drawer.isOpen) drawer.close();
   }, [rail, drawer.isOpen, drawer.close]);
+
+  // 새 세션 시트나 입력 패널을 연 채 보기 전용이 되면 닫는다. 쌓인 순서대로 시트부터.
+  useEffect(() => {
+    if (viewOnly) newSheet.close(() => composer.close());
+  }, [viewOnly, newSheet.close, composer.close]);
 
   // 잰 격자는 그것을 잰 터미널과 배치에서만 맞다 — 터미널이 닫히거나(세션을 바꾸거나 떠남) 접고 펴면 버린다.
   // 남은 터미널은 새 자리에서 다시 재어 알린다. 정리(cleanup)는 새 터미널이 처음 재기 전에 돈다.
@@ -311,16 +325,18 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
                   {rail ? waitingAll : `대기 ${waitingAll}`}
                 </button>
               ) : null}
-              <button
-                type="button"
-                className="p-icon"
-                aria-label="새 세션"
-                aria-haspopup="dialog"
-                disabled={state !== "open"}
-                onClick={openNewSession}
-              >
-                <Plus size={16} aria-hidden="true" />
-              </button>
+              {viewOnly ? null : (
+                <button
+                  type="button"
+                  className="p-icon"
+                  aria-label="새 세션"
+                  aria-haspopup="dialog"
+                  disabled={state !== "open"}
+                  onClick={openNewSession}
+                >
+                  <Plus size={16} aria-hidden="true" />
+                </button>
+              )}
               {connection.flowCapable ? (
                 <button type="button" className="p-icon" aria-label="흐름 보기" aria-haspopup="dialog" onClick={() => fromList(flow.open)}>
                   <Waypoints size={16} aria-hidden="true" />
@@ -355,7 +371,11 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
               now={now}
               onSelect={open}
               // 레일(216px)에서는 숨기기 단추가 이름 자리를 먹는다 — 넓게 펼친 목록에서만 둔다.
-              onMoveShelf={rail ? undefined : (sessionId: string, shelf: RemoteShelf) => client.send({ type: "shelf", sessionId, shelf })}
+              onMoveShelf={
+                rail || viewOnly
+                  ? undefined
+                  : (sessionId: string, shelf: RemoteShelf) => client.send({ type: "shelf", sessionId, shelf })
+              }
             />
           </div>
           {drawerShown ? (
@@ -378,8 +398,9 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
                 variant="phone"
                 fontSize={fontSize}
                 lineHeight={PHONE_LINE_HEIGHT}
-                pinned={pinned}
+                pinned={keepsHostSize}
                 frozen={frozen}
+                blocked={blocked}
                 onPinch={pinchFont}
                 onMode={(mode, owner) => setSize({ sessionId: openSession.id, mode, owner })}
                 onMeasured={(grid) => {
@@ -392,7 +413,7 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
               />
             ) : (
               <p className="p-empty">
-                {embed
+                {embed || (viewOnly && sessions.length === 0)
                   ? "세션이 없습니다"
                   : sessions.length === 0
                   ? "세션이 없습니다 — 목록 위의 +로 새 세션을 시작하세요"
@@ -404,26 +425,42 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
             {/* 좁은 화면에서 세션이 없으면 본문이 숨으니, 이 줄은 세션 화면과 레일에서 보인다. */}
             {connectionText ? (
               <p className="p-line p-conn-line">{connectionText}</p>
+            ) : openSession && blocked ? (
+              // 크기도 함께 가져오므로 크기 안내 대신 이 띠만 둔다.
+              <ControlBand
+                holder={control}
+                self={self}
+                viewOnly={viewOnly}
+                onClaim={() => {
+                  client.send({ type: "claim-control", sessionId: openSession.id });
+                  terminalRef.current?.claim();
+                }}
+              />
             ) : sizeNotice ? (
               <button type="button" className="p-line p-size-notice" onClick={() => terminalRef.current?.claim()}>
                 {sizeNotice}
               </button>
             ) : null}
           </div>
-          {openSession && composer.isOpen ? (
-            <ComposerPanel onSend={(data) => terminalRef.current?.send(data)} onClose={() => composer.close()} />
+          {openSession && composer.isOpen && !viewOnly ? (
+            <ComposerPanel
+              disabled={blocked}
+              onSend={(data) => terminalRef.current?.send(data)}
+              onClose={() => composer.close()}
+            />
           ) : null}
           {openSession ? (
             <BottomBar
               session={openSession}
-              approval={openSession.status === "awaiting-approval"}
+              // 눌러도 들어가지 않는 승인 키는 두지 않는다.
+              approval={openSession.status === "awaiting-approval" && !blocked}
               showDrawerButton={narrow && !embed}
               // 끼워 넣은 터미널은 다른 세션으로 건너뛰지 않는다 — 고르는 일은 네이티브 화면이 한다.
               waiting={embed ? 0 : waiting}
               composerOpen={composer.isOpen}
               onDrawer={() => composer.close(drawer.open)}
               onJumpWaiting={jumpToWaiting}
-              onToggleComposer={() => (composer.isOpen ? composer.close() : composer.open())}
+              onToggleComposer={viewOnly ? undefined : () => (composer.isOpen ? composer.close() : composer.open())}
               onMenu={menu.open}
               onKey={(data) => terminalRef.current?.send(data)}
             />
@@ -449,6 +486,7 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
         <MobileAssistants
           snapshot={mailbox}
           ready={assistantFeed.ready}
+          readOnly={viewOnly}
           reconnecting={!online}
           now={now}
           page={pages.page}
@@ -465,6 +503,7 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
         <SessionMenu
           session={openSession}
           mode={sizeNow.mode}
+          viewOnly={viewOnly}
           onKeepHost={keepHost}
           fontSize={fontSize}
           onFont={(step) => changeFont(fontIndex + step)}
@@ -486,7 +525,7 @@ function Phone({ connection, embed }: { connection: RemoteConnection; embed: boo
           onClose={() => hostMenu.close()}
         />
       ) : null}
-      {newSheet.isOpen ? (
+      {newSheet.isOpen && !viewOnly ? (
         <BottomSheet label="새 세션" onClose={() => newSheet.close()}>
           <NewSessionForm variant="sheet" catalog={connection.catalog} onStart={startNewSession} onCancel={() => newSheet.close()} />
         </BottomSheet>

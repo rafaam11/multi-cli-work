@@ -28,6 +28,8 @@ export interface WorktreeServiceOptions {
   /** Removes stopped session records and logs after Git has deleted the worktree. */
   removeWorktreeSessions(worktreeId: string): Promise<void>;
   hasWorktreeSessions?(worktreeId: string): boolean | Promise<boolean>;
+  /** Throws when someone else controls one of the worktree's sessions; nothing is removed then. */
+  requireSessionControl?(worktreeId: string): void;
   idFactory(): string;
   now(): string;
 }
@@ -246,6 +248,7 @@ export class WorktreeService {
     if (!worktree) throw new Error(`Unknown worktree: ${worktreeId}`);
     const project = await this.options.getProject(worktree.projectId);
     if (!project) throw new Error(`Unknown project: ${worktree.projectId}`);
+    this.options.requireSessionControl?.(worktreeId);
     const listed = await listGitWorktrees(project.rootPath);
     const state = listed.find(
       (item) => normalizeWorkspacePath(item.path) === normalizeWorkspacePath(worktree.path),

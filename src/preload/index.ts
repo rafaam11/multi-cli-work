@@ -8,6 +8,7 @@ import type {
   WindowChromeState,
 } from "../shared/api-types";
 import type { RemoteHostView, RemoteShelf } from "../shared/remote-types";
+import type { SessionControlView } from "../shared/session-control";
 import type { SessionIndicatorsUpdate, TerminalEvent } from "../shared/terminal-types";
 import type { UsageSnapshot } from "../shared/usage-types";
 import type { RepoSyncSessionNotice } from "../shared/repo-sync-types";
@@ -297,6 +298,13 @@ const api: MultiCliWorkApi = {
       return () => ipcRenderer.removeListener("terminals:size-owner", handler);
     },
     reclaimSize: (sessionId) => ipcRenderer.invoke("terminals:reclaim-size", sessionId),
+    controls: () => ipcRenderer.invoke("terminals:controls"),
+    claimControl: (sessionId) => ipcRenderer.invoke("terminals:claim-control", sessionId),
+    onControl(listener) {
+      const handler = (_event: Electron.IpcRendererEvent, view: SessionControlView) => listener(view);
+      ipcRenderer.on("terminals:control", handler);
+      return () => ipcRenderer.removeListener("terminals:control", handler);
+    },
     indicators: () => ipcRenderer.invoke("terminals:indicators"),
     onIndicators(listener) {
       const handler = (_event: Electron.IpcRendererEvent, update: SessionIndicatorsUpdate) => listener(update);
@@ -394,6 +402,7 @@ const api: MultiCliWorkApi = {
     issuePairingCode: () => ipcRenderer.invoke("remote:issue-pairing-code"),
     listDevices: () => ipcRenderer.invoke("remote:list-devices"),
     revokeDevice: (deviceId) => ipcRenderer.invoke("remote:revoke-device", deviceId),
+    setDeviceRole: (deviceId, role) => ipcRenderer.invoke("remote:set-device-role", deviceId, role),
     publishMirror: (mirror) => ipcRenderer.invoke("remote:publish-mirror", mirror),
   },
   remoteHosts: {

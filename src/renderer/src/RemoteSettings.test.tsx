@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_SETTINGS } from "@shared/settings-types";
 import { RemoteSettings } from "./RemoteSettings";
@@ -8,6 +8,7 @@ const remote = {
   issuePairingCode: vi.fn(),
   listDevices: vi.fn(),
   revokeDevice: vi.fn(),
+  setDeviceRole: vi.fn(),
 };
 const update = vi.fn();
 
@@ -15,12 +16,13 @@ afterEach(cleanup);
 
 beforeEach(() => {
   remote.status.mockResolvedValue({ state: "listening", url: "http://100.64.0.9:47821/mobile/", port: 47821, message: null });
-  remote.listDevices.mockResolvedValue([{ deviceId: "d1", name: "내 폰", createdAt: "2026-09-30T00:00:00.000Z", lastSeenAt: null }]);
+  remote.listDevices.mockResolvedValue([{ deviceId: "d1", name: "내 폰", createdAt: "2026-09-30T00:00:00.000Z", lastSeenAt: null, role: "control" }]);
   remote.issuePairingCode.mockResolvedValue({ code: "ABCD-EFGH", expiresAt: "2026-09-30T00:05:00.000Z", url: "http://100.64.0.9:47821/mobile/",
     pairUri: "mcw://pair?host=100.64.0.9:47821&name=PC&code=ABCDEFGH&fp=h",
     installUrl: "http://100.64.0.9:47821/install",
   });
   remote.revokeDevice.mockResolvedValue(undefined);
+  remote.setDeviceRole.mockResolvedValue(undefined);
   update.mockResolvedValue(DEFAULT_SETTINGS);
   (window as unknown as { multiCliWork: unknown }).multiCliWork = {
     remote,
@@ -66,6 +68,41 @@ describe("RemoteSettings", () => {
     fireEvent.click(await screen.findByRole("button", { name: "내 폰 연결 해제" }));
     await waitFor(() => expect(remote.revokeDevice).toHaveBeenCalledWith("d1"));
     expect(remote.listDevices).toHaveBeenCalledTimes(2);
+  });
+
+  describe("device roles", () => {
+    beforeEach(() => {
+      remote.listDevices.mockResolvedValue([
+        { deviceId: "phone", name: "폰", createdAt: "2026-09-30T00:00:00.000Z", lastSeenAt: null, role: "control" },
+        { deviceId: "tablet", name: "태블릿", createdAt: "2026-09-30T00:00:00.000Z", lastSeenAt: null, role: "view" },
+      ]);
+    });
+
+    it("lists every device in one table", async () => {
+      render(<RemoteSettings settings={DEFAULT_SETTINGS} />);
+      const table = await screen.findByRole("table", { name: "페어링된 기기" });
+      expect(within(table).getAllByRole("row")).toHaveLength(3); // 머리글 + 기기 둘
+      expect(within(table).getByRole("combobox", { name: "폰 권한" })).toHaveDisplayValue("제어 가능");
+      expect(within(table).getByRole("combobox", { name: "태블릿 권한" })).toHaveDisplayValue("보기 전용");
+    });
+
+    it("makes a device view-only", async () => {
+      render(<RemoteSettings settings={DEFAULT_SETTINGS} />);
+      const select = await screen.findByRole("combobox", { name: "폰 권한" });
+      fireEvent.change(select, { target: { value: "view" } });
+      expect(remote.setDeviceRole).toHaveBeenCalledWith("phone", "view");
+      await waitFor(() => expect(select).toBeEnabled());
+      expect(select).toHaveDisplayValue("보기 전용");
+    });
+
+    it("puts the old role back and says why when saving fails", async () => {
+      remote.setDeviceRole.mockRejectedValue(new Error("저장하지 못했습니다"));
+      render(<RemoteSettings settings={DEFAULT_SETTINGS} />);
+      const select = await screen.findByRole("combobox", { name: "폰 권한" });
+      fireEvent.change(select, { target: { value: "view" } });
+      expect(await screen.findByText("저장하지 못했습니다")).toBeInTheDocument();
+      expect(select).toHaveDisplayValue("제어 가능");
+    });
   });
 
   it("rejects an out-of-range port without saving", async () => {

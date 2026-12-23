@@ -19,7 +19,8 @@ interface DeskHeaderProps {
   onJumpWaiting(): void;
   listCollapsed: boolean;
   onToggleList(): void;
-  onNewSession(): void;
+  /** 보기 전용 기기에는 없다. */
+  onNewSession?: () => void;
   leaveLabel: string;
   onLeave(): void;
   /** 호스트가 흐름 보기를 지원할 때만 — 없으면 메뉴에 항목을 두지 않는다. */
@@ -69,17 +70,19 @@ export function DeskHeader({
         >
           {listCollapsed ? <PanelLeftOpen size={14} aria-hidden="true" /> : <PanelLeftClose size={14} aria-hidden="true" />}
         </button>
-        <button
-          type="button"
-          className="d-icon"
-          aria-label="새 세션"
-          title="새 세션"
-          aria-haspopup="dialog"
-          disabled={state !== "open"}
-          onClick={onNewSession}
-        >
-          <Plus size={14} aria-hidden="true" />
-        </button>
+        {onNewSession ? (
+          <button
+            type="button"
+            className="d-icon"
+            aria-label="새 세션"
+            title="새 세션"
+            aria-haspopup="dialog"
+            disabled={state !== "open"}
+            onClick={onNewSession}
+          >
+            <Plus size={14} aria-hidden="true" />
+          </button>
+        ) : null}
         <DeskMenu label="호스트 메뉴" open={menuOpen} onOpenChange={setMenuOpen}>
           {onShowFlow ? (
             <DeskMenuItem

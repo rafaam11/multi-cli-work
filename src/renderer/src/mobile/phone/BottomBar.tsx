@@ -13,7 +13,8 @@ export interface BottomBarProps {
   composerOpen: boolean;
   onDrawer(): void;
   onJumpWaiting(): void;
-  onToggleComposer(): void;
+  /** 보기 전용 기기에는 없다. */
+  onToggleComposer?: () => void;
   onMenu(): void;
   onKey(data: string): void; // 승인 키 → TerminalViewHandle.send
 }
@@ -71,9 +72,11 @@ export function BottomBar({
             </button>
           ) : null}
           {/* 이름 "입력"은 title로 준다 — aria-label이면 입력 패널의 입력창(aria-label "입력")과 getByLabel이 겹친다. */}
-          <button type="button" className="p-bar-icon" title="입력" aria-pressed={composerOpen} onClick={onToggleComposer}>
-            <Keyboard size={16} aria-hidden="true" />
-          </button>
+          {onToggleComposer ? (
+            <button type="button" className="p-bar-icon" title="입력" aria-pressed={composerOpen} onClick={onToggleComposer}>
+              <Keyboard size={16} aria-hidden="true" />
+            </button>
+          ) : null}
         </>
       )}
       <button type="button" className="p-bar-icon" aria-label="세션 메뉴" aria-haspopup="dialog" onClick={onMenu}>

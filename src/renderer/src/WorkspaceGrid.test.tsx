@@ -221,6 +221,21 @@ describe("WorkspaceGrid", () => {
     expect(onReclaimSize).toHaveBeenCalledWith("session-1");
   });
 
+  it("shows the control band only on the session a phone controls, in place of the size notice", () => {
+    const onClaimControl = vi.fn();
+    renderGrid({
+      layout: layoutById("cols:1-1")!,
+      slots: [sessionSlot(makeSession("session-1")), sessionSlot(makeSession("session-2"))],
+      sessionControl: { "session-1": { kind: "remote", deviceId: "phone", name: "폰" }, "session-2": { kind: "local" } },
+      onClaimControl,
+      remoteSizeOwners: { "session-1": "폰" },
+    });
+    expect(screen.getAllByText("원격(폰)이 제어 중")).toHaveLength(1);
+    expect(screen.queryByRole("button", { name: "크기 되찾기" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "가져오기" }));
+    expect(onClaimControl).toHaveBeenCalledWith("session-1");
+  });
+
   it("shows no remote size notice while the desktop owns the size", () => {
     renderGrid();
     expect(screen.queryByRole("button", { name: "크기 되찾기" })).not.toBeInTheDocument();

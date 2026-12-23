@@ -31,6 +31,7 @@ beforeEach(() => {
       issuePairingCode: vi.fn(),
       listDevices: vi.fn().mockResolvedValue([]),
       revokeDevice: vi.fn(),
+      setDeviceRole: vi.fn(),
     },
     remoteHosts: { list: vi.fn().mockResolvedValue([]), onChanged: vi.fn(() => () => undefined) },
   } as unknown as MultiCliWorkApi;

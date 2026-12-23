@@ -14,6 +14,7 @@ import {
   type RemoteMirror,
   type RemoteServerMessage,
   type RemoteSessionSummary,
+  type RemoteDeviceRole,
   type RemoteAnswerResult,
   type RemotePending,
   type RemoteShelf,
@@ -22,6 +23,7 @@ import {
   type ShellRelease,
   clipText,
   REMOTE_ANSWER_CAPABILITY,
+  REMOTE_CONTROL_CAPABILITY,
   REMOTE_MARK_SEEN_CAPABILITY,
   REMOTE_PENDING_CAPABILITY,
   REMOTE_TURN_PREVIEW_MAX,
@@ -34,6 +36,10 @@ import { REMOTE_ASSISTANTS_CAPABILITY, type RemoteSendResult } from "../../share
 import { REMOTE_FLOW_CAPABILITY } from "../../shared/remote-flow-types";
 import type { RemoteAssistantFeed } from "./remote-assistant-feed";
 import type { RemoteFlowListener } from "./remote-flow-feed";
+import { isHumanTerminalInput } from "../../shared/human-input";
+import { CONTROL_REFUSED, VIEW_ONLY_REFUSED } from "../../shared/session-control";
+import { viewOfControl, watchControl } from "../session-control/control-events";
+import type { SessionControl } from "../session-control/session-control";
 
 /** 흐름 보기 피드(remote-flow-feed.ts). 없으면 호스트는 flow-v1을 알리지 않는다. */
 export interface RemoteHubFlowSource {
@@ -136,7 +142,49 @@ export interface RemoteHubOptions {
   assistants?: Pick<RemoteAssistantFeed, "enabled" | "subscribe" | "send">;
   /** 카드 답(answer). attention과 함께 있어야 answer-v1을 알린다 — 대기 세대로 지나간 답을 거른다. */
   answers?: { sleep?: (ms: number) => Promise<void> };
+  /** 세션 제어권. 없으면 control-v1을 알리지 않고 누가 입력하는지 가리지 않는다. */
+  control?: Pick<SessionControl, "input" | "allows" | "claim" | "holder" | "onChange">;
+  /** 제어하는 기기의 이름. */
+  deviceName?(deviceId: string): Promise<string | null>;
 }
+
+/**
+ * 명령이 요구하는 것. 새 명령을 더하면 여기에도 적어야 컴파일된다.
+ * - read: 보기 전용 기기도 한다.
+ * - input: 사람의 입력. 비어 있는 제어권을 얻고, 남이 제어 중이면 거절한다.
+ * - manage: 남이 제어 중이면 거절하지만 제어권을 얻지는 않는다.
+ * - act: 제어권과 상관없다. 보기 전용 기기만 거절한다.
+ * - automatic: 화면이 스스로 보내는 것. 보기 전용 기기의 것은 알리지 않고 버린다.
+ */
+type CommandAccess = "read" | "input" | "manage" | "act" | "automatic";
+
+const COMMAND_ACCESS: Record<RemoteClientMessage["type"], CommandAccess> = {
+  hello: "read",
+  list: "read",
+  attach: "read",
+  detach: "read",
+  seen: "read",
+  "mark-seen": "read",
+  catalog: "read",
+  turn: "read",
+  "flow-subscribe": "read",
+  "flow-unsubscribe": "read",
+  "assistants-subscribe": "read",
+  "assistants-unsubscribe": "read",
+  write: "input",
+  stop: "manage",
+  resume: "manage",
+  remove: "manage",
+  rename: "manage",
+  create: "act",
+  shelf: "act",
+  "assistants-send": "act",
+  "claim-control": "act",
+  // 카드 답은 제어권 없이 한다. 글 답(text)만 answer()가 입력처럼 다룬다.
+  answer: "act",
+  resize: "automatic",
+  releaseSize: "automatic",
+};
 
 interface AnswerOutcome {
   result: RemoteAnswerResult;
@@ -241,6 +289,14 @@ export class RemoteSessionHub {
         void this.ordered(async () => { await this.forward(event); }).catch(error => console.error("Mobile attention update failed", error));
       }),
       options.sizes.onChange((sessionId, state) => this.broadcastSize(sessionId, state)),
+      // 목록과 같은 줄에서 보내, 먼저 만들던 목록의 옛 제어권이 새 소식을 덮지 않게 한다.
+      ...(options.control
+        ? [watchControl({
+            control: options.control,
+            deviceName: this.deviceName,
+            send: ({ sessionId, holder }) => void this.ordered(async () => this.broadcast({ type: "control", sessionId, holder })),
+          })]
+        : []),
       ...(options.gateway.onShelvesChanged ? [options.gateway.onShelvesChanged(() => this.broadcastSessions())] : []),
       ...(options.gateway.onMirrorChanged ? [options.gateway.onMirrorChanged(() => this.broadcastMirror())] : []),
     ];
@@ -296,6 +352,21 @@ export class RemoteSessionHub {
     }
   }
 
+  /** 열려 있는 연결에도 새 역할을 바로 적용한다. */
+  setDeviceRole(deviceId: string, role: RemoteDeviceRole): void {
+    for (const client of this.clients) {
+      if (client.device?.deviceId !== deviceId) continue;
+      client.device = { ...client.device, role };
+      if (this.options.control && !client.closed) client.connection.send({ type: "role", role });
+      // 보기 전용은 크기를 바꿀 수 없으므로 쥐고 있던 크기도 돌려준다.
+      if (role === "view") {
+        for (const sessionId of [...client.attached, ...client.held]) {
+          void this.options.sizes.deviceRelease(deviceId, sessionId).catch(() => undefined);
+        }
+      }
+    }
+  }
+
   /** 턴 기록이나 승인 내용이 바뀌었다. 붙어 있는 화면에 목록을 다시 보낸다(1초 안의 알림은 하나로 모은다). */
   turnsChanged(): void {
     if (this.turnsTimer) return;
@@ -330,6 +401,7 @@ export class RemoteSessionHub {
       return;
     }
     const deviceId = client.device.deviceId;
+    if (!this.admits(client, client.device, message)) return;
     switch (message.type) {
       case "hello":
         return;
@@ -404,6 +476,11 @@ export class RemoteSessionHub {
         if (this.gone(client, message.sessionId) || !this.requireAttached(client, message.sessionId)) return;
         await this.options.sizes.deviceResize(deviceId, message.sessionId, message.cols, message.rows);
         return;
+      case "claim-control":
+        if (!this.options.control) throw new Error("이 호스트는 제어권을 지원하지 않습니다");
+        if (!this.isRunning(this.requireSession(message.sessionId))) throw new Error("이미 끝난 세션입니다");
+        this.options.control.claim(message.sessionId, { kind: "remote", deviceId });
+        return;
       case "releaseSize":
         await this.options.sizes.deviceRelease(deviceId, message.sessionId);
         return;
@@ -459,7 +536,7 @@ export class RemoteSessionHub {
         const key = `${deviceId} ${message.requestId}`;
         let outcome = this.answerResults.get(key);
         if (!outcome) {
-          outcome = this.answer(message);
+          outcome = this.answer(deviceId, message);
           this.answerResults.set(key, outcome);
           if (this.answerResults.size > ANSWER_MEMORY) this.answerResults.delete(this.answerResults.keys().next().value!);
         }
@@ -523,7 +600,7 @@ export class RemoteSessionHub {
    * 카드 답 하나. 판단은 상태 이벤트와 같은 줄(ordered)에서 해서, 폰이 본 대기가 아직 그대로일 때만 넣는다.
    * 허용·거절 키는 그 줄 안에서 넣고 상태를 옮긴다. 글 답은 넣기로 정한 뒤 줄 밖에서 넣는다(Enter 앞 대기).
    */
-  private async answer(message: Extract<RemoteClientMessage, { type: "answer" }>): Promise<AnswerOutcome> {
+  private async answer(deviceId: string, message: Extract<RemoteClientMessage, { type: "answer" }>): Promise<AnswerOutcome> {
     const { sessionId, generation, action } = message;
     const decision = await this.ordered(async (): Promise<AnswerOutcome | "text" | { keys: string[] }> => {
       const session = this.options.gateway.list().find((candidate) => candidate.id === sessionId);
@@ -533,6 +610,10 @@ export class RemoteSessionHub {
       if (action === "text") {
         // awaiting-input도 대화 상자일 수 있다 — 글과 Enter가 그 양식을 채워 내지 않게, 입력창이 열렸을 때만 넣는다.
         if (session.status !== "awaiting-input" || !this.options.gateway.promptOpen?.(sessionId)) return { result: "stale" };
+        // 세대를 쓰기 전에 본다. 거절된 답은 제어권을 가져온 뒤 다시 보낼 수 있어야 한다.
+        if (this.options.control && !this.options.control.input(sessionId, { kind: "remote", deviceId })) {
+          return { result: "failed", message: CONTROL_REFUSED };
+        }
         this.answeredGenerations.set(sessionId, generation);
         return "text";
       }
@@ -616,6 +697,37 @@ export class RemoteSessionHub {
     return null;
   }
 
+  /** 이 기기가 지금 이 명령을 해도 되는지. 안 되면 이유를 보내고(자동으로 온 것은 말없이) false. */
+  private admits(client: Client, device: RemoteDevice, message: RemoteClientMessage): boolean {
+    const access = message.type === "write" && !isHumanTerminalInput(message.data) ? "automatic" : COMMAND_ACCESS[message.type];
+    if (access === "read") return true;
+    if (device.role === "view") {
+      if (access !== "automatic") client.connection.send({ type: "error", code: "failed", message: VIEW_ONLY_REFUSED });
+      return false;
+    }
+    const { control } = this.options;
+    if (!control || (access !== "input" && access !== "manage") || !("sessionId" in message)) return true;
+    const { sessionId } = message;
+    // 붙지 않은 세션의 입력은 아래에서 거절한다. 여기서 제어권을 얻으면 안 된다.
+    if (access === "input" && !client.attached.has(sessionId)) return true;
+    const by = { kind: "remote", deviceId: device.deviceId } as const;
+    const session = this.options.gateway.list().find((candidate) => candidate.id === sessionId);
+    const takes = access === "input" && session !== undefined && this.isRunning(session);
+    if (takes ? control.input(sessionId, by) : control.allows(sessionId, by)) return true;
+    // 입력은 화면의 띠가 이유를 보여 준다. 메뉴로 한 일은 왜 안 됐는지 알려야 한다.
+    client.connection.send({ type: "error", code: access === "input" ? "controlled" : "failed", message: CONTROL_REFUSED });
+    return false;
+  }
+
+  /** 목록의 한 세션에 싣는 제어권자. */
+  private async controlOf(sessionId: string): Promise<Pick<RemoteSessionSummary, "control">> {
+    const { control } = this.options;
+    if (!control) return {};
+    return { control: (await viewOfControl(sessionId, control.holder(sessionId), this.deviceName)).holder };
+  }
+
+  private readonly deviceName = async (deviceId: string): Promise<string | null> => (await this.options.deviceName?.(deviceId)) ?? null;
+
   private stopFlow(client: Client): void {
     const unsubscribe = client.flowUnsubscribe;
     client.flowUnsubscribe = null;
@@ -669,6 +781,8 @@ export class RemoteSessionHub {
       protocolVersion: REMOTE_PROTOCOL_VERSION,
       shellLatest: this.options.shellLatest?.() ?? null,
       ...(this.capabilities().length > 0 ? { capabilities: this.capabilities() } : {}),
+      // hostId를 기다리는 사이 바뀌었을 수 있어 연결에 적힌 역할을 읽는다.
+      ...(this.options.control ? { role: client.device.role } : {}),
     });
     await this.ordered(async () => {
       const sessions = await this.summaries();
@@ -702,6 +816,7 @@ export class RemoteSessionHub {
       ...(this.options.gateway.turn ? [REMOTE_TURNS_CAPABILITY] : []),
       ...(this.options.gateway.pending ? [REMOTE_PENDING_CAPABILITY] : []),
       ...(this.options.answers && this.options.attention ? [REMOTE_ANSWER_CAPABILITY] : []),
+      ...(this.options.control ? [REMOTE_CONTROL_CAPABILITY] : []),
     ];
   }
 
@@ -754,6 +869,7 @@ export class RemoteSessionHub {
       ),
       ...this.extras(view),
       ...(this.options.attention ? { attention: await this.options.attention.observe(view.id, view.status, await this.options.gateway.isSessionViewed?.(view.id) ?? false) } : {}),
+      ...(await this.controlOf(view.id)),
     })));
   }
 
@@ -852,7 +968,7 @@ export class RemoteSessionHub {
         ])
           .then(async ([name, branch, root]) => {
             const attention = this.options.attention ? await this.options.attention.observe(event.session.id, event.session.status, await this.options.gateway.isSessionViewed?.(event.session.id) ?? false) : undefined;
-            this.broadcast({ type: event.type, session: { ...toSessionSummary(event.session, name, branch, this.options.gateway.hiddenSessionIds?.().has(event.session.id) ?? false, root), ...this.extras(event.session), ...(attention ? { attention } : {}) } });
+            this.broadcast({ type: event.type, session: { ...toSessionSummary(event.session, name, branch, this.options.gateway.hiddenSessionIds?.().has(event.session.id) ?? false, root), ...this.extras(event.session), ...(attention ? { attention } : {}), ...(await this.controlOf(event.session.id)) } });
           });
       }
       case "follow-up":

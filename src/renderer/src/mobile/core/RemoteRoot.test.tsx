@@ -220,3 +220,40 @@ describe("RemoteRoot", () => {
     expect(window.localStorage.getItem("mcw.remote.pairing")).toBeNull();
   });
 });
+
+describe("RemoteRoot control", () => {
+  const WELCOME = { type: "welcome", hostId: "h", hostName: "회사PC", deviceId: "d", protocolVersion: 1, shellLatest: null };
+  const receive = (message: unknown) => act(() => FakeSocket.last!.receive(message));
+
+  beforeEach(() => {
+    useShell({ unpaired: vi.fn(), backToHosts: vi.fn() });
+    renderRoot();
+    connect();
+  });
+
+  it("updates only the session named in a control message", () => {
+    receive({ type: "control", sessionId: "s1", holder: { kind: "local" } });
+    expect(latest!.sessions.map((session) => session.control ?? null)).toEqual([{ kind: "local" }, null]);
+    receive({ type: "control", sessionId: "s1", holder: null });
+    expect(latest!.sessions[0].control).toBeNull();
+  });
+
+  it("follows the role from welcome and role messages", () => {
+    expect(latest!.role).toBe("control");
+    receive({ ...WELCOME, role: "view" });
+    expect(latest!.role).toBe("view");
+    receive({ type: "role", role: "control" });
+    expect(latest!.role).toBe("control");
+  });
+
+  it("knows whether the host supports control", () => {
+    expect(latest!.controlCapable).toBe(false);
+    receive({ ...WELCOME, capabilities: ["control-v1"] });
+    expect(latest!.controlCapable).toBe(true);
+  });
+
+  it("does not raise a notice for a controlled refusal", () => {
+    receive({ type: "error", code: "controlled", message: "다른 곳에서 제어 중입니다." });
+    expect(screen.getByTestId("refusal").textContent).toBe("");
+  });
+});

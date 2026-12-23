@@ -7,6 +7,7 @@ import type { TerminalKind, TerminalStatus } from "./terminal-types";
 import type { SessionFollowUp } from "./follow-up";
 import type { RemoteAssistantSnapshot, RemoteSendResult } from "./remote-assistant-types";
 import type { RemoteFlowSignal, RemoteFlowSnapshot } from "./remote-flow-types";
+import type { SessionControlHolder } from "./session-control";
 
 /**
  * 버전 규칙. 호스트가 서빙하는 웹 UI와 호스트는 같은 빌드라 어긋날 일이 없다. 어긋날 수 있는 것은
@@ -53,6 +54,8 @@ export const REMOTE_PENDING_CAPABILITY = "pending-v1";
 export const REMOTE_ANSWER_CAPABILITY = "answer-v1";
 /** 붙지 않고도 읽음 처리를 호스트(PC 포함)와 동기화할 수 있다. */
 export const REMOTE_MARK_SEEN_CAPABILITY = "mark-seen-v1";
+/** 세션마다 누가 제어하는지 싣고, 제어권을 가져올 수 있다. */
+export const REMOTE_CONTROL_CAPABILITY = "control-v1";
 export const REMOTE_TURN_PREVIEW_MAX = 300;
 export const REMOTE_PENDING_SUMMARY_MAX = 500;
 export const REMOTE_ANSWER_TEXT_MAX = 4000;
@@ -181,6 +184,8 @@ export interface RemoteSessionSummary {
   turn?: RemoteTurnPreview;
   /** 승인 대기일 때만(pending-v1). */
   pending?: RemotePending;
+  /** 지금 제어하는 사람(control-v1). null이면 아무도 제어하지 않는다. */
+  control?: SessionControlHolder | null;
 }
 
 /** 호스트 메인 창의 두 선반. 세션은 둘 중 하나에만 있다. */
@@ -210,6 +215,8 @@ export type RemoteClientMessage =
   | { type: "write"; sessionId: string; data: string }
   | { type: "resize"; sessionId: string; cols: number; rows: number }
   | { type: "releaseSize"; sessionId: string }
+  // 다른 곳이 제어 중이어도 바로 넘겨받는다(control-v1).
+  | { type: "claim-control"; sessionId: string }
   // 세션 관리. 새 세션의 크기는 만드는 화면이 어림해 보낸다. 없으면 호스트 기본 크기로 띄운다.
   | { type: "catalog" }
   | { type: "create"; projectId: string; kind: TerminalKind; cols?: number; rows?: number }
@@ -253,7 +260,7 @@ export interface RemoteCatalog {
   agents: Array<{ id: string; label: string }>;
 }
 
-export type RemoteErrorCode = "bad-message" | "protocol" | "unauthorized" | "not-attached" | "failed";
+export type RemoteErrorCode = "bad-message" | "protocol" | "unauthorized" | "not-attached" | "failed" | "controlled";
 
 export type RemoteServerMessage =
   | {
@@ -264,8 +271,13 @@ export type RemoteServerMessage =
       protocolVersion: number;
       shellLatest: ShellRelease | null;
       capabilities?: string[];
+      /** 이 기기의 권한(control-v1). */
+      role?: RemoteDeviceRole;
     }
   | { type: "sessions"; sessions: RemoteSessionSummary[] }
+  | { type: "control"; sessionId: string; holder: SessionControlHolder | null }
+  // 연결 중에 이 기기의 권한이 바뀌었다.
+  | { type: "role"; role: RemoteDeviceRole }
   | {
       type: "attached";
       sessionId: string;
@@ -337,6 +349,8 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
         : null;
     case "list":
       return { type: "list" };
+    case "claim-control":
+      return text(value.sessionId) ? { type: "claim-control", sessionId: value.sessionId } : null;
     case "attach":
       return text(value.sessionId) ? { type: "attach", sessionId: value.sessionId } : null;
     case "detach":
@@ -457,11 +471,15 @@ export interface RemotePairingCode {
   installUrl: string;
 }
 
+/** 이 기기가 할 수 있는 일. `view`는 보기만 하고 아무것도 바꾸지 못한다. */
+export type RemoteDeviceRole = "control" | "view";
+
 export interface RemoteDeviceInfo {
   deviceId: string;
   name: string;
   createdAt: string;
   lastSeenAt: string | null;
+  role: RemoteDeviceRole;
 }
 
 /** POST /pair 성공 응답. */

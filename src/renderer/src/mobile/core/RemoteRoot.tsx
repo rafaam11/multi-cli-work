@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { RemoteCatalog, RemoteMirror, RemoteSessionSummary } from "@shared/remote-types";
+import {
+  REMOTE_CONTROL_CAPABILITY,
+  type RemoteCatalog,
+  type RemoteDeviceRole,
+  type RemoteMirror,
+  type RemoteSessionSummary,
+} from "@shared/remote-types";
 import { REMOTE_ASSISTANTS_CAPABILITY } from "@shared/remote-assistant-types";
 import { REMOTE_FLOW_CAPABILITY } from "@shared/remote-flow-types";
 import { setHostTheme } from "../color-scheme";
@@ -34,6 +40,10 @@ export interface RemoteConnection {
   flowCapable: boolean;
   /** 호스트가 비서 우편함(assistants-v1)을 보낼 수 있다. 아니면 비서 버튼을 숨긴다. */
   assistantsCapable: boolean;
+  /** 호스트가 제어권(control-v1)을 안다. 아니면 claim-control을 보내지 않는다. */
+  controlCapable: boolean;
+  /** 이 기기의 권한. 호스트가 알려 주지 않으면 control이다. */
+  role: RemoteDeviceRole;
   onStarted(listener: (sessionId: string) => void): () => void;
   leave(): void;
   leaveLabel: string;
@@ -59,6 +69,8 @@ export function RemoteRoot({ children }: { children(connection: RemoteConnection
   const [seenCapable, setSeenCapable] = useState(false);
   const [flowCapable, setFlowCapable] = useState(false);
   const [assistantsCapable, setAssistantsCapable] = useState(false);
+  const [controlCapable, setControlCapable] = useState(false);
+  const [role, setRole] = useState<RemoteDeviceRole>("control");
   const [catalog, setCatalog] = useState<RemoteCatalog | null>(null);
   /** 호스트가 거절한 이유 — 이미 끝난 세션, 지울 수 없는 세션 같은 것. */
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -82,12 +94,22 @@ export function RemoteRoot({ children }: { children(connection: RemoteConnection
         setSeenCapable(message.capabilities?.includes("session-seen-v1") ?? false);
         setFlowCapable(message.capabilities?.includes(REMOTE_FLOW_CAPABILITY) ?? false);
         setAssistantsCapable(message.capabilities?.includes(REMOTE_ASSISTANTS_CAPABILITY) ?? false);
+        setControlCapable(message.capabilities?.includes(REMOTE_CONTROL_CAPABILITY) ?? false);
+        setRole(message.role ?? "control");
+      } else if (message.type === "role") {
+        setRole(message.role);
       } else if (message.type === "catalog") setCatalog({ projects: message.projects, agents: message.agents });
       // 이 화면이 만들거나 다시 시작한 세션 — 어떻게 열지는 앱이 정한다.
       else if (message.type === "started") startedListeners.current.forEach((listener) => listener(message.sessionId));
       else if (message.type === "mirror") setMirror(message.mirror);
-      // 인증·버전 오류는 연결이 끊기며 따로 처리된다. 여기서는 요청이 거절된 이유만 보인다.
-      else if (message.type === "error" && message.code !== "unauthorized" && message.code !== "protocol") {
+      // 인증·버전 오류는 연결이 끊기며 따로 처리되고, 제어권 거절은 터미널 위의 띠가 이미 알린다.
+      // 여기서는 요청이 거절된 이유만 보인다.
+      else if (
+        message.type === "error" &&
+        message.code !== "unauthorized" &&
+        message.code !== "protocol" &&
+        message.code !== "controlled"
+      ) {
         setRefusal(message.message);
       }
     });
@@ -180,6 +202,8 @@ export function RemoteRoot({ children }: { children(connection: RemoteConnection
         seenCapable,
         flowCapable,
         assistantsCapable,
+        controlCapable,
+        role,
         onStarted,
         leave,
         leaveLabel: bridge ? "호스트 목록" : "연결 해제",

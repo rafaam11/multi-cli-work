@@ -25,6 +25,7 @@ import { findAgyConversation, readAgyConversationLink, readAgyTranscriptLink } f
 import { AGY_JK_MCP_SCRIPT_ENV, AGY_LINK_DIR_ENV, ensureAgyIntegration } from "./providers/agy-integration";
 import type { AgentsSnapshot, ProviderAvailability } from "../shared/api-types";
 import type { TerminalEvent } from "../shared/terminal-types";
+import { CONTROL_REFUSED } from "../shared/session-control";
 import { notificationsMuted, type AppSettings, type AppSettingsPatch, type NotifiableStatus } from "../shared/settings-types";
 import { agentsById, readAgentRegistry } from "./agents/agent-registry";
 import { openAgentRegistryForEditing } from "./agents/agent-registry-file";
@@ -179,6 +180,8 @@ import { createStatusSocket } from "./remote-client/status-socket";
 import { trayIconDataUrl } from "./tray-icon";
 import { SessionIndicatorTracker } from "./terminal/session-indicators";
 import { RemoteControlMonitor } from "./remote-control/remote-control-monitor";
+import { viewOfControl, watchControl } from "./session-control/control-events";
+import { SessionControl } from "./session-control/session-control";
 import { HumanInputTracker } from "./terminal/human-input-tracker";
 import { claudeUsageAllowed, fetchClaudeUsage, parseClaudeUsage, readClaudeCredentials } from "./usage/claude-usage";
 import { readCodexUsage } from "./usage/codex-usage";
@@ -419,6 +422,10 @@ export async function createDesktopRuntime(
     stopWorktreeSessions: (worktreeId) => coordinator.stopWorktreeSessions(worktreeId),
     removeWorktreeSessions: (worktreeId) => coordinator.removeWorktreeSessions(worktreeId),
     hasWorktreeSessions: (worktreeId) => coordinator.list().some((session) => session.worktreeId === worktreeId),
+    requireSessionControl: (worktreeId) => {
+      const sessions = coordinator.list().filter((session) => session.worktreeId === worktreeId);
+      if (!sessions.every((session) => sessionControl.allows(session.id, { kind: "local" }))) throw new Error(CONTROL_REFUSED);
+    },
     idFactory: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
   });
@@ -636,9 +643,15 @@ export async function createDesktopRuntime(
   // Only the desktop's and the phone's writes are a person typing; the delivery queue keeps out of
   // their way.
   const humanInput = new HumanInputTracker();
+  // 세션마다 지금 누가 입력하는가. 판정은 여기서만 하고 화면은 표시만 한다.
+  const sessionControl = new SessionControl();
   coordinator.onEvent((event) => {
+    if (event.type === "exit" || (event.type === "status" && (event.status === "exited" || event.status === "error"))) {
+      sessionControl.exited(event.sessionId);
+    }
     if (event.type !== "removed") return;
     humanInput.forget(event.sessionId);
+    sessionControl.forget(event.sessionId);
     void removeJkMcpConfig(jkMcpConfigDir, event.sessionId).catch(() => undefined);
   });
   const delivery = new DeliveryQueue({
@@ -882,6 +895,11 @@ export async function createDesktopRuntime(
     deviceName: remoteDeviceName,
     send: (owner) => sendToMainWindow(host.getMainWindow(), "terminals:size-owner", owner),
   });
+  watchControl({
+    control: sessionControl,
+    deviceName: remoteDeviceName,
+    send: (view) => sendToMainWindow(host.getMainWindow(), "terminals:control", view),
+  });
   // 원격 화면이 메인 창과 맞추는 테마·세션 이름. 메인 창 렌더러가 바뀔 때마다 보낸다.
   let remoteMirror: RemoteMirror | null = null;
   const remoteMirrorListeners = new Set<() => void>();
@@ -1023,6 +1041,8 @@ export async function createDesktopRuntime(
   const remoteHub = new RemoteSessionHub({
     flow: remoteFlow,
     answers: {},
+    control: sessionControl,
+    deviceName: remoteDeviceName,
     assistants: remoteAssistants,
     attention: new MobileAttentionStore(path.join(userData, "mobile-attention.json")),
     gateway: {
@@ -1106,6 +1126,7 @@ export async function createDesktopRuntime(
     bindOverride: process.env.MULTI_CLI_WORK_REMOTE_BIND ?? null,
     addresses: () => tailscaleAddresses(os.networkInterfaces()),
     shell: shellArtifact,
+    releaseControl: (deviceId) => sessionControl.releaseDevice(deviceId),
   });
   void remoteAccess.apply(settingsService.current().remote);
 
@@ -1332,6 +1353,7 @@ export async function createDesktopRuntime(
       issuePairingCode: () => remoteAccess.issuePairingCode(),
       listDevices: () => remoteAccess.listDevices(),
       revokeDevice: (deviceId) => remoteAccess.revokeDevice(deviceId),
+      setDeviceRole: (deviceId, role) => remoteAccess.setDeviceRole(deviceId, role),
       publishMirror: (mirror) => {
         remoteMirror = mirror;
         const window = liveMainWindow();
@@ -1355,6 +1377,12 @@ export async function createDesktopRuntime(
       setNotify: (hostId, notify) => remoteHosts.setNotify(hostId, notify),
     },
     indicators: { snapshot: () => indicators.snapshot() },
+    control: {
+      input: (sessionId, by) => sessionControl.input(sessionId, by),
+      allows: (sessionId, by) => sessionControl.allows(sessionId, by),
+      claim: (sessionId, by) => sessionControl.claim(sessionId, by),
+      views: () => Promise.all(sessionControl.entries().map(([sessionId, holder]) => viewOfControl(sessionId, holder, remoteDeviceName))),
+    },
     humanInput: {
       note: (sessionId, data) => {
         humanInput.note(sessionId, data);
@@ -1725,6 +1753,7 @@ export async function createDesktopRuntime(
     () => remoteWindows.closeAll(),
     () => gitGraphWindows.closeAll(),
     () => remoteAccess.dispose(),
+    () => sessionControl.dispose(),
     () => remoteFlow?.dispose(),
     () => duetWatcher.dispose(),
     () => mailbox.dispose(),

@@ -10,6 +10,8 @@ interface SessionMenuProps {
   session: RemoteSessionSummary;
   /** 터미널 크기 상태 — pinned면 "호스트 크기 유지"가 켜져 있다. */
   mode: SizeMode;
+  /** 보기 전용 기기 — 글자 크기와 경로 복사만 남긴다. */
+  viewOnly?: boolean;
   onKeepHost(on: boolean): void;
   fontSize: number;
   onFont(step: -1 | 1): void;
@@ -29,6 +31,7 @@ interface SessionMenuProps {
 export function SessionMenu({
   session,
   mode,
+  viewOnly = false,
   onKeepHost,
   fontSize,
   onFont,
@@ -61,20 +64,22 @@ export function SessionMenu({
 
       <section className="m-sheet-section" aria-label="보기">
         <h3 className="m-sheet-label">보기</h3>
-        <button
-          type="button"
-          className="m-sheet-item"
-          role="switch"
-          aria-checked={keepHost}
-          onClick={() => onKeepHost(!keepHost)}
-        >
-          <Monitor size={18} aria-hidden="true" />
-          <span className="m-sheet-item-text">
-            호스트 크기 유지
-            <small>켜면 호스트 크기 그대로 그리고 밀어 봅니다 · 끄면 이 화면에 맞춥니다</small>
-          </span>
-          <span className={keepHost ? "m-switch on" : "m-switch"} aria-hidden="true" />
-        </button>
+        {viewOnly ? null : (
+          <button
+            type="button"
+            className="m-sheet-item"
+            role="switch"
+            aria-checked={keepHost}
+            onClick={() => onKeepHost(!keepHost)}
+          >
+            <Monitor size={18} aria-hidden="true" />
+            <span className="m-sheet-item-text">
+              호스트 크기 유지
+              <small>켜면 호스트 크기 그대로 그리고 밀어 봅니다 · 끄면 이 화면에 맞춥니다</small>
+            </span>
+            <span className={keepHost ? "m-switch on" : "m-switch"} aria-hidden="true" />
+          </button>
+        )}
         <div className="m-sheet-item">
           <Type size={18} aria-hidden="true" />
           <span className="m-sheet-item-text">글자 크기</span>
@@ -90,9 +95,10 @@ export function SessionMenu({
         </div>
       </section>
 
+      {viewOnly && !session.cwd ? null : (
       <section className="m-sheet-section" aria-label="세션">
         <h3 className="m-sheet-label">세션</h3>
-        {onRename ? (
+        {onRename && !viewOnly ? (
           renaming === null ? (
             <button type="button" className="m-sheet-item" onClick={() => setRenaming(session.label)}>
               <Pencil size={18} aria-hidden="true" />
@@ -133,7 +139,7 @@ export function SessionMenu({
             </span>
           </button>
         ) : null}
-        {running ? (
+        {viewOnly ? null : running ? (
           <button type="button" className="m-sheet-item" onClick={onStop}>
             <CircleStop size={18} aria-hidden="true" />
             <span className="m-sheet-item-text">중지</span>
@@ -145,7 +151,9 @@ export function SessionMenu({
           </button>
         )}
       </section>
+      )}
 
+      {viewOnly ? null : (
       <section className="m-sheet-section" aria-label="삭제">
         <button
           type="button"
@@ -170,6 +178,7 @@ export function SessionMenu({
           </div>
         ) : null}
       </section>
+      )}
     </BottomSheet>
   );
 }

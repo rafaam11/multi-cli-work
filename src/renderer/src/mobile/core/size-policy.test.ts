@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createSizePolicy, type SizeMode, type TerminalGrid } from "./size-policy";
 
 function setup(pinned = false) {
+  let blocked = false;
   let grid: TerminalGrid | null = { cols: 100, rows: 30 };
   const resize = vi.fn();
   const release = vi.fn();
@@ -10,6 +11,7 @@ function setup(pinned = false) {
     deviceId: "phone",
     pinned,
     measure: () => grid,
+    blocked: () => blocked,
     resize,
     release,
     onChange: (mode) => modes.push(mode),
@@ -19,6 +21,9 @@ function setup(pinned = false) {
     resize,
     release,
     modes,
+    setBlocked: (next: boolean) => {
+      blocked = next;
+    },
     setGrid: (next: TerminalGrid | null) => {
       grid = next;
     },
@@ -257,5 +262,63 @@ describe("createSizePolicy", () => {
     policy.attached("desktop");
     expect(release).not.toHaveBeenCalled();
     expect(resize).not.toHaveBeenCalled();
+  });
+});
+
+describe("size policy while someone else controls the session", () => {
+  it("yields on the first attach instead of taking the size", () => {
+    const { policy, resize, setBlocked } = setup();
+    setBlocked(true);
+    policy.attached("desktop");
+    expect(policy.mode()).toBe("yielded");
+    expect(resize).not.toHaveBeenCalled();
+  });
+
+  it("does not follow the area even if this device still owns the size", () => {
+    const { policy, resize, setBlocked, setGrid } = setup();
+    policy.attached("phone");
+    resize.mockClear();
+    setBlocked(true);
+    setGrid({ cols: 80, rows: 20 });
+    policy.areaChanged();
+    policy.attached("phone");
+    expect(resize).not.toHaveBeenCalled();
+    setBlocked(false);
+    policy.areaChanged();
+    expect(resize).toHaveBeenCalledWith({ cols: 80, rows: 20 });
+  });
+
+  it("yields on a reattach when the size went to someone else while it was away", () => {
+    const { policy, resize, setBlocked, setGrid } = setup();
+    policy.attached("desktop");
+    expect(policy.mode()).toBe("own");
+    resize.mockClear();
+    setBlocked(true);
+    policy.attached("desktop");
+    expect(policy.mode()).toBe("yielded");
+    setBlocked(false);
+    setGrid({ cols: 80, rows: 20 });
+    policy.areaChanged();
+    expect(resize).not.toHaveBeenCalled();
+    policy.claim();
+    expect(resize).toHaveBeenCalledTimes(1);
+  });
+
+  it("yields without a resize when unpinned", () => {
+    const { policy, resize, setBlocked } = setup(true);
+    setBlocked(true);
+    policy.attached("desktop");
+    policy.pin(false);
+    expect(policy.mode()).toBe("yielded");
+    expect(resize).not.toHaveBeenCalled();
+  });
+
+  it("still takes the size on an explicit claim", () => {
+    const { policy, resize, setBlocked } = setup();
+    setBlocked(true);
+    policy.attached("desktop");
+    policy.claim();
+    expect(policy.mode()).toBe("own");
+    expect(resize).toHaveBeenCalledTimes(1);
   });
 });

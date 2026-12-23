@@ -49,6 +49,7 @@ function service(
   removeWorktreeSessions = vi.fn(async () => undefined),
   hasWorktreeSessions?: (id: string) => boolean | Promise<boolean>,
   stopWorktreeSessions = vi.fn(async () => undefined),
+  requireSessionControl?: (id: string) => void,
 ) {
   let nextId = 0;
   return {
@@ -60,6 +61,7 @@ function service(
       removeWorktreeSessions,
       stopWorktreeSessions,
       ...(hasWorktreeSessions ? { hasWorktreeSessions } : {}),
+      ...(requireSessionControl ? { requireSessionControl } : {}),
       idFactory: () => `worktree-${++nextId}`,
       now: () => "2026-07-13T01:00:00.000Z",
     }),
@@ -159,6 +161,19 @@ describe("worktree service against a real repo", { timeout: 30_000 }, () => {
     expect(removeWorktreeSessions).toHaveBeenCalledWith(created.id);
     await expect(fs.stat(created.path)).rejects.toThrow();
     expect((await readWorktreeRegistry({ registryPath })).worktrees).toEqual({});
+  });
+
+  it("touches nothing while someone else controls one of its sessions", async () => {
+    const refuse = vi.fn((_id: string) => { throw new Error("controlled elsewhere"); });
+    const { service: worktrees, stopWorktreeSessions, removeWorktreeSessions } = service(undefined, undefined, undefined, refuse);
+    const created = await discover(worktrees, "feature-controlled");
+
+    await expect(worktrees.remove(created.id, true)).rejects.toThrow("controlled elsewhere");
+
+    expect(refuse).toHaveBeenCalledWith(created.id);
+    expect(stopWorktreeSessions).not.toHaveBeenCalled();
+    expect(removeWorktreeSessions).not.toHaveBeenCalled();
+    await expect(fs.stat(created.path)).resolves.toBeDefined();
   });
 
   it("keeps sessions and the registry when git removal fails after processes stop", async () => {

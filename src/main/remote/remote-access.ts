@@ -1,5 +1,5 @@
 import type { RemoteSettings } from "../../shared/settings-types";
-import type { RemoteAccessStatus, RemoteDeviceInfo, RemotePairingCode } from "../../shared/remote-types";
+import type { RemoteAccessStatus, RemoteDeviceInfo, RemoteDeviceRole, RemotePairingCode } from "../../shared/remote-types";
 import type { RemoteDevice, RemoteDeviceStore } from "./device-store";
 import type { PairingCodes } from "./pairing-codes";
 import type { RemoteSessionHub } from "./remote-session-hub";
@@ -7,8 +7,8 @@ import type { ShellArtifact } from "./shell-artifact";
 import { startRemoteServer, type PairOutcome, type RunningRemoteServer } from "./remote-server";
 
 export interface RemoteAccessOptions {
-  hub: Pick<RemoteSessionHub, "open" | "disconnectDevice" | "dispose">;
-  devices: Pick<RemoteDeviceStore, "hostId" | "list" | "register" | "revoke">;
+  hub: Pick<RemoteSessionHub, "open" | "disconnectDevice" | "setDeviceRole" | "dispose">;
+  devices: Pick<RemoteDeviceStore, "hostId" | "list" | "register" | "revoke" | "setRole">;
   pairing: Pick<PairingCodes, "issue" | "consume">;
   rendererDir: string;
   hostName: string;
@@ -17,6 +17,8 @@ export interface RemoteAccessOptions {
   addresses(): string[];
   /** 설치본에 동봉된 셸 APK. 없으면 /install 페이지가 안내만 한다. */
   shell?: ShellArtifact | null;
+  /** 이 기기가 쥔 제어권을 모두 놓는다. */
+  releaseControl(deviceId: string): void;
   start?: typeof startRemoteServer;
   retryMs?: number;
 }
@@ -79,17 +81,26 @@ export class RemoteAccess {
   }
 
   async listDevices(): Promise<RemoteDeviceInfo[]> {
-    return (await this.options.devices.list()).map(({ deviceId, name, createdAt, lastSeenAt }: RemoteDevice) => ({
+    return (await this.options.devices.list()).map(({ deviceId, name, createdAt, lastSeenAt, role }: RemoteDevice) => ({
       deviceId,
       name,
       createdAt,
       lastSeenAt,
+      role,
     }));
   }
 
   async revokeDevice(deviceId: string): Promise<void> {
     await this.options.devices.revoke(deviceId);
     this.options.hub.disconnectDevice(deviceId);
+    this.options.releaseControl(deviceId);
+  }
+
+  async setDeviceRole(deviceId: string, role: RemoteDeviceRole): Promise<void> {
+    await this.options.devices.setRole(deviceId, role);
+    // 연결의 역할을 먼저 바꾼다. 놓은 제어권을 그 사이 입력으로 다시 잡지 못하게.
+    this.options.hub.setDeviceRole(deviceId, role);
+    if (role === "view") this.options.releaseControl(deviceId);
   }
 
   async dispose(): Promise<void> {

@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import type { RemoteDeviceRole } from "../../shared/remote-types";
 import { readJsonStore, updateJsonStore, type JsonStoreSpec } from "../storage/json-store";
 
 export interface RemoteDevice {
@@ -8,6 +9,7 @@ export interface RemoteDevice {
   tokenHash: string;
   createdAt: string;
   lastSeenAt: string | null;
+  role: RemoteDeviceRole;
 }
 
 interface RemoteDevicesFileV1 {
@@ -32,7 +34,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isDevice(value: unknown): value is RemoteDevice {
+function isDevice(value: unknown): value is Omit<RemoteDevice, "role"> & { role?: unknown } {
   return (
     isRecord(value) &&
     typeof value.deviceId === "string" &&
@@ -44,12 +46,17 @@ function isDevice(value: unknown): value is RemoteDevice {
   );
 }
 
+/** 역할이 생기기 전에 저장된 기기는 하던 대로 둔다. 모르는 값은 권한을 넓히지 않는 쪽으로 읽는다. */
+function parseRole(role: unknown): RemoteDeviceRole {
+  return role === undefined || role === "control" ? "control" : "view";
+}
+
 function parseDevicesFile(value: unknown): RemoteDevicesFileV1 {
   const raw = isRecord(value) ? value : {};
   return {
     version: 1,
     hostId: typeof raw.hostId === "string" ? raw.hostId : "",
-    devices: Array.isArray(raw.devices) ? raw.devices.filter(isDevice) : [],
+    devices: Array.isArray(raw.devices) ? raw.devices.filter(isDevice).map((device) => ({ ...device, role: parseRole(device.role) })) : [],
   };
 }
 
@@ -106,6 +113,7 @@ export class RemoteDeviceStore {
       tokenHash: hashToken(token),
       createdAt: this.deps.now(),
       lastSeenAt: null,
+      role: "control",
     };
     await updateJsonStore(spec, this.filePath, (file) => ({ ...file, devices: [...file.devices, device] }));
     return { device, token };
@@ -126,6 +134,18 @@ export class RemoteDeviceStore {
       ...file,
       devices: file.devices.map((device) => (device.deviceId === deviceId ? { ...device, lastSeenAt: now } : device)),
     }));
+  }
+
+  async setRole(deviceId: string, role: RemoteDeviceRole): Promise<void> {
+    await updateJsonStore(spec, this.filePath, (file) => {
+      if (!file.devices.some((device) => device.deviceId === deviceId)) {
+        throw new Error("기기를 찾을 수 없습니다");
+      }
+      return {
+        ...file,
+        devices: file.devices.map((device) => (device.deviceId === deviceId ? { ...device, role } : device)),
+      };
+    });
   }
 
   async revoke(deviceId: string): Promise<boolean> {

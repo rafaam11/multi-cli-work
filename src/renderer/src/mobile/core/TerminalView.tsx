@@ -3,6 +3,7 @@ import { SearchAddon } from "@xterm/addon-search";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { isHumanTerminalInput } from "@shared/human-input";
 import type { RemoteSessionSummary, SizeOwner } from "@shared/remote-types";
 import { DEFAULT_SETTINGS } from "@shared/settings-types";
 import { splitReplay } from "@shared/terminal-replay";
@@ -37,6 +38,8 @@ export interface TerminalViewProps {
   pinned: boolean;
   /** 입력 패널·키보드가 떠 있는 동안 측정을 멈춘다. */
   frozen?: boolean;
+  /** 다른 쪽이 제어 중이거나 보기 전용이다. 사람 입력을 보내지 않고 크기도 가져오지 않는다(handle.claim은 된다). */
+  blocked?: boolean;
   autoFocus?: boolean;
   /** 크기 상태나 크기를 쥔 쪽(마지막 attached·size의 sizeOwner, 아직 모르면 null)이 바뀔 때마다. */
   onMode?(mode: SizeMode, owner: SizeOwner | null): void;
@@ -84,7 +87,7 @@ const PROGRAM_COPY_WINDOW_MS = 5_000;
  * 누르기, PC 창 크기 변경, handle.claim·send다. 측정 신호는 terminal-fit 한 줄로 모은다.
  */
 export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(function TerminalView(
-  { client, session, deviceId, variant, fontSize, lineHeight, pinned, frozen = false, autoFocus = false, onMode, onMeasured, onReady, onPinch, onProgramCopy },
+  { client, session, deviceId, variant, fontSize, lineHeight, pinned, frozen = false, blocked = false, autoFocus = false, onMode, onMeasured, onReady, onPinch, onProgramCopy },
   ref,
 ) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -95,8 +98,8 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
   const reattachRef = useRef<(() => void) | null>(null);
   // 터미널을 만드는 effect는 아래 값을 의존성으로 두지 않는다 — 바뀔 때 터미널을 다시 만들지 않으려고.
   // 콜백과 처음 값은 여기서 최신으로 읽고, 바뀐 값은 따로 둔 effect가 터미널·정책에 반영한다.
-  const latest = useRef({ fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady, onPinch, onProgramCopy });
-  latest.current = { fontSize, lineHeight, pinned, frozen, autoFocus, onMode, onMeasured, onReady, onPinch, onProgramCopy };
+  const latest = useRef({ fontSize, lineHeight, pinned, frozen, blocked, autoFocus, onMode, onMeasured, onReady, onPinch, onProgramCopy });
+  latest.current = { fontSize, lineHeight, pinned, frozen, blocked, autoFocus, onMode, onMeasured, onReady, onPinch, onProgramCopy };
   const [mode, setMode] = useState<SizeMode>(pinned ? "pinned" : "own");
   const resolvedTheme = useResolvedTheme();
   const running = session.status !== "exited" && session.status !== "error";
@@ -179,6 +182,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
       deviceId,
       pinned: initial.pinned,
       measure: propose,
+      blocked: () => latest.current.blocked,
       resize: ({ cols, rows }) => {
         showGrid(cols, rows);
         client.send({ type: "resize", sessionId, cols, rows });
@@ -197,7 +201,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     policyRef.current = policy;
     notify();
     const claimIfYielded = () => {
-      if (policy.mode() === "yielded") policy.claim();
+      if (policy.mode() === "yielded" && !latest.current.blocked) policy.claim();
     };
 
     // 측정 신호(영역·글자 크기·화면 배율)는 한 묶음에 한 번 돈다. PC 창 크기 변경은 사용자가 바꾼 것이라
@@ -207,12 +211,10 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
       target: host,
       run: () => {
         report();
-        if (claimOnFit) {
-          claimOnFit = false;
-          policy.claim();
-        } else {
-          policy.areaChanged();
-        }
+        const claim = claimOnFit && !latest.current.blocked;
+        claimOnFit = false;
+        if (claim) policy.claim();
+        else policy.areaChanged();
       },
     });
     schedulerRef.current = scheduler;
@@ -345,6 +347,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     let lastInputAt: number | null = null;
     const input = terminal.onData((data) => {
       if (replaying) return;
+      if (latest.current.blocked && isHumanTerminalInput(data)) return;
       lastInputAt = Date.now();
       client.send({ type: "write", sessionId, data });
     });
@@ -531,6 +534,11 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
     if (!frozen) schedulerRef.current?.schedule();
   }, [frozen]);
 
+  // 막힌 동안 건너뛴 영역 변화를 풀린 뒤에 맞춘다(내가 크기를 쥔 경우만 보낸다).
+  useEffect(() => {
+    if (!blocked) schedulerRef.current?.schedule();
+  }, [blocked]);
+
   useEffect(() => {
     if (autoFocus) terminalRef.current?.focus();
   }, [autoFocus]);
@@ -541,6 +549,7 @@ export const TerminalView = forwardRef<TerminalViewHandle, TerminalViewProps>(fu
       focus: () => terminalRef.current?.focus(),
       claim: () => policyRef.current?.claim(),
       send: (data: string) => {
+        if (latest.current.blocked) return;
         const policy = policyRef.current;
         if (policy?.mode() === "yielded") policy.claim();
         client.send({ type: "write", sessionId: session.id, data });

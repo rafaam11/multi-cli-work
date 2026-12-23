@@ -118,6 +118,7 @@ import { createDocumentActions } from "./app/document-actions";
 import { createFileTabActions, type PendingFileReveal, type RunConfirmRequest } from "./app/file-tab-actions";
 import { useFolderTree } from "./app/use-folder-tree";
 import { useRemoteSizeOwners } from "./app/use-remote-size-owners";
+import { useSessionControl } from "./app/use-session-control";
 import { useSessionIndicators } from "./app/use-session-indicators";
 import { useUsage } from "./app/use-usage";
 import { usePaneZoom } from "./app/use-pane-zoom";
@@ -174,6 +175,7 @@ export function App() {
   } = useSidebarLayout();
   const { appSettings, setAppSettings, appVersion } = useAppSettings();
   const remoteSizeOwners = useRemoteSizeOwners();
+  const sessionControl = useSessionControl();
   const sessionIndicators = useSessionIndicators();
   const lastPrompts = useLocalHandoff();
   const subscriptionUsage = useUsage();
@@ -2529,6 +2531,13 @@ export function App() {
                 onFocusPane={focusPane}
                 onResumeSession={(session) => void resumeSession(session)}
                 remoteSizeOwners={remoteSizeOwners}
+                sessionControl={sessionControl}
+                onClaimControl={(sessionId) =>
+                  void window.multiCliWork.terminals
+                    .claimControl(sessionId)
+                    .then(() => terminalCommands.current.get(sessionId)?.focus())
+                    .catch((error) => setActionError(errorMessage(error)))
+                }
                 sessionIndicators={sessionIndicators}
                 zoomedPaneId={zoomedPaneId}
                 onOpenFileLink={(sessionId, link, position) => {

@@ -5506,26 +5506,31 @@ select.text-field:not([size]) { height: 28px; }
 
 .drive-align-body p { margin: 0; }
 
-.drive-align-table {
+.drive-align-table,
+.settings-device-table {
   width: 100%;
   border-collapse: collapse;
   font: var(--type-secondary);
 }
 
 .drive-align-table th,
-.drive-align-table td {
+.drive-align-table td,
+.settings-device-table th,
+.settings-device-table td {
   padding: 4px 6px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   overflow-wrap: anywhere;
 }
 
-.drive-align-table th {
+.drive-align-table th,
+.settings-device-table th {
   color: var(--muted);
   font: var(--type-caption-semibold);
   white-space: nowrap;
 }
 
+.settings-device-table td:last-child { text-align: right; white-space: nowrap; }
 .drive-align-table .text-field { width: 100%; }
 .drive-align-missing { color: var(--warning-text); }
 .drive-align-check { display: flex; align-items: center; gap: 6px; }
@@ -5670,8 +5675,8 @@ select.text-field:not([size]) { height: 28px; }
 
 .settings-row input[type="text"],
 .settings-row input[type="number"],
-.settings-row select {
-  width: 220px;
+.settings-row select,
+.settings-device-table select {
   padding: 5px 8px;
   border: 1px solid var(--line);
   border-radius: 5px;
@@ -5679,6 +5684,10 @@ select.text-field:not([size]) { height: 28px; }
   color: var(--text);
   font: var(--type-secondary);
 }
+
+.settings-row input[type="text"],
+.settings-row input[type="number"],
+.settings-row select { width: 220px; }
 
 .action-error {
   display: flex;
@@ -5839,6 +5848,47 @@ select.text-field:not([size]) { height: 28px; }
    on the light theme is a black band across the foot of every pane. */
 .terminal-host .xterm .xterm-viewport {
   background-color: var(--bg);
+}
+
+/* Zero-height, so the band floats over the terminal and never changes its rows. */
+.control-band-anchor {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 auto;
+  height: 0;
+}
+
+.control-band {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+  display: flex;
+  max-width: calc(100% - 20px);
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  color: var(--warning-text);
+  background: var(--surface-raised);
+  font: var(--type-caption);
+  white-space: nowrap;
+}
+
+.control-band-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.control-band-claim {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  font: var(--type-caption-semibold);
+  cursor: pointer;
 }
 
 /* Find-in-scrollback sits over the pane's top-right corner, like an editor's find widget. */
