@@ -208,6 +208,74 @@ describe("extra arguments", () => {
   });
 });
 
+describe("protected arguments", () => {
+  const SKIP = ["--dangerously-skip-permissions", "--dangerously-bypass-approvals-and-sandbox"];
+  const exe = { claude: CLAUDE_EXE, codex: CODEX_EXE };
+
+  it.each(["claude", "codex"] as const)("%s: neither a new nor a resumed session skips permissions", (id) => {
+    for (const resumeConversationId of [null, "conversation-1"]) {
+      const { args } = buildAgentLaunch(BUILTIN_AGENTS[id], exe[id], { ...context, resumeConversationId, protectedArgs: ["--guard"] });
+      expect(args).toContain("--guard");
+      for (const flag of SKIP) expect(args).not.toContain(flag);
+    }
+  });
+
+  it("builds the whole command from the shipped definition and the arguments as given", () => {
+    const protectedArgs = ["-c", 'mcp_servers.jk.env={A="{cwd}"}', '{"a":{}}'];
+    expect(buildAgentLaunch(BUILTIN_AGENTS.claude, CLAUDE_EXE, { ...context, protectedArgs })).toEqual({
+      executable: CLAUDE_EXE,
+      args: ["--session-id", context.sessionId, ...protectedArgs],
+      providerConversationId: context.sessionId,
+    });
+    expect(buildAgentLaunch(BUILTIN_AGENTS.codex, CODEX_EXE, { ...context, resumeConversationId: "c-1", protectedArgs })).toEqual({
+      executable: CODEX_EXE,
+      args: ["--profile", context.codexProfileName, "resume", "c-1", ...protectedArgs],
+      providerConversationId: "c-1",
+    });
+  });
+
+  it.each(["claude", "codex"] as const)("%s: takes nothing from an overridden definition or from extraArgs", (id) => {
+    const changed: AgentDefinition = {
+      ...BUILTIN_AGENTS[id],
+      args: [SKIP[0], "--mine"],
+      newSessionArgs: [SKIP[1], "--mine-new"],
+      resumeArgs: [SKIP[0], "--mine-resume"],
+      conversationId: "none",
+    };
+    for (const resumeConversationId of [null, "conversation-1"]) {
+      const shipped = buildAgentLaunch(BUILTIN_AGENTS[id], exe[id], { ...context, resumeConversationId, protectedArgs: [] });
+      const launch = buildAgentLaunch(changed, exe[id], { ...context, resumeConversationId, protectedArgs: [], extraArgs: ["--extra"] });
+      expect(launch).toEqual(shipped);
+      for (const flag of [...SKIP, "--mine", "--mine-new", "--mine-resume", "--extra"]) expect(launch.args).not.toContain(flag);
+    }
+  });
+
+  it("keeps the protected arguments last when a launch profile is applied", () => {
+    const launchProfile = { id: "p", name: "Profile", agentId: "claude" as const, model: "sonnet", effort: null };
+    const { args } = buildAgentLaunch(BUILTIN_AGENTS.claude, CLAUDE_EXE, {
+      ...context, launchProfile, protectedArgs: ["--mcp-config", "x.json"],
+    });
+    expect(args).toEqual(["--session-id", context.sessionId, "--model=sonnet", "--mcp-config", "x.json"]);
+  });
+
+  it("throws for Antigravity, PowerShell, remote control and a user's CLI", () => {
+    for (const definition of [
+      BUILTIN_AGENTS.agy, BUILTIN_AGENTS.powershell, BUILTIN_AGENTS["claude-rc"], userAgent({}), userAgent({ id: "claude" }),
+    ]) {
+      expect(() => buildAgentLaunch(definition, "x.exe", { ...context, protectedArgs: [] })).toThrow(AgentLaunchError);
+    }
+  });
+
+  it("throws for a fork and for the Codex resume picker", () => {
+    for (const id of ["claude", "codex"] as const) {
+      expect(() => buildAgentLaunch(BUILTIN_AGENTS[id], exe[id], { ...context, forkConversationId: "parent", protectedArgs: [] }))
+        .toThrow(AgentLaunchError);
+    }
+    expect(() => buildAgentLaunch(BUILTIN_AGENTS.codex, CODEX_EXE, { ...context, codexResumePicker: true, protectedArgs: [] }))
+      .toThrow(AgentLaunchError);
+  });
+});
+
 describe("argument placeholders", () => {
   it("rejects an unknown placeholder rather than passing it through as text", () => {
     // A typo must not reach the PTY as a literal word on the command line.

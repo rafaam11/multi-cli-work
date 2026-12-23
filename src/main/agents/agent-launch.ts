@@ -1,5 +1,6 @@
 import { AGENT_ARG_TOKENS, type AgentArgToken, type AgentDefinition } from "../../shared/agent-types";
 import { parseLaunchProfile, type LaunchProfile } from "../../shared/launch-profile";
+import { BUILTIN_AGENTS } from "./builtin-agents";
 
 export interface AgentLaunchContext {
   launchProfile?: LaunchProfile | null;
@@ -20,6 +21,11 @@ export interface AgentLaunchContext {
   codexResumePicker?: boolean;
   /** Appended as they are, after every templated argument — the app's own per-session additions. */
   extraArgs?: readonly string[];
+  /**
+   * A job session's arguments, appended as they are. When set (even empty), they replace the
+   * definition's `args` and `extraArgs`; only the builtin claude and codex take them.
+   */
+  protectedArgs?: readonly string[];
 }
 
 export interface AgentLaunchCommand {
@@ -78,16 +84,24 @@ export function agentArgTokens(definition: AgentDefinition): string[] {
  * conversation id (PowerShell) simply relaunches.
  */
 export function buildAgentLaunch(
-  definition: AgentDefinition,
+  requested: AgentDefinition,
   executable: string,
   context: AgentLaunchContext,
 ): AgentLaunchCommand {
+  const guard = context.protectedArgs;
+  const isProtected = guard !== undefined;
+  if (isProtected && (!requested.builtin || (requested.id !== "claude" && requested.id !== "codex"))) {
+    throw new AgentLaunchError("This agent cannot run a protected session");
+  }
+  // An agents.json override must not be able to add a flag to a protected session.
+  const definition = isProtected ? BUILTIN_AGENTS[requested.id as "claude" | "codex"] : requested;
   const forking = Boolean(context.forkConversationId);
-  if (forking && (!definition.builtin || !["codex", "claude"].includes(definition.id) || context.resumeConversationId)) {
+  if (forking && (isProtected || !definition.builtin || !["codex", "claude"].includes(definition.id) || context.resumeConversationId)) {
     throw new AgentLaunchError("This agent cannot fork this conversation");
   }
   const picker = context.codexResumePicker === true && context.resumeConversationId === null &&
     definition.builtin && definition.id === "codex";
+  if (picker && isProtected) throw new AgentLaunchError("A protected session can only resume a known conversation");
   const resuming = context.resumeConversationId !== null || picker;
   const values: Record<AgentArgToken, string | null> = {
     cwd: context.cwd,
@@ -99,8 +113,11 @@ export function buildAgentLaunch(
   const sessionArgs = forking
     ? definition.id === "codex" ? definition.resumeArgs.map(arg => arg === "resume" ? "fork" : arg) : [...definition.resumeArgs, "--fork-session"]
     : resuming ? definition.resumeArgs : definition.newSessionArgs;
-  const template = [...(picker ? sessionArgs.filter((arg) => arg !== "{conversationId}") : sessionArgs), ...definition.args];
-  let args = [...template.map((arg) => substituteAgentArg(arg, values)), ...(context.extraArgs ?? [])];
+  const template = [
+    ...(picker ? sessionArgs.filter((arg) => arg !== "{conversationId}") : sessionArgs),
+    ...(isProtected ? [] : definition.args),
+  ];
+  let args = [...template.map((arg) => substituteAgentArg(arg, values)), ...(isProtected ? [] : context.extraArgs ?? [])];
   if (context.launchProfile) {
     const profile = parseLaunchProfile(context.launchProfile);
     if (!definition.builtin || profile.agentId !== definition.id || resuming || forking) throw new AgentLaunchError("시작 프로필은 같은 CLI의 새 대화에만 적용할 수 있습니다");
@@ -122,6 +139,8 @@ export function buildAgentLaunch(
       else args.push(`--effort=${profile.effort}`);
     }
   }
+  // After the profile's rewrite, so they stay untouched and last.
+  if (guard) args.push(...guard);
   return {
     executable,
     args,

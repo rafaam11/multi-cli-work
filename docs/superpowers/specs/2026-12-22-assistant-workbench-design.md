@@ -144,6 +144,21 @@ Claude Code 2.1.355와 codex-cli 0.179.0을 비대화형으로 실행했다.
 - 알려진 한계: 남이 제어 중이면 마우스 보고도 막혀, 전체 화면 앱에서는 휠 스크롤이 되지 않는다. 일반 스크롤백은 된다.
 - 바뀐 동작: 원격이 제어 중인 세션은 PC에서 입력만 해서는 크기를 되찾지 않는다. `가져오기`를 눌러야 한다.
 
+### 2단계 전 확인 결과 (2026-12-23)
+
+Claude Code 2.1.356과 codex-cli 0.179.0을 대화형(pty)으로 실행했다.
+
+| CLI | 항목 | 결과 |
+|---|---|---|
+| Claude | 작업 설정의 `ask`에 걸린 `git push` | 승인 카드와 `PermissionRequest` hook 발생. push되지 않음 |
+| Codex | sandbox의 네트워크 접속, 폴더 밖 쓰기 | 승인 카드와 `Approval requested` 알림 발생. 폴더 밖 파일은 생기지 않음. 프롬프트에 "승인을 요청하라"고 적은 조건이다 |
+| Codex | `git push`(로컬 원격 저장소) | 카드 없이 sandbox 안에서 실패. 막히지만, 카드를 띄울지는 모델이 정한다 |
+| Codex | sandbox 안의 `git status`, `git log` | 저장소와 worktree에서 성공. 0단계의 "dubious ownership"은 sandbox 밖의 로컬 원격 저장소에서만 나왔다 |
+| Codex | sandbox 안의 `git add`, `git commit` | 확인하지 않음. 작업 세션은 커밋하지 않는다 |
+
+- 처음 여는 폴더에서는 두 CLI가 폴더 신뢰를 묻는다. Codex에 `-c projects=…`로 신뢰를 넘겨도 막지 못했다. 작업은 이때 `답 필요`로 바뀌고, 신뢰는 내가 세션에서 직접 답한다.
+- Codex는 새 버전 안내에 답하는 과정에서 사용자 `config.toml`의 모델을 바꿀 수 있다. 시험 자동화는 안내 창에 키를 보내지 않는다.
+
 **이번 범위 밖**: MCP 중계 서버, 비서의 실시간 터미널 시청·키 입력, 자동 merge·배포, HANDOFF.md에 남은 시험 우편·브랜치·worktree 삭제(별도 확인).
 
 커밋과 푸시는 사용자가 지시할 때만 한다.

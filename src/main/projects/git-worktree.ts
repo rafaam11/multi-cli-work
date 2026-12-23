@@ -9,6 +9,8 @@ const execFileAsync = promisify(execFile);
 
 const REMOVE_TIMEOUT_MS = 30_000;
 const STATUS_TIMEOUT_MS = 5_000;
+// A checkout of a large repository takes far longer than a query.
+const ADD_TIMEOUT_MS = 60_000;
 
 export interface ParsedGitWorktree {
   path: string;
@@ -113,6 +115,34 @@ export async function gitCommonDir(rootPath: string): Promise<string> {
     return path.resolve(result.stdout.trim());
   } catch (error) {
     throw gitFailure("git rev-parse --git-common-dir", error);
+  }
+}
+
+export type NewWorktreeRef = { branch: string } | { detachedAt: string };
+
+/** branch는 repoRootPath의 HEAD에서 새로 만든다. 이미 있으면 GitWorktreeError. */
+export async function addGitWorktree(repoRootPath: string, worktreePath: string, ref: NewWorktreeRef): Promise<void> {
+  const target = "branch" in ref ? ["-b", ref.branch, worktreePath, "HEAD"] : ["--detach", worktreePath, ref.detachedAt];
+  try {
+    await execFileAsync("git", ["-C", repoRootPath, "worktree", "add", ...target], {
+      windowsHide: true,
+      timeout: ADD_TIMEOUT_MS,
+      maxBuffer: 16 * 1024 * 1024,
+    });
+  } catch (error) {
+    throw gitFailure("git worktree add", error);
+  }
+}
+
+/** 방금 만든 브랜치를 되돌릴 때만 쓴다. `git branch -D`. */
+export async function deleteGitBranch(repoRootPath: string, branch: string): Promise<void> {
+  try {
+    await execFileAsync("git", ["-C", repoRootPath, "branch", "-D", branch], {
+      windowsHide: true,
+      timeout: REMOVE_TIMEOUT_MS,
+    });
+  } catch (error) {
+    throw gitFailure("git branch -D", error);
   }
 }
 

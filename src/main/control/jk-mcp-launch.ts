@@ -20,6 +20,8 @@ export interface JkMcpLaunchOptions {
   configDir: string;
   environment(): Record<string, string>;
   version: string;
+  /** A job session: the server offers the job tools. */
+  job?: boolean;
 }
 
 /** Codex's default tool timeout is a minute; `jk_wait` can block for up to half an hour. */
@@ -31,6 +33,7 @@ function serverEnv(options: JkMcpLaunchOptions, sessionId: string): Record<strin
     ELECTRON_RUN_AS_NODE: "1",
     MULTI_CLI_WORK_SESSION_ID: sessionId,
     MULTI_CLI_WORK_VERSION: options.version,
+    ...(options.job ? { MULTI_CLI_WORK_JOB: "1" } : {}),
   };
 }
 

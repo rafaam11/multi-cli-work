@@ -4,7 +4,7 @@ import type { AgentDefinition, BuiltinAgentId } from "../../shared/agent-types";
  * Codex only emits the notifications the `osc9` status adapter reads if it is told to, so the flags
  * that turn them on travel with the definition rather than with the adapter.
  */
-const CODEX_NOTIFICATION_ARGS = [
+export const CODEX_NOTIFICATION_ARGS = [
   "-c",
   'tui.notifications=["agent-turn-complete","approval-requested"]',
   "-c",

@@ -36,8 +36,8 @@ export interface WorktreeServiceOptions {
 
 /**
  * Keeps the registry in step with what `git worktree list` reports, so the tree can show the
- * worktrees agents make. The app offers no way to make one; `remove` exists for PR reviews, which
- * clean up the checkout they made.
+ * worktrees agents make. The app makes them itself only for PR reviews and code jobs; `remove`
+ * exists for PR reviews, which clean up the checkout they made.
  */
 export class WorktreeService {
   private readonly registryOptions: WorktreeRegistryOptions;

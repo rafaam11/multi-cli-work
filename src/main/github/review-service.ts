@@ -11,7 +11,7 @@ import type {
 import { submitTerminalInput } from "../../shared/fan-out";
 import type { SharedProject } from "../../shared/project-types";
 import type { SharedWorktree, WorktreeRemovalResult } from "../../shared/worktree-types";
-import { defaultWorktreePath } from "../projects/git-worktree";
+import { addGitWorktree, defaultWorktreePath } from "../projects/git-worktree";
 import { addWorktreeEntry, readWorktreeRegistry, removeWorktreeEntry } from "../projects/worktree-registry";
 import { GitHubClient } from "./github-client";
 import { listGitHubRemotes } from "./github-remote";
@@ -133,7 +133,7 @@ export class PullRequestReviewService {
       await this.git(project.rootPath, ["fetch", remoteName, `+refs/pull/${prNumber}/head:${tempRef}`], 60_000);
       const fetched = (await this.git(project.rootPath, ["rev-parse", tempRef])).trim();
       if (fetched !== headSha) throw new Error("PR HEAD가 조회 후 변경되었습니다. PR을 새로고침하고 다시 시도하세요.");
-      await this.git(project.rootPath, ["worktree", "add", "--detach", worktreePath, tempRef], 60_000);
+      await addGitWorktree(project.rootPath, worktreePath, { detachedAt: tempRef });
       gitAdded = true;
       const now = this.options.now();
       worktree = { id: this.options.idFactory(), projectId, path: worktreePath, branch: "detached", createdAt: now, updatedAt: now };
