@@ -380,6 +380,15 @@ export interface MainIpcDependencies {
     chooseFolder(hostId: string, sessionId: string): Promise<ResumePlan | null>;
     resume(token: string, agentKind: string): Promise<ResumeResult>;
   };
+  /** 하네스 비교·설치. 없으면(테스트) 요청을 거절한다. */
+  harness?: {
+    state(): Promise<import("../shared/harness/harness-view-types").HarnessState>;
+    preview(): Promise<import("../shared/harness/harness-view-types").HarnessPublishPreview>;
+    setPublish(enabled: boolean, removeFile: boolean): Promise<import("../shared/harness/harness-view-types").HarnessState>;
+    compare(source: string): Promise<import("../shared/harness/harness-view-types").HarnessComparison>;
+    apply(token: string, stepIds: readonly string[]): Promise<import("../shared/harness/harness-view-types").InstallRunResult>;
+    cancel(): void;
+  };
   usageHistory?: { list(): Promise<import("../shared/usage-types").UsageHistorySnapshot> };
   /** Duet 커밋 수신. 없으면(테스트·초기화 전) 꺼진 빈 스냅샷을 돌려준다. */
   duet?: {

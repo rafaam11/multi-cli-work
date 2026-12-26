@@ -365,6 +365,19 @@ export interface MultiCliWorkApi {
     /** 계획의 토큰으로 이 PC에 새 세션을 연다. 실패하면 거부하고 기록을 남기지 않는다. */
     resume(token: string, agentKind: string): Promise<import("./cross-pc-types").ResumeResult>;
   };
+  /** 하네스: 이 PC의 플러그인·MCP·스킬·도구·설정을 다른 PC와 비교하고 맞춘다. */
+  harness: {
+    state(): Promise<import("./harness/harness-view-types").HarnessState>;
+    /** 올리기를 켜기 전에 보여 줄, 실제로 올라갈 내용. */
+    preview(): Promise<import("./harness/harness-view-types").HarnessPublishPreview>;
+    setPublish(enabled: boolean, removeFile: boolean): Promise<import("./harness/harness-view-types").HarnessState>;
+    /** "builtin"(앱 기본 목록) 또는 PC의 hostId. */
+    compare(source: string): Promise<import("./harness/harness-view-types").HarnessComparison>;
+    /** 비교가 돌려준 지문과 항목 id만 보낸다. 명령은 main이 정한다. */
+    apply(token: string, stepIds: string[]): Promise<import("./harness/harness-view-types").InstallRunResult>;
+    cancel(): Promise<void>;
+    onEvent(listener: (event: import("./harness/harness-view-types").HarnessEvent) => void): () => void;
+  };
   /** 폴더별 팀 보드 — 세션과 사용자의 공개 게시판, 세션 간 send 기록. */
   board: {
     list(projectId: string): Promise<BoardMessage[]>;

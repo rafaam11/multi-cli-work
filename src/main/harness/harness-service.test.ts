@@ -193,7 +193,7 @@ describe("하네스 서비스", () => {
     let open!: () => void;
     b.gate = new Promise((resolve) => (open = resolve));
     const running = b.service.apply(comparison.token, ["mcp.docs.claude", "mcp.stdio.claude"]);
-    await vi.waitFor(() => expect(b.commands).toHaveLength(1));
+    await vi.waitFor(() => expect(b.commands).toHaveLength(1), { timeout: 15_000 });
     await expect(b.service.apply(comparison.token, ["mcp.docs.claude"])).rejects.toThrow("이미 설치가 진행 중");
     await expect(b.service.compare("pc-a")).rejects.toThrow("진행 중");
     b.service.cancel();

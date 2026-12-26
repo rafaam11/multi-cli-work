@@ -75,6 +75,25 @@
 드라이브의 파일과 폴더는 바꾸지 않는다. 설정 → 업무 프로젝트 → 폴더 순서로 저장하므로, 중간에 실패하면 다시
 실행해 남은 것을 이어서 맞춘다.
 
+## 하네스 목록 — Google Drive
+
+하네스 창의 **이 PC 목록을 Drive에 올리기**를 켜면(기본 꺼짐) `<Google Drive>\_config\multi-cli-work\harness\<PC id>.json`에
+이 PC의 목록을 쓴다. 앱 시작 1분 뒤, 6시간마다, 설치를 마친 뒤에 다시 만든다. 내용이 같으면 하루에 한 번만 새로 쓴다.
+끌 때 이 파일을 지울지 고른다.
+
+- 올리는 것: 켜진 플러그인과 마켓플레이스, MCP 서버(명령·주소), `npx skills`로 깐 스킬, 앱이 아는 도구·패키지 중 이 PC에
+  있는 것, 관리 키의 CLI 설정과 git 설정, 전역 `CLAUDE.md`·`AGENTS.md`, PowerShell 프로필.
+- 값을 올리지 않는 것: MCP 환경 변수와 헤더(이름만), 인증 정보로 보이는 것이 든 항목, 이 PC의 절대경로나 이메일이 든 설정과
+  MCP, `localhost` MCP. 빠진 항목은 이름과 이유만 남긴다. 전역 문서는 인증 정보로 보이는 섹션만 빼고 그대로 올린다.
+- 읽는 쪽은 형식을 검사하고, 도구·패키지의 설치 명령은 Drive가 아니라 앱에 든 목록에서 가져온다.
+
+| 경로 | 내용 |
+|---|---|
+| `userData/harness.json` | 올리기를 켰는지. PC마다 다르고 프로필로 옮기지 않는다 |
+| `~/.harness-manager/pc-cache/` | 비교하려고 풀어 둔 다른 PC의 목록. 지워도 다시 만든다 |
+| `~/.harness-manager/backups/` | 하네스 적용이 파일을 바꾸기 전의 원본 |
+| `~/.harness-manager/logs/install/` | 설치 기록 |
+
 ## Drive에 올라가는 세션 기록
 
 설정 › PC · 프로필 › "다른 PC와 이어 가기"의 **Drive 발행**이 켜져 있으면(기본값) 이 PC의 세션 요약을
@@ -133,7 +152,8 @@
 | `~/.gemini/config/plugins/multi-cli-work/` | Antigravity(agy) 플러그인. 앱이 시작할 때마다 다시 쓴다. SessionStart·Stop 훅(대화 연결, 업무 프로젝트 브리프, 턴 기록)과 jk MCP 서버를 담는다. 앱이 띄운 agy 세션(환경 변수 `MULTI_CLI_WORK_SESSION_ID`)에서만 동작하고, 앱 밖에서 띄운 agy에서는 아무것도 하지 않으며 도구도 내놓지 않는다. 사용자의 `mcp_config.json`·`config.json`은 건드리지 않는다. 지우면 다음 시작 때 다시 생긴다 |
 
 Claude 쪽도 같은 원칙이다. 사용자의 `~/.claude/settings.json`을 고치지 않고, `userData`에 둔
-오버레이를 앱이 띄운 세션에만 지정한다.
+오버레이를 앱이 띄운 세션에만 지정한다. 예외는 하네스 창의 **적용**뿐이다. 사용자가 고른 항목에 한해 관리 키와
+같은 제목의 섹션만 바꾸고, 원본을 먼저 백업한다.
 
 ## 플랫폼별 동작
 

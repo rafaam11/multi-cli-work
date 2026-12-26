@@ -486,6 +486,15 @@ function createApi(options?: {
       snapshot: vi.fn(async () => ({ servers: [] })),
       onChanged: vi.fn(() => () => undefined),
     },
+    harness: {
+      state: vi.fn(async () => ({ driveReady: false, publish: false, publishError: null, pcs: [], running: false })),
+      preview: vi.fn(async () => ({ files: [], skipped: [] })),
+      setPublish: vi.fn(async () => ({ driveReady: false, publish: false, publishError: null, pcs: [], running: false })),
+      compare: vi.fn(async () => ({ token: "", source: "builtin", steps: [], onlyHere: [], skipped: [] })),
+      apply: vi.fn(async () => ({ results: [], verify: [], cancelled: false })),
+      cancel: vi.fn(async () => undefined),
+      onEvent: vi.fn(() => () => undefined),
+    },
     handoff: {
       local: vi.fn(async () => emptyLocalHandoffSnapshot()),
       onChanged: vi.fn(() => () => undefined),

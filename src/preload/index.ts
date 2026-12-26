@@ -375,6 +375,19 @@ const api: MultiCliWorkApi = {
     chooseFolder: (hostId, sessionId) => ipcRenderer.invoke("handoff:choose-folder", hostId, sessionId),
     resume: (token, agentKind) => ipcRenderer.invoke("handoff:resume", token, agentKind),
   },
+  harness: {
+    state: () => ipcRenderer.invoke("harness:state"),
+    preview: () => ipcRenderer.invoke("harness:preview"),
+    setPublish: (enabled, removeFile) => ipcRenderer.invoke("harness:set-publish", enabled, removeFile),
+    compare: (source) => ipcRenderer.invoke("harness:compare", source),
+    apply: (token, stepIds) => ipcRenderer.invoke("harness:apply", token, stepIds),
+    cancel: () => ipcRenderer.invoke("harness:cancel"),
+    onEvent(listener) {
+      const handler = (_event: Electron.IpcRendererEvent, event: import("../shared/harness/harness-view-types").HarnessEvent) => listener(event);
+      ipcRenderer.on("harness:event", handler);
+      return () => ipcRenderer.removeListener("harness:event", handler);
+    },
+  },
   board: {
     list: (projectId) => ipcRenderer.invoke("board:list", projectId),
     post: (input) => ipcRenderer.invoke("board:post", input),

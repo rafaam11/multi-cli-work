@@ -161,7 +161,7 @@ describe("doctor", () => {
     const checks = checksOf(await runDoctorWith(ctx), "claude");
     expect(checks["tools.claude"]).toMatchObject({ state: "ok", detail: "1.2.3 · C:\\bin\\claude.exe" });
     expect(checks["claude.claude-md"]!.state).toBe("ok");
-    expect(checks["claude.settings.model"]).toMatchObject({ state: "drift", detail: '이 PC sonnet · 레포 opus' });
+    expect(checks["claude.settings.model"]).toMatchObject({ state: "drift", detail: '이 PC sonnet · 기준 opus' });
     expect(checks["claude.settings.permissions.allow"]).toMatchObject({ state: "drift", detail: "빠진 항목: Bash(local:*)" });
   });
 

@@ -103,6 +103,17 @@ CI는 Node.js 22.12.0으로 고정하고, E2E 잡은 Claude 상태 훅에 필요
 Windows 10 1809 이상 또는 Ubuntu 22.04 x64. macOS, Ubuntu 20.04 이하, 기타 CPU 아키텍처,
 headless 환경은 현재 공식 범위가 아니다.
 
+## 하네스 엔진
+
+`src/main/harness/`는 PC마다 깔린 플러그인·MCP·스킬·도구·설정을 비교하고 맞춘다.
+
+- `pc-definition.ts`가 이 PC의 목록을 매번 처음부터 만들고, `definition-store.ts`가 Drive에서 읽고 쓰고 검증하며,
+  `harness-service.ts`가 비교와 적용을 맡는다. 화면은 `HarnessView.tsx`다.
+- 렌더러는 PC id, 비교 지문, step id만 보낸다. 명령과 쓸 내용은 main이 다시 계산하고, 지문이 달라졌으면 거절한다.
+- 도구·패키지의 설치 명령은 `resources/harness/manifest/`에만 둔다. Drive에서 받은 파일로는 id만 고른다.
+- 관리 키(`resources/harness/home/managed-keys.json`)와 같은 제목의 섹션 밖은 바꾸지 않는다. 항목을 지우지도 않는다.
+- 테스트와 E2E는 `HM_HOME`·`HM_CLAUDE_HOME`·`HM_CODEX_HOME`·`MULTI_CLI_WORK_HANDOFF_DIR`로 실제 홈과 Drive에서 떼어 놓는다.
+
 ## 외부 통신
 
 앱은 사용자가 요청한 GitHub PR 조회·댓글, `git fetch`/`pull`/`push`, GitHub 링크 열기와
@@ -111,7 +122,7 @@ headless 환경은 현재 공식 범위가 아니다.
 구독 사용량 게이지를 켜 두면 `api.anthropic.com`에 사용량을 묻는다. Duet 커밋 수신(설정 › 일반, 기본 켜짐)은
 앱이 켜져 있는 동안 업무 프로젝트·등록 폴더 레포에 정해진 간격(기본 5분)마다 `git fetch`만 한다 —
 merge·pull은 하지 않고, 클라우드 동기화 폴더와 최신화 제외 경로는 건너뛴다. 패인 머리줄의 최신 dev·main 받기는
-누를 때만 그 레포에 `git fetch --prune` 한 번을 보낸다. 그 밖의 통신은 없다.
+누를 때만 그 레포에 `git fetch --prune` 한 번을 보낸다. 하네스 창에서 고른 항목을 적용할 때는 그 설치 명령(winget·scoop·npm·`claude`·`codex` 등)이 네트워크를 쓴다. 그 밖의 통신은 없다.
 PR Files의 비공개 line note는 GitHub에 게시하지 않고 로컬 registry에서 현재 review PTY로만
 전달한다. GitHub 인증 정보는 앱이 저장하지 않으며 시스템 `git`과 `gh` CLI가 관리한다.
 

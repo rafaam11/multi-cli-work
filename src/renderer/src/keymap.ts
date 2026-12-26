@@ -56,6 +56,7 @@ export const KEYMAP_ACTIONS: readonly KeymapAction[] = [
   action("file.save", "파일 저장", "파일", "Ctrl+S"),
   action("file.relink", "폴더 다시 연결", "파일", null),
   action("settings.open", "설정 열기", "파일", "Ctrl+,"),
+  action("harness.open", "하네스 열기", "파일", null),
   action("file.quit", "종료", "파일", null),
   // 보기
   action("view.commands", "명령 팔레트", "보기", "Ctrl+Shift+P"),

@@ -9,6 +9,8 @@ import {
   exactObject,
   nonEmptyString,
   crossPcId,
+  harnessStepIds,
+  harnessToken,
   resumeToken,
   agentId,
   integer,
@@ -868,6 +870,20 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
       ? dependencies.handoff.resume(validToken, validAgent)
       : Promise.reject(new Error("Cross-PC handoff is unavailable"));
   });
+  const harness = () => {
+    if (!dependencies.harness) throw new Error("Harness is unavailable");
+    return dependencies.harness;
+  };
+  ipc.handle("harness:state", () => harness().state());
+  ipc.handle("harness:preview", () => harness().preview());
+  ipc.handle("harness:set-publish", (_event, enabled, removeFile) => {
+    if (typeof enabled !== "boolean" || typeof removeFile !== "boolean") throw new Error("Harness publish options must be booleans");
+    return harness().setPublish(enabled, removeFile);
+  });
+  ipc.handle("harness:compare", (_event, source) => harness().compare(crossPcId(source, "Harness source")));
+  // 지문과 항목 id만 받는다. 실행할 명령과 쓸 내용은 main이 다시 계산한다.
+  ipc.handle("harness:apply", (_event, token, stepIds) => harness().apply(harnessToken(token), harnessStepIds(stepIds)));
+  ipc.handle("harness:cancel", () => harness().cancel());
   // 패인 머리줄의 "크기 되찾기". 입력할 때와 같은 길이다 — 기기가 갖고 있지 않으면 아무 일도 없다.
   ipc.handle("terminals:reclaim-size", (_event, sessionId: unknown) =>
     dependencies.sizes.desktopInput(nonEmptyString(sessionId, "Session id")),

@@ -24,12 +24,17 @@ import { type AgentDefinition, isCodingAgentId } from "../shared/agent-types";
 import { findAgyConversation, readAgyConversationLink, readAgyTranscriptLink } from "./providers/agy-conversation";
 import { AGY_JK_MCP_SCRIPT_ENV, AGY_LINK_DIR_ENV, ensureAgyIntegration } from "./providers/agy-integration";
 import type { AgentsSnapshot, ProviderAvailability } from "../shared/api-types";
-import type { TerminalEvent } from "../shared/terminal-types";
+import type { SessionProgress, TerminalEvent } from "../shared/terminal-types";
 import { notificationsMuted, type AppSettings, type AppSettingsPatch, type NotifiableStatus } from "../shared/settings-types";
 import { agentsById, readAgentRegistry } from "./agents/agent-registry";
 import { openAgentRegistryForEditing } from "./agents/agent-registry-file";
 import { createRetryableDisposer, createShutdownStage } from "./runtime-disposal";
 import { CrossPcService } from "./handoff/cross-pc-service";
+import { APP_STATE_DIR } from "./harness/config";
+import { HarnessService } from "./harness/harness-service";
+import { installProgress } from "./harness/install/session";
+import { harnessResourcesDir } from "./harness/paths";
+import { pcInstallContext } from "./harness/pc-context";
 import { ResumeService } from "./handoff/resume-service";
 import { createSettingsService, type SettingsService } from "./settings/settings-store";
 import { createLinearKeyStore } from "./linear/linear-key-store";
@@ -211,6 +216,8 @@ export interface DesktopRuntime {
   /** 호스트 창이 보여 주는 세션 중 기기가 크기를 가진 것을 데스크톱 크기로 되찾는다. */
   reclaimVisibleSizes(): Promise<void>;
   writeRecoveryMarker(): void;
+  /** 하네스 설치가 도는 중인지. 종료 확인이 묻는다. */
+  harnessInstalling(): boolean;
   dispose(): Promise<void>;
 }
 
@@ -805,12 +812,16 @@ export async function createDesktopRuntime(
   const sizes = new TerminalSizeArbiter((sessionId, cols, rows) => coordinator.resize(sessionId, cols, rows));
   // 패인 머리줄의 진행률·상태 칩. 터미널 출력(OSC 9;4)과 jk에서 오고, 세션과 함께 사라진다.
 
+  let harnessProgress: SessionProgress | null = null;
   let appliedTaskbarProgress = "";
   const applyTaskbarProgress = () => {
     const window = host.getMainWindow();
     if (!window || window.isDestroyed()) return;
     const progress: TaskbarProgress = settingsService.current().general.taskbarProgress
-      ? aggregateTaskbarProgress(indicators.snapshot().flatMap(({ indicators: shown }) => (shown.progress ? [shown.progress] : [])))
+      ? aggregateTaskbarProgress([
+          ...indicators.snapshot().flatMap(({ indicators: shown }) => (shown.progress ? [shown.progress] : [])),
+          ...(harnessProgress ? [harnessProgress] : []),
+        ])
       : { value: -1, mode: "none" };
     const key = `${progress.mode}:${progress.value}`;
     if (key === appliedTaskbarProgress) return;
@@ -848,6 +859,26 @@ export async function createDesktopRuntime(
     log: logCrossPc,
   });
   void crossPc.start().catch((error) => logCrossPc("start failed", error));
+  const trackInstall = installProgress();
+  const harness = new HarnessService({
+    resourcesDir: app.isPackaged ? path.join(process.resourcesPath, "harness") : harnessResourcesDir(),
+    stateFile: path.join(userData, "harness.json"),
+    cacheDir: path.join(APP_STATE_DIR, "pc-cache"),
+    base: () => crossPc?.baseDir() ?? null,
+    hostId: () => remoteDevices.hostId(),
+    pcName: () => settingsService.current().handoff.pcName ?? os.hostname(),
+    appVersion: app.getVersion(),
+    context: pcInstallContext,
+    emit: (event) => {
+      sendToMainWindow(host.getMainWindow(), "harness:event", event);
+      const next = event.type === "state" ? undefined : trackInstall(event);
+      if (next === undefined) return;
+      harnessProgress = next === "clear" ? null : next;
+      applyTaskbarProgress();
+    },
+    log: (message, error) => console.error(`harness: ${message}`, error),
+  });
+  harness.start();
   const chooseDirectoryDialog = async (defaultPath?: string) => {
     const window = host.getMainWindow();
     const options: Electron.OpenDialogOptions = {
@@ -1380,6 +1411,7 @@ export async function createDesktopRuntime(
       open: (id) => openWithOs(systemMap.pathOf(id), "지도에 없는 노트입니다"),
     },
     remoteControl: { snapshot: () => remoteControl.snapshot() },
+    harness,
     handoff: {
       local: () => handoff.local(),
       driveStatus: () => crossPc?.status() ?? emptyDriveStatus(),
@@ -1720,6 +1752,7 @@ export async function createDesktopRuntime(
 
   const dispose = createRetryableDisposer([
     () => void summonShortcut.apply(null),
+    () => harness.stop(),
     () => htmlPreviewController.dispose(),
     () => controlServer?.close(),
     () => hostStatusLinks.closeAll(),
@@ -1759,6 +1792,7 @@ export async function createDesktopRuntime(
         .map((session) => session.id);
       writeRecoveryMarkerSync(recoveryMarkerPath, activeIds);
     },
+    harnessInstalling: () => harness.session.running,
     dispose,
   };
 }

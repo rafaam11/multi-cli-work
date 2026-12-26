@@ -196,6 +196,19 @@ export function slotViewsInput(value: unknown, label = "Slot views"): SlotViewsI
  * checked here — whether an agent by that name exists is the registry's answer to give, and it comes
  * back as "Unknown agent" from the coordinator.
  */
+/** 비교가 돌려준 지문(sha256). */
+export function harnessToken(value: unknown): string {
+  if (typeof value !== "string" || !/^[0-9a-f]{64}$/.test(value)) throw new Error("Harness token is invalid");
+  return value;
+}
+
+export function harnessStepIds(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 500 || !value.every((id) => typeof id === "string" && id.length > 0 && id.length <= 300)) {
+    throw new Error("Harness step ids are invalid");
+  }
+  return [...new Set(value as string[])];
+}
+
 export function validateCreateInput(value: unknown): CreateTerminalInput {
   const input = exactObject(
     value,

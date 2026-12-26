@@ -157,14 +157,18 @@ function restoreMainWindow(): void {
 }
 
 async function confirmStoppingSessions(title: string, message: string, confirmLabel: string): Promise<boolean> {
-  if (!runtime?.coordinator.hasActiveSessions()) return true;
+  const installing = runtime?.harnessInstalling() ?? false;
+  const active = runtime?.coordinator.hasActiveSessions() ?? false;
+  if (!installing && !active) return true;
   showMainWindow();
   const options: Electron.MessageBoxOptions = {
     type: "warning",
     title,
     message,
-    detail:
-      "이 앱이 관리하는 Codex, Claude, PowerShell 프로세스가 종료됩니다. 다음 실행에서 세션을 열람하면 대화가 자동으로 재개됩니다.",
+    detail: [
+      installing ? "하네스 설치가 진행 중입니다. 지금 도는 설치 명령을 중단합니다." : "",
+      active ? "이 앱이 관리하는 Codex, Claude, PowerShell 프로세스가 종료됩니다. 다음 실행에서 세션을 열람하면 대화가 자동으로 재개됩니다." : "",
+    ].filter(Boolean).join("\n\n"),
     buttons: ["취소", confirmLabel],
     defaultId: 0,
     cancelId: 0,

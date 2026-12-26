@@ -1,0 +1,90 @@
+import { _electron as electron, expect, test } from "@playwright/test";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+// 실제 앱의 폴더와 Drive를 건드리지 않게 물려받은 재정의 변수를 모두 버린다.
+const baseEnv = Object.fromEntries(
+  Object.entries(process.env).filter(([key]) => !/^(MULTI_CLI_WORK_|HM_|CODEX_HOME$|CLAUDE_CONFIG_DIR$)/.test(key)),
+) as Record<string, string>;
+
+const HOST = "fake-harness-host";
+
+test("compares with another PC and fixes only the chosen setting", async () => {
+  test.setTimeout(120_000);
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-harness-e2e-"));
+  const home = path.join(root, "home");
+  const drive = path.join(root, "drive");
+  const settingsFile = path.join(home, ".claude", "settings.json");
+  const json = (value: unknown) => JSON.stringify(value, null, 2);
+  await fs.mkdir(path.join(home, ".claude"), { recursive: true });
+  await fs.mkdir(path.join(home, ".codex"), { recursive: true });
+  await fs.mkdir(path.join(drive, "harness"), { recursive: true });
+  await fs.writeFile(settingsFile, json({ model: "haiku", theme: "dark", mine: "keep-me" }));
+  await fs.writeFile(path.join(home, ".codex", "config.toml"), 'model = "local"\n');
+  await fs.writeFile(path.join(home, ".claude.json"), json({ mcpServers: { "only-here": { type: "http", url: "https://example.com/mine" } } }));
+  await fs.writeFile(path.join(drive, "harness", `${HOST}.json`), json({
+    format: "multi-cli-work-harness", version: 1, hostId: HOST, pcName: "다른-PC", appVersion: "0.0.0-e2e", writtenAt: new Date().toISOString(),
+    skipped: [{ section: "mcp", name: "local-search", reason: "로컬 서비스" }],
+    files: {
+      "manifest/packages.json": json({ schemaVersion: 1, packages: [] }),
+      "manifest/tools.json": json({ schemaVersion: 1, tools: [] }),
+      "manifest/plugins.json": json({ schemaVersion: 1, marketplaces: [], claude: { enabled: [] }, codex: { enabled: [] } }),
+      "manifest/mcp.json": json({ schemaVersion: 1, servers: [{ name: "docs", url: "https://example.com/mcp", targets: ["claude"], profiles: ["full"] }] }),
+      "manifest/skills.json": json({ schemaVersion: 1, external: [] }),
+      "home/claude/settings.managed.json": json({ model: "opus" }),
+    },
+  }));
+
+  const app = await electron.launch({
+    args: [path.resolve("out/main/index.js")],
+    env: {
+      ...baseEnv,
+      HM_HOME: home,
+      HM_CLAUDE_HOME: path.join(home, ".claude"),
+      HM_CODEX_HOME: path.join(home, ".codex"),
+      CODEX_HOME: path.join(home, ".codex"),
+      GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
+      MULTI_CLI_WORK_USER_DATA: path.join(root, "user-data"),
+      MULTI_CLI_WORK_HANDOFF_DIR: drive,
+      ...Object.fromEntries([
+        ["REGISTRY_PATH", "projects.json"], ["WORKSPACE_PATH", "workspace.json"],
+        ["AGENTS_PATH", "agents.json"], ["WORK_PROJECTS_PATH", "work-projects.json"],
+        ["WORKTREES_PATH", "worktrees.json"],
+        ["PROJECT_TAGS_PATH", "tags.json"], ["PR_REVIEWS_PATH", "reviews.json"],
+        ["CLAUDE_CONFIG_DIR", "claude-config"], ["CLAUDE_PROJECTS_DIR", "claude-projects"],
+        ["CODEX_SESSIONS_DIR", "codex-sessions"],
+      ].map(([key, name]) => [`MULTI_CLI_WORK_${key}`, path.join(root, name)])),
+    },
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole("menuitem", { name: "설정" }).click();
+    await page.getByRole("button", { name: "PC · 프로필" }).click();
+    await page.getByRole("button", { name: "하네스 열기" }).click();
+
+    const dialog = page.getByRole("dialog", { name: "하네스" });
+    await expect(dialog.getByText(/^차이 \d+개/)).toBeVisible({ timeout: 40_000 });
+    await expect(dialog.getByRole("combobox")).toHaveValue(HOST);
+    await expect(dialog.getByRole("row", { name: /docs \(Claude\)/ })).toContainText("없음");
+    await dialog.getByText(/^이 PC에만 있는 항목/).click();
+    await expect(dialog.getByText("only-here (Claude)")).toBeVisible();
+    if (process.env.HARNESS_SHOT) await page.screenshot({ path: process.env.HARNESS_SHOT });
+
+    const setting = dialog.getByRole("row", { name: /Claude 설정|settings\.json/ });
+    await expect(setting).toContainText("다름");
+    await setting.getByRole("checkbox").check();
+    await dialog.getByRole("button", { name: "고른 1개 적용" }).click();
+    await page.getByRole("dialog", { name: /적용할까요/ }).getByRole("button", { name: "적용", exact: true }).click();
+    await expect(dialog.getByRole("region", { name: "적용 결과" })).toContainText("완료", { timeout: 40_000 });
+
+    expect(JSON.parse(await fs.readFile(settingsFile, "utf8"))).toEqual({ model: "opus", theme: "dark", mine: "keep-me" });
+    // 고르지 않은 것은 그대로이고, 올리기를 켜지 않았으므로 이 PC의 파일은 Drive에 없다.
+    expect(await fs.readFile(path.join(home, ".codex", "config.toml"), "utf8")).toBe('model = "local"\n');
+    expect(JSON.parse(await fs.readFile(path.join(home, ".claude.json"), "utf8")).mcpServers).not.toHaveProperty("docs");
+    expect(await fs.readdir(path.join(drive, "harness"))).toEqual([`${HOST}.json`]);
+  } finally {
+    await app.close();
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+});

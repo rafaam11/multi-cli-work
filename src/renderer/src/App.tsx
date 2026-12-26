@@ -137,7 +137,10 @@ import { useResolvedTheme } from "./theme";
 // Monaco rides along with the diff pane, so it only loads the first time a diff actually opens.
 const GitDiffPane = lazy(() => import("./GitDiffPane").then((module) => ({ default: module.GitDiffPane })));
 
+const HarnessView = lazy(() => import("./HarnessView").then((module) => ({ default: module.HarnessView })));
+
 export function App() {
+  const [harnessOpen, setHarnessOpen] = useState(false);
   const [snapshot, setSnapshot] = useState<ProjectWorkspaceSnapshot | null>(null);
   const [sessions, setSessions] = useState<TerminalSessionView[]>([]);
   const [availability, setAvailability] = useState(EMPTY_AVAILABILITY);
@@ -2245,6 +2248,10 @@ export function App() {
         setAuxiliaryTool(null);
         setSettingsOpen(true);
         break;
+      case "harness.open":
+        setAuxiliaryTool(null);
+        setHarnessOpen(true);
+        break;
     }
   };
 
@@ -2997,7 +3004,17 @@ export function App() {
             setSettingsOpen(false);
             setSettingsTab(undefined);
           }}
+          onOpenHarness={() => {
+            setSettingsOpen(false);
+            setSettingsTab(undefined);
+            setHarnessOpen(true);
+          }}
         />
+      ) : null}
+      {harnessOpen ? (
+        <Suspense fallback={null}>
+          <HarnessView onClose={() => setHarnessOpen(false)} />
+        </Suspense>
       ) : null}
 
       {fanOutVisible && selectedProject ? (

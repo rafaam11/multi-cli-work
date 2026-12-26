@@ -241,7 +241,7 @@ function fileStep(base: Omit<StepDef, "plan" | "apply">, compute: (ctx: InstallC
         {
           kind: "file",
           summary: `${tildify(change.absPath, ctx.home)} ${change.before === null ? "만들기" : "고치기(백업 후)"}`,
-          diff: unifiedDiff(tildify(change.absPath, ctx.home), change.before, change.after, { before: "이 PC", after: "레포" }),
+          diff: unifiedDiff(tildify(change.absPath, ctx.home), change.before, change.after, { before: "이 PC", after: "기준" }),
         },
       ];
     },
@@ -258,7 +258,7 @@ function fileStep(base: Omit<StepDef, "plan" | "apply">, compute: (ctx: InstallC
 async function claudeMdChange(ctx: InstallContext): Promise<FileChange> {
   const absPath = path.join(ctx.claudeHome, "CLAUDE.md");
   const template = await readText(path.join(ctx.templateRoot ?? ctx.repoRoot!, "home", "claude", "CLAUDE.md"));
-  if (template === null) throw new StepFailure("레포에 home/claude/CLAUDE.md가 없습니다");
+  if (template === null) throw new StepFailure("기준 목록에 home/claude/CLAUDE.md가 없습니다");
   const before = await readText(absPath);
   return { absPath, before, after: applyDoc(before, template, ctx.home) };
 }
@@ -266,7 +266,7 @@ async function claudeMdChange(ctx: InstallContext): Promise<FileChange> {
 async function agentsMdChange(ctx: InstallContext): Promise<FileChange> {
   const absPath = path.join(ctx.codexHome, "AGENTS.md");
   const template = await readText(path.join(ctx.templateRoot ?? ctx.repoRoot!, "home", "agents", "AGENTS.md"));
-  if (template === null) throw new StepFailure("레포에 home/agents/AGENTS.md가 없습니다");
+  if (template === null) throw new StepFailure("기준 목록에 home/agents/AGENTS.md가 없습니다");
   const before = await readText(absPath);
   // 새 PC: 로컬 프로필의 개인 부분이 있으면 그 뒤에 이어 만든다.
   const base = before ?? (await readText(path.join(ctx.profileDir, "AGENTS.local.md")));
@@ -307,7 +307,7 @@ async function codexConfigChange(ctx: InstallContext): Promise<FileChange> {
 async function powershellProfileChange(ctx: InstallContext): Promise<FileChange> {
   const absPath = powershellProfilePath(ctx.documentsDir);
   const template = await readText(path.join(ctx.templateRoot ?? ctx.repoRoot!, "home", "powershell", "profile.ps1"));
-  if (template === null) throw new StepFailure("레포에 home/powershell/profile.ps1이 없습니다");
+  if (template === null) throw new StepFailure("기준 목록에 home/powershell/profile.ps1이 없습니다");
   const before = await readText(absPath);
   const body = stripBom(before ?? "");
   if (before === null || body.trim() === "") {

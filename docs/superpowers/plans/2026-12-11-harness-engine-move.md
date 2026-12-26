@@ -149,6 +149,8 @@
   - 2026-12-12 검증(Node 22.23.5, Linux): `npx vitest run src/main/harness` 98개 통과·11개 건너뜀. `npm test` 테스트 파일 314개(312 통과, 2 건너뜀), 테스트 3,277개 통과·13개 건너뜀·실패 0(Task 4 뒤 3,273개 + manifest 1개 + paths 3개). `npm run typecheck` 통과, `electron-vite build` 통과, `out/main/node-runtime.ps1`은 `scripts/` 것과 바이트가 같다.
   - 설치본 확인은 Linux 클라우드라 `npm run dist:win` 대신 `electron-builder --linux dir`로 했다. `resources/harness/`에 12개 파일이 원본과 같게 들어가고, `resources/app.asar.unpacked/out/main/node-runtime.ps1`이 풀려 있다. Windows 설치본(`dist:win`) 확인은 Windows PC에서 한다(남은 일).
 
+> **대체(2026-12-27):** 아래 Task 6~13은 [2026-12-27-harness-view.md](2026-12-27-harness-view.md)가 대신한다. CLI(Task 12·13)는 만들지 않는다.
+
 ## 2단계. PC 정의 공유
 
 ### Task 6: 이 PC의 정의 만들기

@@ -9942,3 +9942,26 @@ select.text-field:not([size]) { height: 28px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* 하네스: 다른 PC와 비교하고 맞추는 창. 표만 스크롤되고 버튼은 늘 보인다. */
+.harness-dialog { display: flex; flex-direction: column; width: min(900px, calc(100vw - 48px)); max-height: calc(100vh - 64px); }
+.harness-dialog > * { flex-shrink: 0; }
+.harness-dialog > .harness-body { flex: 1 1 auto; min-height: 80px; overflow-y: auto; }
+.harness-dialog > footer { align-items: center; padding-top: 12px; }
+.harness-controls, .harness-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; font: var(--type-secondary); }
+.harness-publish, .harness-summary > label { margin-left: auto; }
+.harness-muted, .harness-table small, .harness-skipped, .harness-log { color: var(--muted); font: var(--type-caption); }
+.harness-dialog .harness-error { color: var(--danger-text); overflow-wrap: anywhere; }
+.harness-panel { max-height: 40vh; margin: 8px 0; padding: 10px 12px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; font: var(--type-secondary); }
+.harness-panel ul, .harness-skipped ul { margin: 6px 0; padding-left: 18px; }
+.harness-dialog pre { max-height: 240px; margin: 6px 0; padding: 8px; overflow: auto; border-radius: 5px; background: var(--surface); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.harness-table { width: 100%; border-collapse: collapse; font: var(--type-secondary); }
+.harness-table th, .harness-table td { padding: 5px 8px; border-top: 1px solid var(--line); text-align: left; vertical-align: top; }
+.harness-table thead th { position: sticky; top: 0; border-top: 0; background: var(--surface-raised); color: var(--muted); font: var(--type-caption); }
+.harness-table td:first-child { width: 22px; }
+.harness-table td:nth-child(n + 3) { white-space: nowrap; }
+.harness-table .harness-actions td { white-space: normal; border-top: 0; }
+.harness-table .harness-section th { padding-top: 12px; font: var(--type-ui-semibold); }
+.harness-table small { display: block; overflow-wrap: anywhere; }
+.harness-table code { overflow-wrap: anywhere; }
+.harness-progress { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

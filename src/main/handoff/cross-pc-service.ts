@@ -293,6 +293,11 @@ export class CrossPcService {
     this.checkStatus();
   }
 
+  /** 지금 쓰는 Drive 공유 폴더. 찾지 못했으면 null. */
+  baseDir(): string | null {
+    return this.base;
+  }
+
   private target(): PublishTarget | null {
     return this.base !== null && this.hostId !== null ? { base: this.base, hostId: this.hostId } : null;
   }

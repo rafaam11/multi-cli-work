@@ -95,6 +95,8 @@ const FILE_OPEN_TARGET_LABELS: Record<FileOpenTarget, string> = {
 const FILE_EXTENSION_INPUT_PATTERN = /^[a-z0-9]{1,16}$/;
 
 interface SettingsDialogProps {
+  /** 하네스 창을 연다. 설정 창은 부르는 쪽이 닫는다. */
+  onOpenHarness?: () => void;
   settings: AppSettings;
   onClose(): void;
   /** 사이드바의 "다시 페어링 필요"처럼 특정 탭으로 바로 열 때. */
@@ -944,10 +946,12 @@ function PcSettings({
   settings,
   onUpdate,
   profileSection,
+  onOpenHarness,
 }: {
   settings: AppSettings;
   onUpdate: (patch: AppSettingsPatch) => void;
   profileSection?: ReactNode;
+  onOpenHarness?: () => void;
 }) {
   const [info, setInfo] = useState<PcRootsInfo | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1074,6 +1078,17 @@ function PcSettings({
       ) : null}
       <HandoffSettingsSection settings={settings} onUpdate={onUpdate} />
       {profileSection}
+      {onOpenHarness ? (
+        <>
+          <h2>하네스</h2>
+          <div className="settings-row">
+            <span className="settings-hint">플러그인·MCP·스킬·도구·CLI 설정을 다른 PC와 비교하고, 고른 것만 이 PC에 맞춥니다.</span>
+            <button type="button" className="text-button compact" onClick={onOpenHarness}>
+              하네스 열기
+            </button>
+          </div>
+        </>
+      ) : null}
     </>
   );
 }
@@ -1273,7 +1288,7 @@ function HandoffSettingsSection({
  * 저장 버튼이 없는 즉시 적용 폼. 컨트롤 변경 → settings:update → settings:changed 브로드캐스트로
  * App의 사본이 갱신되어 되돌아온다 — 이 다이얼로그 자신도 그 사본을 props로 받는다.
  */
-export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialogProps) {
+export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness }: SettingsDialogProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? "general");
   const [error, setError] = useState<string | null>(null);
   const [capturingActionId, setCapturingActionId] = useState<string | null>(null);
@@ -1849,7 +1864,7 @@ export function SettingsDialog({ settings, onClose, initialTab }: SettingsDialog
             </>
           ) : null}
           {tab === "linear" ? <LinearSettings settings={settings} onUpdate={update} /> : null}
-          {tab === "pc" ? <PcSettings settings={settings} onUpdate={update} profileSection={<ProfileSection />} /> : null}
+          {tab === "pc" ? <PcSettings settings={settings} onUpdate={update} profileSection={<ProfileSection />} onOpenHarness={onOpenHarness} /> : null}
           {tab === "mobile" ? <RemoteSettings settings={settings} /> : null}
           {tab === "keybindings" ? (
             <>

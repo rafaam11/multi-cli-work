@@ -293,14 +293,14 @@ function managedKeyChecks(
   template: Record<string, unknown> | null,
   overlay: Record<string, unknown> | null,
 ): DoctorCheck[] {
-  if (!template) return [{ id: `${idPrefix}.template`, title: "관리 키 템플릿", state: "info", detail: "레포 템플릿이 아직 없습니다(가져오기로 만드세요)" }];
+  if (!template) return [{ id: `${idPrefix}.template`, title: "관리 키 템플릿", state: "info", detail: "비교할 기준 값이 없습니다" }];
   return keys.flatMap((key): DoctorCheck[] => {
     const expected = getPath(template, key);
     const extra = overlay ? getPath(overlay, key) : undefined;
     if (expected === undefined && extra === undefined) return [];
     const id = `${idPrefix}.${key}`;
     const actual = current ? getPath(current, key) : undefined;
-    if (actual === undefined) return [{ id, title: key, state: "missing", detail: `이 PC에 없음 · 레포 ${short(expected ?? extra)}` }];
+    if (actual === undefined) return [{ id, title: key, state: "missing", detail: `이 PC에 없음 · 기준 ${short(expected ?? extra)}` }];
     if (Array.isArray(expected) || Array.isArray(extra)) {
       const want = [...((expected as unknown[]) ?? []), ...((extra as unknown[]) ?? [])];
       const have = Array.isArray(actual) ? actual : [];
@@ -314,7 +314,7 @@ function managedKeyChecks(
     return [
       stable(actual) === stable(expected)
         ? { id, title: key, state: "ok", detail: short(actual) }
-        : { id, title: key, state: "drift", detail: `이 PC ${short(actual)} · 레포 ${short(expected)}` },
+        : { id, title: key, state: "drift", detail: `이 PC ${short(actual)} · 기준 ${short(expected)}` },
     ];
   });
 }
@@ -579,7 +579,7 @@ async function checkMcp(ctx: DoctorContext, manifests: Manifests): Promise<Docto
       }
       if (isUrlMcp(entry)) {
         const same = registered.url === entry.url;
-        checks.push({ id, title, state: same ? "ok" : "drift", detail: same ? entry.url : `주소가 다릅니다 · 레포 ${entry.url}`, local });
+        checks.push({ id, title, state: same ? "ok" : "drift", detail: same ? entry.url : `주소가 다릅니다 · 기준 ${entry.url}`, local });
         continue;
       }
       const command = typeof registered.command === "string" ? registered.command : "";
@@ -588,7 +588,7 @@ async function checkMcp(ctx: DoctorContext, manifests: Manifests): Promise<Docto
       checks.push(
         sameCommand
           ? { id, title, state: "ok", detail: tildify(command, ctx.home), local }
-          : { id, title, state: "drift", detail: `명령이 다릅니다: ${tildify(command, ctx.home)} · 레포 ${entry.command}`, local },
+          : { id, title, state: "drift", detail: `명령이 다릅니다: ${tildify(command, ctx.home)} · 기준 ${entry.command}`, local },
       );
     }
   }
@@ -633,7 +633,7 @@ async function checkDotfiles(ctx: DoctorContext): Promise<DoctorCheck[]> {
       checks.push(
         managed.trim() === normalizeNewlines(template).trim()
           ? { id, title: "PowerShell 프로필", state: "ok", detail: tildify(target, ctx.home) }
-          : { id, title: "PowerShell 프로필", state: "drift", detail: "레포 템플릿과 다릅니다" },
+          : { id, title: "PowerShell 프로필", state: "drift", detail: "기준 내용과 다릅니다" },
       );
     }
   }
@@ -650,7 +650,7 @@ async function checkDotfiles(ctx: DoctorContext): Promise<DoctorCheck[]> {
     const local = isRecord(overlayValue) && key in overlayValue;
     if (value === undefined) checks.push({ id, title: `git ${key}`, state: "missing", detail: "설정되지 않음", local });
     else if (value === expected[key]) checks.push({ id, title: `git ${key}`, state: "ok", detail: local ? "(로컬 값)" : value, local });
-    else checks.push({ id, title: `git ${key}`, state: "drift", detail: `이 PC ${value} · 레포 ${expected[key] as string}`, local });
+    else checks.push({ id, title: `git ${key}`, state: "drift", detail: `이 PC ${value} · 기준 ${expected[key] as string}`, local });
   }
   checks.push({ id: "dotfiles.windows-terminal", title: "Windows Terminal", state: "info", detail: "settings.json이 주석 있는 JSON이라 아직 관리하지 않습니다" });
   return checks;
