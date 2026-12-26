@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { HarnessSkippedItem } from "@shared/harness/harness-view-types";
@@ -23,12 +24,42 @@ export interface StoredDefinition extends PcDefinition {
 
 export type StoredEntry = { hostId: string; definition: StoredDefinition } | { hostId: string; error: string };
 
+/** 이 Drive 폴더의 표시. 이름에 `_`가 있어 PC 목록(`CROSS_PC_ID_PATTERN`)에 섞이지 않는다. */
+const SPACE_FILE = "_space.json";
+
 /** PC마다 파일 하나(`<Drive>/_config/multi-cli-work/harness/<hostId>.json`). 자기 파일만 쓴다. */
 export class DefinitionStore {
   private readonly dir: string;
 
   constructor(base: string) {
     this.dir = path.join(base, "harness");
+  }
+
+  /** 이 폴더의 표시. 없거나 깨졌으면 null. */
+  async spaceId(): Promise<string | null> {
+    let text: string;
+    try {
+      text = await fs.readFile(path.join(this.dir, SPACE_FILE), "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+    try {
+      const value: unknown = JSON.parse(text);
+      return isRecord(value) && typeof value.id === "string" && value.id ? value.id : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** 사용자가 올리기를 켤 때만 부른다. 이미 있으면 그대로 쓴다. */
+  async ensureSpaceId(): Promise<string> {
+    const current = await this.spaceId();
+    if (current !== null) return current;
+    const id = randomUUID();
+    await fs.mkdir(this.dir, { recursive: true });
+    await writeFileAtomic(path.join(this.dir, SPACE_FILE), stableJson({ id }), { retry: true });
+    return id;
   }
 
   async list(): Promise<StoredEntry[]> {

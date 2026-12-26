@@ -111,6 +111,8 @@ headless 환경은 현재 공식 범위가 아니다.
   `harness-service.ts`가 비교와 적용을 맡는다. 화면은 `HarnessView.tsx`다.
 - 렌더러는 PC id, 비교 지문, step id만 보낸다. 명령과 쓸 내용은 main이 다시 계산하고, 지문이 달라졌으면 거절한다.
 - 도구·패키지의 설치 명령은 `resources/harness/manifest/`에만 둔다. Drive에서 받은 파일로는 id만 고른다.
+- `resources/harness/`에는 설치 명령과 관리 키 이름만 둔다. 사람마다 다른 설정 값은 넣지 않는다. 앱 기본 목록은 여기서
+  `profiles`에 `core`가 있는 패키지와 도구다.
 - 관리 키(`resources/harness/home/managed-keys.json`)와 같은 제목의 섹션 밖은 바꾸지 않는다. 항목을 지우지도 않는다.
 - 테스트와 E2E는 `HM_HOME`·`HM_CLAUDE_HOME`·`HM_CODEX_HOME`·`MULTI_CLI_WORK_HANDOFF_DIR`로 실제 홈과 Drive에서 떼어 놓는다.
 

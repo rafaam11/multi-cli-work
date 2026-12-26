@@ -24,7 +24,9 @@ let api: Record<string, ReturnType<typeof vi.fn>>;
 beforeEach(() => {
   state = {
     driveReady: true,
+    location: "G:\\내 드라이브\\_config\\multi-cli-work",
     publish: false,
+    publishPaused: false,
     publishError: null,
     running: false,
     pcs: [
@@ -36,7 +38,7 @@ beforeEach(() => {
   api = {
     state: vi.fn(async () => state),
     preview: vi.fn(async () => ({ files: [{ path: "manifest/mcp.json", text: "올라갈 글" }], skipped: [] })),
-    setPublish: vi.fn(async (publish: boolean) => (state = { ...state, publish })),
+    setPublish: vi.fn(async (publish: boolean) => (state = { ...state, publish, publishPaused: false })),
     compare: vi.fn(async () => comparison),
     apply: vi.fn(async () => ({ results: [], verify: [], cancelled: false })),
     cancel: vi.fn(async () => undefined),
@@ -109,6 +111,20 @@ describe("하네스 화면", () => {
     });
     expect(screen.getByRole("region", { name: "적용 결과" }).textContent).toContain("Claude Code에서 /mcp");
     await waitFor(() => expect(api.compare).toHaveBeenCalledTimes(2));
+  });
+
+  it("Drive가 바뀌어 멈췄으면 위치와 함께 알리고, 내용을 보여 준 뒤에만 다시 켠다", async () => {
+    state = { ...state, publish: true, publishPaused: true };
+    render(<HarnessView onClose={vi.fn()} />);
+    expect(await screen.findByText(/^Drive 위치: G:/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("이 PC 목록을 Drive에 올리기"));
+    expect(screen.queryByRole("button", { name: "끄고 지우기" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "내용 보고 다시 켜기" }));
+    expect(await screen.findByText("올라갈 글")).toBeTruthy();
+    expect(api.setPublish).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "올리기 켜기" }));
+    await waitFor(() => expect(api.setPublish).toHaveBeenCalledWith(true, false));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "내용 보고 다시 켜기" })).toBeNull());
   });
 
   it("올리기는 내용을 보여 준 뒤에만 켜지고, 끌 때 지울지 묻는다", async () => {

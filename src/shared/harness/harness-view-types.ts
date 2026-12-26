@@ -19,8 +19,12 @@ export interface HarnessPc {
 export interface HarnessState {
   /** Drive 공유 폴더를 쓸 수 있는지. */
   driveReady: boolean;
+  /** 지금 쓰는 Drive 공유 폴더. 이 폴더가 곧 사용자 구분이다. */
+  location: string | null;
   /** 이 PC의 목록을 Drive에 올리는지. 기본은 꺼짐. */
   publish: boolean;
+  /** 올리기를 켠 Drive와 지금 Drive가 달라 올리지 않고 있다. 다시 켜야 이어진다. */
+  publishPaused: boolean;
   publishError: string | null;
   pcs: HarnessPc[];
   running: boolean;

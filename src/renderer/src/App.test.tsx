@@ -487,9 +487,9 @@ function createApi(options?: {
       onChanged: vi.fn(() => () => undefined),
     },
     harness: {
-      state: vi.fn(async () => ({ driveReady: false, publish: false, publishError: null, pcs: [], running: false })),
+      state: vi.fn(async () => ({ driveReady: false, location: null, publish: false, publishPaused: false, publishError: null, pcs: [], running: false })),
       preview: vi.fn(async () => ({ files: [], skipped: [] })),
-      setPublish: vi.fn(async () => ({ driveReady: false, publish: false, publishError: null, pcs: [], running: false })),
+      setPublish: vi.fn(async () => ({ driveReady: false, location: null, publish: false, publishPaused: false, publishError: null, pcs: [], running: false })),
       compare: vi.fn(async () => ({ token: "", source: "builtin", steps: [], onlyHere: [], skipped: [] })),
       apply: vi.fn(async () => ({ results: [], verify: [], cancelled: false })),
       cancel: vi.fn(async () => undefined),
