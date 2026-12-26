@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isImeComposing } from "./ime";
-import { ASSISTANT_IDS, ASSISTANTS, type AssistantId, type AssistantReplyLinks } from "@shared/assistant-types";
+import type { AgentView } from "@shared/agent-types";
+import type { ToolCommand } from "@shared/terminal-types";
 import { isCategoryCode, sortCategoriesByCode } from "@shared/category-code";
 import { DRIVE_KINDS, driveKindLabel, inferDriveKind } from "@shared/drive-kind";
 import type { PcRootsInfo } from "@shared/pc-roots-types";
@@ -23,7 +24,6 @@ import {
   TERMINAL_LINE_HEIGHT_RANGE,
   TERMINAL_SCROLLBACK_RANGE,
   defaultFolderTemplates,
-  normalizeReplyLink,
 } from "@shared/settings-types";
 import {
   MAX_FOLDER_TEMPLATE_NAME_LENGTH,
@@ -46,6 +46,8 @@ import type { WorkspaceSnapshot } from "@shared/workspace-types";
 import { RemoteSettings } from "./RemoteSettings";
 import { LaunchProfileSettings } from "./LaunchProfileSettings";
 import { SettingsSearch } from "./SettingsSearch";
+import { toolAvailable, toolDetails } from "./session-labels";
+import { UsageHistoryPanel } from "./UsageHistoryPanel";
 import { errorMessage } from "./ipc-error";
 import { useConfirmDialog } from "./confirm-dialog";
 import type { DriveStatus } from "@shared/cross-pc-types";
@@ -98,6 +100,10 @@ interface SettingsDialogProps {
   /** 하네스 창을 연다. 설정 창은 부르는 쪽이 닫는다. */
   onOpenHarness?: () => void;
   settings: AppSettings;
+  /** CLI 업데이트 버튼이 쓴다. onStartTool이 없으면 버튼을 그리지 않는다. */
+  agents?: AgentView[];
+  toolsBusy?: boolean;
+  onStartTool?(tool: ToolCommand): void;
   onClose(): void;
   /** 사이드바의 "다시 페어링 필요"처럼 특정 탭으로 바로 열 때. */
   initialTab?: SettingsTab;
@@ -1118,46 +1124,6 @@ function driveStatusLine(status: DriveStatus | null): string {
   }
 }
 
-/** 비서 하나에게 답할 때 여는 주소. 비우면 답을 복사하기만 한다. */
-function ReplyLinkRow({ assistant, links, onChange }: { assistant: AssistantId; links: AssistantReplyLinks; onChange(links: AssistantReplyLinks): void }) {
-  const saved = links[assistant] ?? "";
-  const [draft, setDraft] = useState(saved);
-  const [invalid, setInvalid] = useState(false);
-  useEffect(() => setDraft(saved), [saved]);
-  const commit = () => {
-    const text = draft.trim();
-    const link = normalizeReplyLink(text);
-    setInvalid(text !== "" && link === null);
-    if (text === saved || (text !== "" && link === null)) return;
-    onChange({ ...links, [assistant]: link });
-  };
-  const id = `settings-reply-link-${assistant}`;
-  return (
-    <>
-      <div className="settings-row">
-        <label htmlFor={id}>{ASSISTANTS[assistant].name} 대화창 주소</label>
-        <input
-          id={id}
-          type="text"
-          value={draft}
-          placeholder="비우면 답을 복사만 합니다"
-          aria-invalid={invalid}
-          onChange={(event) => setDraft(event.target.value)}
-          onBlur={commit}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !isImeComposing(event)) commit();
-          }}
-        />
-      </div>
-      {invalid ? (
-        <p className="settings-error" role="alert">
-          https로 시작하는 주소를 적어 주세요.
-        </p>
-      ) : null}
-    </>
-  );
-}
-
 /** "다른 PC와 이어 가기" — 턴 기록·Drive 발행 토글, PC 이름, 발행 상태, 이 PC 기록 지우기. */
 function HandoffSettingsSection({
   settings,
@@ -1288,7 +1254,9 @@ function HandoffSettingsSection({
  * 저장 버튼이 없는 즉시 적용 폼. 컨트롤 변경 → settings:update → settings:changed 브로드캐스트로
  * App의 사본이 갱신되어 되돌아온다 — 이 다이얼로그 자신도 그 사본을 props로 받는다.
  */
-export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness }: SettingsDialogProps) {
+const TOOL_COMMANDS: ToolCommand[] = ["all-update", "claude-update", "codex-update", "agy-update"];
+
+export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness, agents = [], toolsBusy = false, onStartTool }: SettingsDialogProps) {
   const [tab, setTab] = useState<SettingsTab>(initialTab ?? "general");
   const [error, setError] = useState<string | null>(null);
   const [capturingActionId, setCapturingActionId] = useState<string | null>(null);
@@ -1528,7 +1496,7 @@ export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness }:
                   )
                 : null}
               {checkboxRow(
-                "비서 우편함 보기 — 비서들이 주고받는 일감을 홈에 보임",
+                "PC에서 할 일 — 비서가 우편함으로 이 PC에 넘긴 일을 홈에 보임",
                 "settings-assistant-mailbox",
                 settings.general.assistantMailbox,
                 (next) => ({ general: { assistantMailbox: next } }),
@@ -1562,16 +1530,6 @@ export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness }:
                   </span>
                 </div>
               ) : null}
-              {settings.general.assistantMailbox
-                ? ASSISTANT_IDS.map((assistant) => (
-                    <ReplyLinkRow
-                      key={assistant}
-                      assistant={assistant}
-                      links={settings.general.assistantReplyLinks}
-                      onChange={(assistantReplyLinks) => update({ general: { assistantReplyLinks } })}
-                    />
-                  ))
-                : null}
               <div className="settings-row">
                 <span>창 불러오기 단축키</span>
                 <span className="settings-key-controls">
@@ -1604,6 +1562,24 @@ export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness }:
                 general: { reduceMotion: next },
               }))}
               <p className="settings-hint">Windows의 애니메이션 효과가 꺼져 있으면 이 설정과 무관하게 줄입니다.</p>
+              {onStartTool ? (
+                <>
+                  <h3>CLI 업데이트</h3>
+                  <div className="tool-update-row">
+                    {TOOL_COMMANDS.map((tool) => (
+                      <button
+                        key={tool}
+                        type="button"
+                        className="text-button"
+                        disabled={toolsBusy || !toolAvailable(agents, tool)}
+                        onClick={() => onStartTool(tool)}
+                      >
+                        {toolDetails[tool].menuLabel}
+                      </button>
+                    ))}
+                  </div>
+                </>
+              ) : null}
             </>
           ) : null}
           {tab === "terminal" ? (
@@ -1669,9 +1645,6 @@ export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness }:
                   }))}
                 </div>
               ))}
-              {checkboxRow("비서가 막히거나 나를 기다릴 때", "settings-notify-assistant-mail", settings.notifications.assistantMail, (next) => ({
-                notifications: { assistantMail: next },
-              }))}
               <h3>방해 금지</h3>
               <p className="settings-hint">이 동안에는 데스크톱 알림만 멈춥니다. 트레이의 알림 메뉴로도 끄고 켤 수 있습니다.</p>
               {checkboxRow("방해 금지 시간", "settings-quiet-hours", settings.notifications.quietHours.enabled, (next) => ({
@@ -1754,6 +1727,7 @@ export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness }:
               {checkboxRow("한도 90%를 넘으면 알림", "settings-usage-notify", settings.usage.notifyAt90, (next) => ({
                 usage: { notifyAt90: next },
               }))}
+              {settings.usage.enabled ? <UsageHistoryPanel /> : null}
             </>
           ) : null}
           {tab === "projects" ? (

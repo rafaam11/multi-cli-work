@@ -8,26 +8,16 @@ import { DEFAULT_PROJECT_CATEGORIES } from "@shared/settings-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { EMPTY_ASSISTANT_SNAPSHOT, type AssistantSnapshot } from "@shared/assistant-types";
-import { HOME_VIEW_KEY, HomeDashboard, LEGACY_HOME_VIEW_KEY, type ActivityEntry } from "./HomeDashboard";
-import { resetCompose } from "./orchestra/compose-store";
+import { HOME_VIEW_KEY, HomeDashboard } from "./HomeDashboard";
 import { mail, ready } from "./orchestra/mail-fixture";
-import { resetOpenRoom } from "./orchestra/room-selection";
 import { resetAssistantSnapshot } from "./orchestra/use-assistants";
-import { resetHandledMails } from "./orchestra/use-attention";
-import { node, readyMap } from "./system-map/map-fixture";
 import { resetPcJobMarks } from "./use-pc-jobs";
-import { resetSystemMap } from "./system-map/use-system-map";
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
   resetAssistantSnapshot();
-  resetCompose();
-  resetOpenRoom();
-  resetHandledMails();
   resetPcJobMarks();
-  resetSystemMap();
 });
 
 /** The three built-ins, with Codex missing from PATH — the same shape the old availability map had. */
@@ -148,212 +138,64 @@ function baseProps() {
     projectMembership: {} as Record<string, { workProjectId: string; role: WorkProjectRole }>,
     sessions: [] as TerminalSessionView[],
     agents,
-    activityLog: [] as ActivityEntry[],
     pendingAction: false,
     categories: [...DEFAULT_PROJECT_CATEGORIES],
     onSelectSession: vi.fn(),
     onSelectWorkProject: vi.fn(),
     onStartSession: vi.fn(),
-    onStartTool: vi.fn(),
   };
 }
 
 describe("HomeDashboard", () => {
-  it("opens on the cards and switches to the live flow view, remembering the choice", () => {
+  it("opens on the home and switches to the live flow with one button, remembering the choice", () => {
     installUpdatesApi();
     const working = makeSession({ id: "s-working", status: "working", name: "Builder" });
     const first = render(<HomeDashboard {...baseProps()} sessions={[working]} />);
-    const cards = screen.getByRole("button", { name: "카드" });
     const flow = screen.getByRole("button", { name: "흐름" });
-    expect(cards).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("region", { name: "세션 모니터" })).toBeInTheDocument();
+    expect(flow).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("region", { name: "내 차례" })).toBeInTheDocument();
 
     fireEvent.click(flow);
     expect(flow).toHaveAttribute("aria-pressed", "true");
-    expect(screen.queryByRole("region", { name: "세션 모니터" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "내 차례" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "실시간 흐름" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Builder, 작업 중" })).toBeInTheDocument();
-    expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("flow");
 
     first.unmount();
     render(<HomeDashboard {...baseProps()} sessions={[working]} />);
     expect(screen.getByRole("region", { name: "실시간 흐름" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "흐름" }));
+    expect(screen.getByRole("region", { name: "내 차례" })).toBeInTheDocument();
   });
 
-  describe("assistants view", () => {
-    function installAssistants(snapshot: AssistantSnapshot) {
-      installUpdatesApi();
-      Object.assign(window.multiCliWork, {
-        assistants: {
-          snapshot: vi.fn(async () => snapshot),
-          refresh: vi.fn(async () => snapshot),
-          open: vi.fn(async () => undefined),
-          send: vi.fn(async () => ({ group: "20261216-153012", results: [] })),
-          chooseFolder: vi.fn(async () => undefined),
-          clearFolder: vi.fn(async () => undefined),
-          onChanged: vi.fn(() => () => undefined),
-        },
-      });
+  it.each(["assistants", "rooms", "map", "cards"])("opens on the home when an earlier version left %s as the choice", (stored) => {
+    localStorage.setItem(HOME_VIEW_KEY, stored);
+    installUpdatesApi();
+    render(<HomeDashboard {...baseProps()} />);
+    expect(screen.getByRole("region", { name: "내 차례" })).toBeInTheDocument();
+    for (const name of ["비서", "단톡방", "지도", "카드"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+  });
+
+  it("shows only what this app is for", () => {
+    installUpdatesApi();
+    render(<HomeDashboard {...baseProps()} />);
+    for (const name of ["세션 모니터", "최근 활동", "CLI 및 업데이트 상태", "앱 및 시스템 바로가기", "사용량 이력"]) {
+      expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
     }
-    const pressed = () =>
-      within(screen.getByRole("group", { name: "홈 보기 방식" }))
-        .getAllByRole("button")
-        .map((button) => [button.textContent, button.getAttribute("aria-pressed")]);
+  });
 
-    it("opens first once the mailbox is connected, in place of the control overview", async () => {
-      installAssistants(ready([mail("a")]));
-      render(<HomeDashboard {...baseProps()} />);
-      expect(await screen.findByRole("region", { name: "비서 무대" })).toBeInTheDocument();
-      expect(pressed()).toEqual([["비서", "true"], ["단톡방", "false"], ["흐름", "false"], ["카드", "false"]]);
-      expect(screen.queryByRole("region", { name: "관제 요약" })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "카드" }));
-      expect(screen.getByRole("region", { name: "관제 요약" })).toBeInTheDocument();
-      expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("cards");
+  it("keeps the jobs for this PC on the home and out of the flow view", async () => {
+    installUpdatesApi();
+    const job = mail("홈 고치기", { from: "duet", to: "mcw", sentAt: "2026-12-01T00:00:00.000Z", job: { repo: null, prompt: "ready" } });
+    const snapshot = ready([job, mail("막힌 우편", { status: "blocked" })]);
+    Object.assign(window.multiCliWork, {
+      assistants: { snapshot: vi.fn(async () => snapshot), refresh: vi.fn(async () => snapshot), onChanged: vi.fn(() => () => undefined) },
     });
-
-    it("keeps the jobs for this PC on top in every view, and out of what needs me", async () => {
-      const job = mail("홈 고치기", { from: "duet", to: "mcw", sentAt: "2026-12-01T00:00:00.000Z", job: { repo: null, prompt: "ready" } });
-      installAssistants(ready([job]));
-      render(<HomeDashboard {...baseProps()} />);
-      const jobs = await screen.findByRole("region", { name: "PC에서 할 일" });
-      expect(screen.getByRole("button", { name: "내가 볼 것 없음" })).toBeInTheDocument();
-      for (const view of ["단톡방", "흐름", "카드", "비서"]) {
-        fireEvent.click(screen.getByRole("button", { name: view }));
-        expect(jobs).toBeInTheDocument();
-        expect(jobs).toHaveTextContent("홈 고치기");
-      }
-    });
-
-    it("keeps the view chosen before this version while the mailbox is not connected", async () => {
-      localStorage.setItem(LEGACY_HOME_VIEW_KEY, "flow");
-      installAssistants({ ...EMPTY_ASSISTANT_SNAPSHOT, state: "missing", checkedAt: "2026-12-15T00:00:00.000Z" });
-      render(<HomeDashboard {...baseProps()} />);
-      await waitFor(() => expect(pressed()).toEqual([["비서", "false"], ["단톡방", "false"], ["흐름", "true"], ["카드", "false"]]));
-      fireEvent.click(screen.getByRole("button", { name: "비서" }));
-      expect(screen.getByText("비서 우편함이 이 PC에 연결되지 않았습니다")).toBeInTheDocument();
-    });
-
-    it("hides the view when the setting is off, even if it was the last choice", async () => {
-      localStorage.setItem(HOME_VIEW_KEY, "assistants");
-      installAssistants({ ...EMPTY_ASSISTANT_SNAPSHOT, checkedAt: "2026-12-15T00:00:00.000Z" });
-      render(<HomeDashboard {...baseProps()} />);
-      await waitFor(() => expect(pressed()).toEqual([["흐름", "false"], ["카드", "true"]]));
-    });
-
-    it("opens the mail a notification asked for without changing the chosen view", async () => {
-      localStorage.setItem(HOME_VIEW_KEY, "cards");
-      const asked = mail("a", { status: "blocked" });
-      installAssistants(ready([asked]));
-      const onAssistantMailShown = vi.fn();
-      render(<HomeDashboard {...baseProps()} requestedAssistantMail={asked.file} onAssistantMailShown={onAssistantMailShown} />);
-      expect(await screen.findByRole("complementary", { name: "a" })).toBeInTheDocument();
-      expect(onAssistantMailShown).toHaveBeenCalled();
-      expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("cards");
-    });
-
-    it("offers the system map only on a PC that has one, and keeps it as the chosen view", async () => {
-      installAssistants(ready([]));
-      const read = vi.fn(async () => readyMap([node("desk")]));
-      Object.assign(window.multiCliWork, { systemMap: { read, open: vi.fn() } });
-      const first = render(<HomeDashboard {...baseProps()} />);
-      fireEvent.click(await screen.findByRole("button", { name: "지도" }));
-      expect(screen.getByRole("region", { name: "시스템 지도" })).toBeInTheDocument();
-      expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("map");
-      fireEvent.click(screen.getByRole("button", { name: "다시 읽기" }));
-      await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
-      first.unmount();
-
-      read.mockResolvedValue({ state: "missing", nodes: [] });
-      render(<HomeDashboard {...baseProps()} />);
-      await waitFor(() => expect(pressed()).toEqual([["비서", "true"], ["단톡방", "false"], ["흐름", "false"], ["카드", "false"]]));
-    });
-
-    describe("rooms", () => {
-      const room = "20261215-090000";
-      const asked = mail("발표 준비", {
-        from: "jinmin",
-        to: "duet",
-        taskId: `${room}-duet`,
-        sentAt: new Date(Date.now() - 2 * 3_600_000).toISOString(),
-        sections: [{ heading: "요청 사항", body: "흐름을 잡아 줘." }],
-      });
-      const answer = mail("발표 답", {
-        from: "duet",
-        to: "jinmin",
-        parentTask: `${room}-duet`,
-        sentAt: new Date(Date.now() - 3_600_000).toISOString(),
-        sections: [{ heading: "답", body: "세 부분으로 나누면 됩니다." }],
-      });
-      const thread = () => screen.getByRole("log", { name: "발표 준비 대화" });
-
-      it("shows them next to the assistants, in place of the control overview", async () => {
-        installAssistants(ready([asked, answer]));
-        render(<HomeDashboard {...baseProps()} />);
-        fireEvent.click(await screen.findByRole("button", { name: "단톡방" }));
-        expect(thread()).toHaveTextContent("세 부분으로 나누면 됩니다.");
-        expect(screen.queryByRole("region", { name: "관제 요약" })).not.toBeInTheDocument();
-        expect(pressed()).toEqual([["비서", "false"], ["단톡방", "true"], ["흐름", "false"], ["카드", "false"]]);
-        expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("rooms");
-      });
-
-      it("opens them first when they were the last choice", async () => {
-        localStorage.setItem(HOME_VIEW_KEY, "rooms");
-        installAssistants(ready([asked, answer]));
-        render(<HomeDashboard {...baseProps()} />);
-        expect(pressed()[1]).toEqual(["단톡방", "true"]);
-        await waitFor(() => expect(thread()).toBeInTheDocument());
-      });
-
-      it("has no rooms while the mailbox is turned off, even if they were the last choice", async () => {
-        localStorage.setItem(HOME_VIEW_KEY, "rooms");
-        installAssistants({ ...EMPTY_ASSISTANT_SNAPSHOT, checkedAt: "2026-12-15T00:00:00.000Z" });
-        render(<HomeDashboard {...baseProps()} />);
-        await waitFor(() => expect(pressed()).toEqual([["흐름", "false"], ["카드", "true"]]));
-      });
-
-      it("opens a mail of the room in the assistants view, and the room again from that mail", async () => {
-        localStorage.setItem(HOME_VIEW_KEY, "rooms");
-        installAssistants(ready([asked, answer]));
-        const onAssistantMailShown = vi.fn();
-        render(<HomeDashboard {...baseProps()} onAssistantMailShown={onAssistantMailShown} />);
-        const said = await screen.findByRole("article", { name: "Claude Duet의 답" });
-        fireEvent.click(within(said).getByRole("button", { name: "우편 열기" }));
-        const opened = await screen.findByRole("complementary", { name: "발표 답" });
-        expect(pressed()[0]).toEqual(["비서", "true"]);
-        // 알림이 부탁한 우편이 아니므로 알림 쪽에는 알리지 않고, 골라 둔 보기도 그대로다.
-        expect(onAssistantMailShown).not.toHaveBeenCalled();
-        expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("rooms");
-
-        fireEvent.click(within(opened).getByRole("button", { name: "방에서 보기" }));
-        expect(pressed()[1]).toEqual(["단톡방", "true"]);
-        expect(thread()).toBeInTheDocument();
-      });
-
-      it("opens the same mail again when I ask for it twice", async () => {
-        installAssistants(ready([asked, answer]));
-        render(<HomeDashboard {...baseProps()} />);
-        for (let round = 0; round < 2; round += 1) {
-          fireEvent.click(await screen.findByRole("button", { name: "단톡방" }));
-          const said = screen.getByRole("article", { name: "Claude Duet의 답" });
-          fireEvent.click(within(said).getByRole("button", { name: "우편 열기" }));
-          expect(await screen.findByRole("complementary", { name: "발표 답" })).toBeInTheDocument();
-        }
-      });
-    });
-
-    it("leads from the sessions box to the flow view", async () => {
-      installAssistants(ready([]));
-      const sessions = [
-        makeSession({ id: "w", status: "working" }),
-        makeSession({ id: "i", status: "awaiting-input" }),
-        makeSession({ id: "p", status: "awaiting-approval" }),
-      ];
-      render(<HomeDashboard {...baseProps()} sessions={sessions} />);
-      const box = await screen.findByRole("button", { name: /이 PC의 세션 3개/ });
-      expect(box).toHaveTextContent("작업 1, 입력 대기 1, 승인 대기 1");
-      fireEvent.click(box);
-      expect(screen.getByRole("region", { name: "실시간 흐름" })).toBeInTheDocument();
-    });
+    render(<HomeDashboard {...baseProps()} />);
+    expect(await screen.findByRole("region", { name: "PC에서 할 일" })).toHaveTextContent("홈 고치기");
+    expect(screen.queryByText("막힌 우편")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "흐름" }));
+    expect(screen.queryByRole("region", { name: "PC에서 할 일" })).not.toBeInTheDocument();
   });
 
   it("keeps the flow view still when the app reduces motion", () => {
@@ -376,44 +218,42 @@ describe("HomeDashboard", () => {
     expect(screen.getByRole("button", { name: "베타 프로젝트 열기" })).toHaveClass("category-etc");
   });
 
-  it("orders the session monitor by how urgently each status needs attention", () => {
+  it("lists only the sessions waiting for me, approvals first, then the ones to continue", () => {
     installUpdatesApi();
-    const idle = makeSession({ id: "s-idle", status: "idle", name: "Idle one" });
-    const approval = makeSession({ id: "s-approval", status: "awaiting-approval", name: "Needs approval" });
-    const working = makeSession({ id: "s-working", status: "working", name: "Working one" });
-    render(<HomeDashboard {...baseProps()} sessions={[idle, working, approval]} />);
-
-    const rows = screen.getAllByRole("button", { name: /.* 세션으로 이동/ });
-    expect(rows.map((row) => row.textContent)).toEqual([
-      expect.stringContaining("Needs approval"),
-      expect.stringContaining("Working one"),
-      expect.stringContaining("Idle one"),
+    const sessions = [
+      makeSession({ id: "s-idle", status: "idle", name: "Idle one" }),
+      makeSession({ id: "s-locked", status: "idle", name: "Locked one", followUp: "continue" }),
+      makeSession({ id: "s-working", status: "working", name: "Working one" }),
+      makeSession({ id: "s-input", status: "awaiting-input", name: "Needs input" }),
+      makeSession({ id: "s-approval", status: "awaiting-approval", name: "Needs approval", followUp: "continue" }),
+    ];
+    render(<HomeDashboard {...baseProps()} sessions={sessions} />);
+    const rows = within(screen.getByRole("region", { name: "내 차례" })).getAllByRole("button");
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+      "Needs approval 세션으로 이동",
+      "Needs input 세션으로 이동",
+      "Locked one 세션으로 이동",
     ]);
   });
 
-  it("carries a session's chips and progress into its monitor row", () => {
+  it("carries a session's chips and progress into its row", () => {
     installUpdatesApi();
-    const working = makeSession({ id: "s-working", status: "working", name: "Builder" });
-    const busy = makeSession({ id: "s-busy", status: "working", name: "Busy one" });
+    const locked = makeSession({ id: "s-1", status: "working", name: "Builder", followUp: "continue" });
     render(
       <HomeDashboard
         {...baseProps()}
-        sessions={[working, busy]}
-        sessionIndicators={{
-          "s-working": { progress: { state: "normal", value: 40 }, chips: [{ key: "tests", text: "12/40", color: "blue" }] },
-          "s-busy": { progress: { state: "indeterminate", value: null }, chips: [] },
-        }}
+        sessions={[locked]}
+        sessionIndicators={{ "s-1": { progress: { state: "normal", value: 40 }, chips: [{ key: "tests", text: "12/40", color: "blue" }] } }}
       />,
     );
     const row = screen.getByRole("button", { name: "Builder 세션으로 이동" });
     expect(row).toHaveTextContent("12/40");
     expect(row).toHaveTextContent("작업 중 · 40%");
-    expect(screen.getByRole("button", { name: "Busy one 세션으로 이동" })).toHaveTextContent("진행 중");
   });
 
   it("shows the last prompt under the session row on one line, ellipsized at 80", () => {
     installUpdatesApi();
-    const session = makeSession({ id: "s-1", name: "Prompted" });
+    const session = makeSession({ id: "s-1", name: "Prompted", status: "awaiting-input" });
     render(
       <HomeDashboard
         {...baseProps()}
@@ -431,8 +271,8 @@ describe("HomeDashboard", () => {
 
   it("draws no last-prompt line without a record or for a whitespace-only prompt", () => {
     installUpdatesApi();
-    const withBlank = makeSession({ id: "s-blank", name: "Blank" });
-    const withNone = makeSession({ id: "s-none", name: "None" });
+    const withBlank = makeSession({ id: "s-blank", name: "Blank", status: "awaiting-input" });
+    const withNone = makeSession({ id: "s-none", name: "None", status: "awaiting-input" });
     const { container } = render(
       <HomeDashboard {...baseProps()} sessions={[withBlank, withNone]} lastPrompts={{ "s-blank": " \n\t " }} />,
     );
@@ -441,7 +281,7 @@ describe("HomeDashboard", () => {
 
   it("keeps an emoji whole at the 80-character boundary", () => {
     installUpdatesApi();
-    const session = makeSession({ id: "s-1", name: "Emoji" });
+    const session = makeSession({ id: "s-1", name: "Emoji", status: "awaiting-input" });
     const { container } = render(
       <HomeDashboard {...baseProps()} sessions={[session]} lastPrompts={{ "s-1": "a".repeat(79) + "😀" + "b" }} />,
     );
@@ -450,7 +290,7 @@ describe("HomeDashboard", () => {
 
   it("selects the session behind a clicked monitor row", () => {
     installUpdatesApi();
-    const session = makeSession({ id: "s-1", name: "My session" });
+    const session = makeSession({ id: "s-1", name: "My session", status: "awaiting-input" });
     const onSelectSession = vi.fn();
     render(<HomeDashboard {...baseProps()} sessions={[session]} onSelectSession={onSelectSession} />);
 
@@ -458,7 +298,7 @@ describe("HomeDashboard", () => {
     expect(onSelectSession).toHaveBeenCalledWith(session);
   });
 
-  it("puts 🔒 sessions at the top in both views and goes to one on click", () => {
+  it("shows where a 🔒 session lives and marks it, most recent first", () => {
     installUpdatesApi();
     const worktree: SharedWorktree = {
       id: "w1",
@@ -470,40 +310,12 @@ describe("HomeDashboard", () => {
     };
     const a = makeSession({ id: "a", name: "Alpha", followUp: "continue", worktreeId: "w1", updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString() });
     const b = makeSession({ id: "b", name: "Bravo", followUp: "continue", updatedAt: new Date(Date.now() - 5 * 86_400_000).toISOString() });
-    const c = makeSession({ id: "c", name: "Charlie" });
-    const onSelectSession = vi.fn();
-    const props = { ...baseProps(), sessions: [c, b, a], worktrees: [worktree], onSelectSession };
-    const { unmount } = render(<HomeDashboard {...props} />);
-
-    const group = screen.getByRole("region", { name: "이어서 할 세션" });
-    const monitor = screen.getByRole("region", { name: "세션 모니터" });
-    expect(group.compareDocumentPosition(monitor) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const rows = within(group).getAllByRole("button");
-    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["Alpha 이어서 하기", "Bravo 이어서 하기"]);
-    expect(rows[0].textContent).toContain("Atlas");
-    expect(rows[0].textContent).toContain("feat/x");
-    expect(rows[0].textContent).toMatch(/전$/);
-    fireEvent.click(rows[0]);
-    expect(onSelectSession).toHaveBeenCalledWith(a);
-    unmount();
-
-    localStorage.setItem(HOME_VIEW_KEY, "flow");
-    render(<HomeDashboard {...props} />);
-    expect(screen.getByRole("region", { name: "이어서 할 세션" })).toBeTruthy();
-  });
-
-  it("draws no follow-up group without 🔒 sessions", () => {
-    installUpdatesApi();
-    const sessions = [makeSession({ id: "d", followUp: "done" }), makeSession({ id: "e" })];
-    render(<HomeDashboard {...baseProps()} sessions={sessions} />);
-    expect(screen.queryByRole("region", { name: "이어서 할 세션" })).toBeNull();
-  });
-
-  it("marks 🔒 sessions in the session monitor", () => {
-    installUpdatesApi();
-    render(<HomeDashboard {...baseProps()} sessions={[makeSession({ id: "m", name: "Mon", followUp: "continue" })]} />);
-    const monitor = screen.getByRole("region", { name: "세션 모니터" });
-    expect(within(monitor).getByTitle("이어서 할 세션")).toBeTruthy();
+    render(<HomeDashboard {...baseProps()} sessions={[b, a]} worktrees={[worktree]} />);
+    const rows = within(screen.getByRole("region", { name: "내 차례" })).getAllByRole("button");
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual(["Alpha 세션으로 이동", "Bravo 세션으로 이동"]);
+    expect(rows[0]).toHaveTextContent("Atlas · feat/x");
+    expect(rows[0]).toHaveTextContent("3시간 전");
+    expect(within(rows[0]).getByTitle("이어서 할 세션")).toBeTruthy();
   });
 
   it("shows the most recently active projects first in quick launch, capped at five", () => {
@@ -517,7 +329,7 @@ describe("HomeDashboard", () => {
     }));
     render(<HomeDashboard {...baseProps()} projects={projects} sessions={[]} />);
 
-    const list = screen.getByRole("region", { name: "빠른 실행" });
+    const list = screen.getByRole("region", { name: "새 세션" });
     const items = within(list).getAllByRole("listitem");
     expect(items).toHaveLength(5);
     expect(items[0]).toHaveTextContent("Project 5");
@@ -565,89 +377,11 @@ describe("HomeDashboard", () => {
     expect(button).toHaveAttribute("title", "폴더를 찾을 수 없습니다");
   });
 
-  it("disables CLI update buttons for a provider that is not installed", () => {
-    installUpdatesApi();
-    render(<HomeDashboard {...baseProps()} />);
-    expect(screen.getByRole("button", { name: "Codex 업데이트" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Claude Code 업데이트" })).toBeEnabled();
-  });
-
-  it("updates every installed CLI with one button", () => {
-    installUpdatesApi();
-    const onStartTool = vi.fn();
-    render(<HomeDashboard {...baseProps()} onStartTool={onStartTool} />);
-    fireEvent.click(screen.getByRole("button", { name: "CLI 모두 업데이트" }));
-    expect(onStartTool).toHaveBeenCalledTimes(1);
-    expect(onStartTool).toHaveBeenCalledWith("all-update");
-  });
-
-  it("jumps to the session behind an activity feed entry", () => {
-    installUpdatesApi();
-    const session = makeSession({ id: "s-1" });
-    const onSelectSession = vi.fn();
-    const activityLog: ActivityEntry[] = [
-      {
-        id: "entry-1",
-        timestamp: "2026-07-11T00:00:00.000Z",
-        projectId: atlas.id,
-        sessionId: "s-1",
-        sessionLabel: "PowerShell",
-        fromStatus: "working",
-        toStatus: "awaiting-input",
-      },
-    ];
-    render(<HomeDashboard {...baseProps()} sessions={[session]} activityLog={activityLog} onSelectSession={onSelectSession} />);
-
-    const feed = screen.getByRole("region", { name: "최근 활동" });
-    fireEvent.click(within(feed).getByText("PowerShell"));
-    expect(onSelectSession).toHaveBeenCalledWith(session);
-  });
-
-  it("uses a provider title that arrived after the activity entry was recorded", () => {
-    installUpdatesApi();
-    const session = makeSession({ id: "codex-1", kind: "codex", title: "알림 정책 구현" });
-    const activityLog: ActivityEntry[] = [
-      {
-        id: "entry-1",
-        timestamp: "2026-07-11T00:00:00.000Z",
-        projectId: atlas.id,
-        sessionId: session.id,
-        sessionLabel: "Codex",
-        fromStatus: "working",
-        toStatus: "awaiting-input",
-      },
-    ];
-
-    render(<HomeDashboard {...baseProps()} sessions={[session]} activityLog={activityLog} />);
-
-    expect(within(screen.getByRole("region", { name: "최근 활동" })).getByText("알림 정책 구현")).toBeInTheDocument();
-  });
-
   it("shows empty states when there is nothing to display yet", () => {
     installUpdatesApi();
     render(<HomeDashboard {...baseProps()} projects={[]} sessions={[]} />);
-    expect(screen.getByText("아직 세션이 없습니다")).toBeInTheDocument();
+    expect(screen.getByText("나를 기다리는 세션이 없습니다")).toBeInTheDocument();
     expect(screen.getByText("폴더를 열면 여기에 표시됩니다")).toBeInTheDocument();
-    expect(screen.getByText("아직 이 세션에 활동이 없습니다")).toBeInTheDocument();
-  });
-
-  it("offers a restart action once the app update has finished downloading", async () => {
-    const { updates } = installUpdatesApi({ state: "downloaded", version: "1.1.0" });
-    render(<HomeDashboard {...baseProps()} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "재시작" }));
-    expect(updates.install).toHaveBeenCalledOnce();
-  });
-
-  it("checks for updates and reflects a status event", async () => {
-    const { updates, emit } = installUpdatesApi();
-    render(<HomeDashboard {...baseProps()} />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "확인" }));
-    expect(updates.check).toHaveBeenCalledOnce();
-
-    emit({ state: "available", version: "1.1.0" });
-    expect(await screen.findByText("1.1.0 업데이트 가능")).toBeInTheDocument();
   });
 
   describe("cross-PC card", () => {
@@ -696,7 +430,8 @@ describe("HomeDashboard", () => {
     it("hides the cross-PC card when no PC has recent work", async () => {
       installPcApis([pcEntry([pcSession(new Date(Date.now() - 30 * 86_400_000).toISOString())])]);
       render(<HomeDashboard {...baseProps()} />);
-      await screen.findByText("v1.0.1");
+      await screen.findByRole("region", { name: "내 차례" });
+      await act(async () => undefined);
       expect(screen.queryByText("다른 PC에서 하던 일")).not.toBeInTheDocument();
     });
 
@@ -724,7 +459,8 @@ describe("HomeDashboard", () => {
     it("renders without the cross-PC preload API", async () => {
       installUpdatesApi();
       render(<HomeDashboard {...baseProps()} />);
-      await screen.findByText("v1.0.1");
+      await screen.findByRole("region", { name: "내 차례" });
+      await act(async () => undefined);
       expect(screen.queryByText("다른 PC에서 하던 일")).not.toBeInTheDocument();
     });
 
@@ -782,8 +518,8 @@ describe("HomeDashboard", () => {
         }),
         onChanged: vi.fn(() => () => undefined),
       });
-      const mine = makeSession({ id: "s-1", name: "Mine" });
-      const other = makeSession({ id: "s-2", name: "Other" });
+      const mine = makeSession({ id: "s-1", name: "Mine", status: "awaiting-input" });
+      const other = makeSession({ id: "s-2", name: "Other", status: "awaiting-input" });
       render(<HomeDashboard {...baseProps()} sessions={[mine, other]} />);
       const row = screen.getByRole("button", { name: "Mine 세션으로 이동" });
       await waitFor(() => expect(row).toHaveTextContent("집-데스크톱에서 12/1 21:03 이어받음 · 이후 갱신됨"));

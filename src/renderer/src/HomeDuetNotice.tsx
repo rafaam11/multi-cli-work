@@ -3,7 +3,7 @@ import { CloudDownload, RefreshCw, TriangleAlert } from "lucide-react";
 import { relativeTime } from "./session-labels";
 
 /**
- * 홈 맨 위의 "Duet 커밋" 묶음(2026-12-12). 클라우드 Claude(Duet)가 원격에 올렸지만 아직 이 PC에 반영되지 않은 커밋과,
+ * 홈의 "Duet 커밋" 한 줄(2026-12-12). 펼치면 레포마다 보인다. 클라우드 Claude(Duet)가 원격에 올렸지만 아직 이 PC에 반영되지 않은 커밋과,
  * 그 커밋이 지금 로컬에서 고치는 파일과 겹치는 경우를 보인다. 받을 것도 겹침도 없으면 아무것도 그리지 않는다.
  * MCW는 fetch만 한다 — 반영(pull)은 사용자 몫이다.
  */
@@ -13,6 +13,9 @@ export function HomeDuetNotice({ snapshot, onRefresh }: { snapshot: DuetSnapshot
   if (!snapshot.enabled) return null;
   const repos = snapshot.repos.filter((repo) => repo.overlap.length > 0 || repo.commits.some((commit) => commit.pending));
   if (repos.length === 0) return null;
+
+  const pending = repos.reduce((sum, repo) => sum + duetRepoCounts(repo).pending, 0);
+  const overlapping = repos.filter((repo) => repo.overlap.length > 0).length;
 
   return (
     <section className="home-duet" aria-label="Duet 커밋">
@@ -24,6 +27,10 @@ export function HomeDuetNotice({ snapshot, onRefresh }: { snapshot: DuetSnapshot
           <span>{snapshot.running ? "확인 중" : "지금 확인"}</span>
         </button>
       </header>
+      <details>
+        <summary>
+          받을 커밋 {pending}개{overlapping > 0 ? ` · 지금 고치는 파일과 겹치는 레포 ${overlapping}개` : ""}
+        </summary>
       <ul>
         {repos.map((repo) => {
           const counts = duetRepoCounts(repo);
@@ -59,6 +66,7 @@ export function HomeDuetNotice({ snapshot, onRefresh }: { snapshot: DuetSnapshot
           );
         })}
       </ul>
+      </details>
     </section>
   );
 }
