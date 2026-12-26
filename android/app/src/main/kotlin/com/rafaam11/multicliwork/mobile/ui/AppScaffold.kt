@@ -53,7 +53,6 @@ private data class TabSpec(val tab: AppTab, val label: String, val icon: ImageVe
 private val TABS = listOf(
     TabSpec(AppTab.TURN, "내 차례", McwIcons.Inbox),
     TabSpec(AppTab.SESSIONS, "세션", McwIcons.Terminal),
-    TabSpec(AppTab.ASSISTANTS, "비서", McwIcons.Mail),
     TabSpec(AppTab.FLOW, "흐름", McwIcons.Flow),
 )
 

@@ -25,7 +25,6 @@ import { type OpenFileTab } from "./file-tabs";
 import { FileViewerPane } from "./FileViewerPane";
 import { HtmlView } from "./HtmlView";
 import { HomeDashboard, type ActivityEntry } from "./HomeDashboard";
-import { useAttentionCount } from "./orchestra/use-attention";
 import { NewSessionLauncher } from "./NewSessionLauncher";
 import { ProjectContextMenu } from "./ProjectContextMenu";
 import { ProjectDetailPage } from "./ProjectDetailPage";
@@ -1068,17 +1067,6 @@ export function App() {
   };
 
   const openHome = () => setActiveView("home");
-  const attentionCount = useAttentionCount();
-  const [requestedAssistantMail, setRequestedAssistantMail] = useState<string | null>(null);
-  const clearRequestedAssistantMail = useCallback(() => setRequestedAssistantMail(null), []);
-  useEffect(
-    () =>
-      window.multiCliWork.navigation.onAssistantMailRequested((file) => {
-        setRequestedAssistantMail(file);
-        setActiveView("home");
-      }),
-    [],
-  );
 
   const selectWorkProject = (workProjectId: string) => {
     setSelectedWorkProjectId(workProjectId);
@@ -2268,7 +2256,6 @@ export function App() {
       <TitleBar
         isHome={activeView === "home"}
         onOpenHome={openHome}
-        homeCount={attentionCount}
         menus={titleBarMenus}
         onAction={handleMenuAction}
         workProjectName={titleBarWorkProjectName}
@@ -2716,7 +2703,6 @@ export function App() {
             />
           ) : (
             <HomeDashboard
-              showUsageHistory={appSettings.usage.enabled}
               projects={projects}
               workProjects={workProjects}
               projectMembership={projectMembership}
@@ -2727,19 +2713,13 @@ export function App() {
               sessions={sessions}
               worktrees={worktrees}
               agents={agents}
-              activityLog={activityLog}
               pendingAction={pendingAction}
               disabledReasonFor={newSessionDisabledReason}
               excludedWorkProjects={appSettings.handoff.excludedWorkProjects}
               reduceMotion={appSettings.general.reduceMotion}
-              minimalEffects={appSettings.appearance.effects === "minimal"}
-              assistantReplyLinks={appSettings.general.assistantReplyLinks}
-              requestedAssistantMail={requestedAssistantMail}
-              onAssistantMailShown={clearRequestedAssistantMail}
               onSelectSession={selectSession}
               onSelectWorkProject={selectWorkProject}
               onStartSession={(project, kind) => void startSession(project, kind)}
-              onStartTool={(tool) => void startTool(tool)}
               onResumed={showResumedSession}
             />
           )}
@@ -3000,6 +2980,13 @@ export function App() {
         <SettingsDialog
           settings={appSettings}
           initialTab={settingsTab}
+          agents={agents}
+          toolsBusy={pendingAction}
+          onStartTool={(tool) => {
+            setSettingsOpen(false);
+            setSettingsTab(undefined);
+            void startTool(tool);
+          }}
           onClose={() => {
             setSettingsOpen(false);
             setSettingsTab(undefined);

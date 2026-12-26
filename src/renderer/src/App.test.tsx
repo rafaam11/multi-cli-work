@@ -1989,7 +1989,7 @@ describe("folder workspace", () => {
     expect(screen.getByRole("region", { name: "세션 패널" })).toBeInTheDocument();
   });
 
-  it("counts the assistants' mails that need me on the home button, and opens one from its notification", async () => {
+  it("leaves the assistants' mails out of the home button's name", async () => {
     const harness = createApi();
     const now = new Date().toISOString();
     const stuck = {
@@ -2011,10 +2011,11 @@ describe("folder workspace", () => {
     window.multiCliWork = harness.api;
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Atlas 폴더 선택" }));
-    expect(await screen.findByRole("button", { name: "홈 대시보드 열기 (내가 볼 일감 1개)" })).not.toHaveAttribute("aria-current");
-    act(() => harness.requestAssistantMail(stuck.file));
-    expect(await screen.findByRole("complementary", { name: "막힌 일감" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^홈 대시보드 열기/ })).toHaveAttribute("aria-current", "page");
+    fireEvent.click(await screen.findByRole("button", { name: "홈 대시보드 열기" }));
+    await waitFor(() => expect(harness.api.assistants.snapshot).toHaveBeenCalled());
+    expect(await screen.findByRole("region", { name: "내 차례" })).toBeInTheDocument();
+    expect(screen.queryByText("막힌 일감")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /내가 볼 일감/ })).not.toBeInTheDocument();
   });
 
   it("clamps a draggable sidebar between stable minimum and viewport-aware maximum widths", async () => {

@@ -13,7 +13,7 @@ const baseEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("MULTI_CLI_WORK_")),
 ) as Record<string, string>;
 
-test("a hook-recorded prompt shows up on the home monitor", async () => {
+test("a hook-recorded prompt shows up on the home", async () => {
   test.setTimeout(90_000);
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-turns-"));
   const userData = path.join(root, "user-data");
@@ -44,6 +44,8 @@ test("a hook-recorded prompt shows up on the home monitor", async () => {
       },
     },
   }));
+  // The home lists only sessions that are mine to pick up, so this one carries the 🔒 mark.
+  await fs.writeFile(path.join(userData, "session-marks.json"), JSON.stringify({ schemaVersion: 1, updatedAt: now, marks: { [id]: "continue" } }));
   await fs.writeFile(path.join(turnDir, `${id}.prompt.json`), JSON.stringify({
     sessionId: id, provider: "claude", providerConversationId: null, generation: null,
     turnKey: "p-1", at: new Date(Date.now() - 60_000).toISOString(), prompt: "첫 요청", truncated: false,

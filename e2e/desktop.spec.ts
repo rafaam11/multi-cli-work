@@ -758,7 +758,7 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
   test("shows the home dashboard from the logo and the project detail page from the header", async () => {
     await page.getByRole("button", { name: "홈 대시보드 열기" }).click();
     await expect(page.getByRole("region", { name: "홈 대시보드" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "세션 모니터" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "내 차례" })).toBeVisible();
 
     // A folder click opens its work — the terminals — and the 상세 page is a header click away.
     await openFolder();
@@ -1397,9 +1397,9 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await expect(page.getByRole("region", { name: "홈 대시보드" })).toBeVisible();
     await expect(terminal).toBeHidden();
 
-    // Coming back through the home monitor lands on the page this session is on, and the one-pane
+    // Coming back through the folder lands on the page this session is on, and the one-pane
     // layout means the terminal keeps the width the marker was measured against.
-    await page.getByRole("button", { name: `${SHELL_LABEL} 2 세션으로 이동` }).click();
+    await openFolder();
     await expect(page.locator(".workspace-grid")).toHaveAttribute("data-slots", "1");
     await expect(terminal).toBeVisible();
     await expect(page.locator(".xterm-rows").first()).toContainText("MCWCOL");
@@ -1412,7 +1412,7 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     // A second detach/attach must preserve the same scrollback and terminal dimensions too.
     await page.getByRole("button", { name: "홈 대시보드 열기" }).click();
     await expect(terminal).toBeHidden();
-    await page.getByRole("button", { name: `${SHELL_LABEL} 2 세션으로 이동` }).click();
+    await openFolder();
     await expect(terminal).toBeVisible();
     await expect(page.locator(".xterm-rows").first()).toContainText("MCWCOL");
     expect(await markerColumn()).toBe(89);

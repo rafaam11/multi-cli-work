@@ -1,3 +1,4 @@
+import type { AgentView } from "@shared/agent-types";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MultiCliWorkApi } from "@shared/api-types";
@@ -58,7 +59,7 @@ describe("SettingsDialog", () => {
     expect(screen.getByRole("button", { name: "비서 우편함 폴더 자동으로" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "비서 우편함 폴더 지정" }));
     expect(await screen.findByText(/고를 수 없는 폴더입니다/)).toBeInTheDocument();
-    fireEvent.click(screen.getByLabelText(/^비서 우편함 보기/));
+    fireEvent.click(screen.getByLabelText(/^PC에서 할 일/));
     await waitFor(() => expect(update).toHaveBeenCalledWith({ general: { assistantMailbox: false } }));
 
     cleanup();
@@ -73,24 +74,30 @@ describe("SettingsDialog", () => {
     expect(screen.queryByText("D:\\mail")).not.toBeInTheDocument();
   });
 
-  it("비서에게 답할 때 열 주소를 적고, 비서 우편 알림을 끈다", async () => {
+  it("없앤 비서 화면의 설정을 보이지 않는다", () => {
     render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
-    expect(screen.getByLabelText("Claude Duet 대화창 주소")).toHaveValue("https://claude.ai/duet");
-    const pickle = screen.getByLabelText("피클 대화창 주소");
-    fireEvent.change(pickle, { target: { value: "http://example.com" } });
-    fireEvent.blur(pickle);
-    expect(update).not.toHaveBeenCalled();
-    expect(screen.getByText("https로 시작하는 주소를 적어 주세요.")).toBeInTheDocument();
-    fireEvent.change(pickle, { target: { value: "https://example.com/room" } });
-    fireEvent.blur(pickle);
-    const links = DEFAULT_SETTINGS.general.assistantReplyLinks;
-    await waitFor(() =>
-      expect(update).toHaveBeenCalledWith({ general: { assistantReplyLinks: { ...links, pickle: "https://example.com/room" } } }),
-    );
-
+    expect(screen.queryByLabelText("피클 대화창 주소")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "알림" }));
-    fireEvent.click(screen.getByLabelText("비서가 막히거나 나를 기다릴 때"));
-    await waitFor(() => expect(update).toHaveBeenCalledWith({ notifications: { assistantMail: false } }));
+    expect(screen.queryByLabelText("비서가 막히거나 나를 기다릴 때")).not.toBeInTheDocument();
+  });
+
+  it("CLI를 하나씩 또는 모두 업데이트하고, 설치되지 않은 것은 누를 수 없다", () => {
+    const onStartTool = vi.fn();
+    const agents = [
+      { id: "claude", label: "Claude Code", available: true },
+      { id: "codex", label: "Codex", available: false },
+    ] as AgentView[];
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} agents={agents} onStartTool={onStartTool} onClose={() => undefined} />);
+    expect(screen.getByRole("button", { name: "Codex 업데이트" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "CLI 모두 업데이트" }));
+    expect(onStartTool).toHaveBeenCalledWith("all-update");
+  });
+
+  it("알림 탭의 구독 사용량 아래에 이력을 보인다", () => {
+    Object.assign(window.multiCliWork, { usage: { history: vi.fn(async () => ({ samples: [] })) } });
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "알림" }));
+    expect(screen.getByRole("region", { name: "사용량 이력" })).toBeInTheDocument();
   });
 
   it("알림 탭에서 방해 금지 시간대를 켜고 시각을 바꾼다", async () => {
