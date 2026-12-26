@@ -2,7 +2,9 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { RELAY_RULES_FILE } from "../../shared/assistant-compose";
 import { keepsArchived, RECENT_DAYS, ROOM_DAYS } from "../../shared/assistant-rooms";
-import { EMPTY_ASSISTANT_SNAPSHOT, ME, type AssistantMail, type AssistantSnapshot } from "../../shared/assistant-types";
+import { EMPTY_ASSISTANT_SNAPSHOT, MCW, ME, type AssistantMail, type AssistantSnapshot } from "../../shared/assistant-types";
+import { extractPrompt, PROMPT_PROBLEM } from "../../shared/pc-jobs";
+import { splitNote } from "../markdown-note";
 import { parseMail, parseMailName } from "./mail-parse";
 
 /** 끝난 우편이 옮겨지는 하위 폴더. */
@@ -10,6 +12,7 @@ export const ARCHIVE_FOLDER = "아카이브";
 export const MAILBOX_INTERVAL_MS = 60_000;
 const MAX_FILE_BYTES = 256 * 1024;
 const MAX_FILES = 300;
+const NOT_A_JOB = "PC에서 할 일이 아닌 우편입니다";
 
 export interface MailboxReaderOptions {
   enabled(): boolean;
@@ -93,6 +96,30 @@ export class MailboxReader {
     const mail = this.current.mails.find((candidate) => candidate.file === file);
     if (!mail || !this.current.folder) return null;
     return path.join(this.current.folder, ...(mail.archived ? [ARCHIVE_FOLDER] : []), mail.file);
+  }
+
+  /**
+   * 할 일 우편의 프롬프트 전문. 스냅샷의 문단은 잘려 있으므로 원본을 지금 읽는다. 스냅샷에 있고 이 앱 앞으로 온
+   * 우편만 열고, 온전한 글을 줄 수 없으면 이유를 던진다.
+   */
+  async promptOf(file: string): Promise<string> {
+    const target = this.pathOf(file);
+    const known = this.current.mails.find((mail) => mail.file === file);
+    if (!target || !known) throw new Error("우편함에 없는 파일입니다");
+    if (known.to !== MCW) throw new Error(NOT_A_JOB);
+    const unreadable = (error: unknown): never => {
+      const code = (error as NodeJS.ErrnoException)?.code ?? "unknown";
+      this.log("reading a prompt failed", code);
+      throw new Error(code === "ENOENT" ? "우편이 옮겨졌거나 지워졌습니다" : "우편을 읽지 못했습니다");
+    };
+    const stat = await fs.stat(target).catch(unreadable);
+    if (stat.size > MAX_FILE_BYTES) throw new Error("우편이 너무 큽니다. 파일을 직접 여세요");
+    const text = await this.readFile(target).catch(unreadable);
+    const mail = parseMail({ file, archived: known.archived, text, birthtime: stat.birthtime, mtime: stat.mtime });
+    if (mail?.to !== MCW) throw new Error(NOT_A_JOB);
+    const prompt = extractPrompt(splitNote(text).body);
+    if (prompt.state !== "ready") throw new Error(PROMPT_PROBLEM[prompt.state]);
+    return prompt.text;
   }
 
   dispose(): void {

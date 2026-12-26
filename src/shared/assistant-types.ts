@@ -43,6 +43,18 @@ export function isAssistantId(value: string): value is AssistantId {
 /** 우편에서 나를 가리키는 이름. 비서가 아니므로 ASSISTANT_IDS에 넣지 않는다. */
 export const ME = "jinmin";
 
+/** 우편에서 이 앱을 가리키는 이름. 이 앞으로 온 우편은 홈의 "PC에서 할 일"이다. */
+export const MCW = "mcw";
+
+/** 할 일 우편에 복사할 프롬프트가 있는지. unclosed는 코드 블록이 끝나지 않아 글이 잘렸을 수 있다는 뜻이다. */
+export type PromptState = "ready" | "missing" | "empty" | "unclosed";
+
+export interface AssistantJob {
+  /** `소유자/저장소`. 화면의 라벨로만 쓴다. */
+  repo: string | null;
+  prompt: PromptState;
+}
+
 export const ASSISTANT_MAIL_STATUSES = ["pending", "in_progress", "blocked", "review", "completed", "archived"] as const;
 export type AssistantMailStatus = (typeof ASSISTANT_MAIL_STATUSES)[number];
 
@@ -72,6 +84,8 @@ export interface AssistantMail {
   /** 파일이 마지막으로 바뀐 시각(ISO). */
   updatedAt: string;
   sections: AssistantMailSection[];
+  /** 이 앱 앞으로 온 할 일에만 있다. 프롬프트 글은 싣지 않는다. 복사할 때 main이 원본에서 읽는다. */
+  job?: AssistantJob;
 }
 
 export interface AssistantSnapshot {

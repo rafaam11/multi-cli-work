@@ -1,11 +1,13 @@
 import { groupOf, groupTime, unescapeHeadings } from "../../shared/assistant-compose";
 import {
   ASSISTANT_MAIL_STATUSES,
+  MCW,
   ME,
   type AssistantMail,
   type AssistantMailSection,
   type AssistantMailStatus,
 } from "../../shared/assistant-types";
+import { extractPrompt, isPromptHeading } from "../../shared/pc-jobs";
 import { clip, scalar, splitHeadings, splitNote } from "../markdown-note";
 
 const MAIL_NAME = /^(\d{4}-\d{2}-\d{2})-([a-z0-9]+)-to-([a-z0-9]+)-(.+)\.md$/i;
@@ -49,12 +51,14 @@ function readHead(head: string | null): Map<string, string | null> {
 
 /**
  * 맨 위 제목이 하나뿐이고 그 아래 다른 제목이 있으면 그것이 우편의 제목이다. 아니면 `#`도 문단 제목이다.
+ * "실행 프롬프트"는 복사할 글의 자리라 제목이 되지 않는다.
  * 내가 쓴 우편은 문단 제목이 모두 `#`이라, 첫 문단("업무 목적")의 첫 줄에 적은 제목을 쓴다.
  */
 function titleAndSections(body: string, mine: boolean): { title: string | null; sections: AssistantMailSection[] } {
   const parts = splitHeadings(body);
   const tops = parts.filter((part) => part.level === 1);
-  const title = tops.length === 1 && parts.indexOf(tops[0]) === 1 && parts.length > 2 ? tops[0].heading : null;
+  const titled = tops.length === 1 && parts.indexOf(tops[0]) === 1 && parts.length > 2 && !isPromptHeading(tops[0].heading);
+  const title = titled ? tops[0].heading : null;
   const sections = parts
     .map((part) => ({
       heading: title !== null && part === tops[0] ? "" : part.heading,
@@ -122,5 +126,6 @@ export function parseMail(input: ParseMailInput): AssistantMail | null {
       : sentAtOf(head.get("created"), name.date, input.birthtime, input.mtime)),
     updatedAt: input.mtime.toISOString(),
     sections,
+    ...(to === MCW ? { job: { repo: head.get("repo") ?? null, prompt: extractPrompt(body).state } } : {}),
   };
 }

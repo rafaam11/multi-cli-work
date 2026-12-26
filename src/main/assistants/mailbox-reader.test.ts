@@ -39,6 +39,53 @@ const put = (file: string, status: string, folder = "") =>
 const A = "2026-12-14-muse-to-duet-a.md";
 const B = "2026-12-15-duet-to-pickle-b.md";
 
+describe("MailboxReader.promptOf", () => {
+  const JOB = "2026-12-15-duet-to-mcw-할-일.md";
+  const prompt = `먼저\n\`\`\`bash\n# 주석\n\`\`\`\n${"가".repeat(20_000)}\n끝`;
+  const job = (text: string, head = "status: pending") => fs.writeFile(path.join(box, JOB), `---\n${head}\n---\n# 실행 프롬프트\n~~~~\n${text}\n~~~~\n`);
+
+  it("gives the whole prompt from the file as it is now, longer than the snapshot keeps", async () => {
+    await job(prompt);
+    const { reader } = make();
+    await reader.refresh();
+    expect(await reader.promptOf(JOB)).toBe(prompt);
+    await job("고친 글");
+    expect(await reader.promptOf(JOB)).toBe("고친 글");
+  });
+
+  it("refuses names the last snapshot does not have", async () => {
+    await job(prompt);
+    const { reader, readFile } = make();
+    await expect(reader.promptOf(JOB)).rejects.toThrow(/우편함에 없는 파일/);
+    await reader.refresh();
+    readFile.mockClear();
+    for (const name of [`../${path.basename(box)}/${JOB}`, "README.md", ""]) await expect(reader.promptOf(name)).rejects.toThrow(/우편함에 없는 파일/);
+    expect(readFile).not.toHaveBeenCalled();
+  });
+
+  it("refuses mail to anyone else, also when the file changed after the snapshot", async () => {
+    await put(A, "pending");
+    await job(prompt);
+    const { reader } = make();
+    await reader.refresh();
+    await expect(reader.promptOf(A)).rejects.toThrow(/PC에서 할 일이 아닌/);
+    await job(prompt, "to: duet");
+    await expect(reader.promptOf(JOB)).rejects.toThrow(/PC에서 할 일이 아닌/);
+  });
+
+  it("says why there is nothing to give", async () => {
+    await job(prompt);
+    const { reader } = make();
+    await reader.refresh();
+    await job("");
+    await expect(reader.promptOf(JOB)).rejects.toThrow(/비어 있습니다/);
+    await job("가".repeat(100_000));
+    await expect(reader.promptOf(JOB)).rejects.toThrow(/너무 큽니다/);
+    await fs.rm(path.join(box, JOB));
+    await expect(reader.promptOf(JOB)).rejects.toThrow(/옮겨졌거나/);
+  });
+});
+
 describe("MailboxReader", () => {
   it("reads mail and skips everything else", async () => {
     await put(A, "pending");

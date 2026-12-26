@@ -13,6 +13,7 @@ import { motionDuration, motionEase } from "./motion-tokens";
 import { FollowUpMark } from "./FollowUpMark";
 import { HomeFollowUp } from "./HomeFollowUp";
 import { HomeDuetNotice } from "./HomeDuetNotice";
+import { HomePcJobs } from "./HomePcJobs";
 import { refreshDuet, useDuetSnapshot } from "./use-duet";
 import { duetRepoForPath } from "@shared/duet-types";
 import { DEFAULT_REPLY_LINKS, type AssistantReplyLinks } from "@shared/assistant-types";
@@ -253,6 +254,7 @@ export function HomeDashboard({
   return (
     <section className="home-dashboard" aria-label="홈 대시보드">
       <HomeFollowUp sessions={sessions} projects={projects} worktrees={worktrees} agents={agents} onSelectSession={onSelectSession} />
+      <HomePcJobs mails={assistants.mails} />
       <HomeDuetNotice snapshot={duet} onRefresh={refreshDuet} />
       <div className="home-view-bar">
         <div className="home-view-toggle" role="group" aria-label="홈 보기 방식">

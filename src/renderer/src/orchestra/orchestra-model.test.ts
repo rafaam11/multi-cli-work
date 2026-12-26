@@ -1,9 +1,29 @@
+import { roomsOf } from "@shared/assistant-rooms";
 import { describe, expect, it } from "vitest";
 import { mail, ready } from "./mail-fixture";
 import { buildStage, mailEvents, mailsFor, personLabel, replayEvents } from "./orchestra-model";
 
 const NOW = new Date("2026-12-15T12:00:00.000Z").getTime();
 const ago = (hours: number) => new Date(NOW - hours * 3_600_000).toISOString();
+
+describe("mail to this app", () => {
+  const jobs = (["pending", "in_progress", "blocked"] as const).map((status) => mail(status, { from: "duet", to: "mcw", status }));
+
+  it("is nobody's load on the stage, and only an approval stands in front of me", () => {
+    const stage = buildStage([...jobs, mail("ask", { from: "duet", to: "mcw", status: "review" })], NOW);
+    expect(Object.values(stage.assistants).every((load) => load.held === 0)).toBe(true);
+    expect(stage.letters.map((letter) => [letter.mail.title, letter.place])).toEqual([["ask", "me"]]);
+    expect(stage.flows).toEqual([]);
+  });
+
+  it("flies no letter, is listed under its sender, makes no room, and has a name", () => {
+    expect(mailEvents(ready([]), ready(jobs))).toEqual([]);
+    expect(mailsFor(jobs, "duet")).toHaveLength(3);
+    expect(mailsFor(jobs, "muse")).toEqual([]);
+    expect(roomsOf(jobs)).toEqual([]);
+    expect(personLabel("mcw")).toBe("MCW");
+  });
+});
 
 describe("buildStage", () => {
   it("counts what each assistant holds", () => {

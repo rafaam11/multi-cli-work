@@ -450,7 +450,7 @@ describe("main IPC boundary", () => {
 
   it("serves the assistant mailbox, and an empty one without a reader", async () => {
     const live = { ...EMPTY_ASSISTANT_SNAPSHOT, state: "ready" as const, folder: "D:\\mail" };
-    const assistants = { snapshot: () => live, refresh: vi.fn(async () => live), open: vi.fn(async () => undefined), send: vi.fn() };
+    const assistants = { snapshot: () => live, refresh: vi.fn(async () => live), open: vi.fn(async () => undefined), prompt: vi.fn(async () => ""), send: vi.fn() };
     const { handlers } = setup({ assistants });
     await expect(Promise.resolve(handlers.get("assistants:snapshot")!({}))).resolves.toBe(live);
     await expect(Promise.resolve(handlers.get("assistants:refresh")!({}))).resolves.toBe(live);
@@ -463,6 +463,21 @@ describe("main IPC boundary", () => {
     await expect(Promise.resolve(bare.handlers.get("assistants:refresh")!({}))).resolves.toEqual(EMPTY_ASSISTANT_SNAPSHOT);
   });
 
+  it("hands a prompt over by file name only, and passes a refusal on", async () => {
+    const prompt = vi.fn(async (file: string) => {
+      if (file !== "2026-12-15-duet-to-mcw-x.md") throw new Error("우편함에 없는 파일입니다");
+      return "글";
+    });
+    const { handlers } = setup({ assistants: { snapshot: vi.fn(), refresh: vi.fn(), open: vi.fn(), send: vi.fn(), prompt } });
+    const ask = async (file: unknown) => handlers.get("assistants:prompt")!({}, file);
+    await expect(ask("2026-12-15-duet-to-mcw-x.md")).resolves.toBe("글");
+    await expect(ask("../secret.md")).rejects.toThrow(/우편함에 없는 파일/);
+    prompt.mockClear();
+    await expect(ask({ path: "x" })).rejects.toThrow(/Mail file/);
+    expect(prompt).not.toHaveBeenCalled();
+    await expect(async () => setup().handlers.get("assistants:prompt")!({}, "x.md")).rejects.toThrow(/우편함이 연결되지 않았습니다/);
+  });
+
   describe("assistants:send", () => {
     const valid = { to: ["duet"], title: "초안 검토", message: "읽어 주세요", urgent: false };
     const withMailbox = () => {
@@ -470,7 +485,7 @@ describe("main IPC boundary", () => {
       const assistants = {
         snapshot: () => EMPTY_ASSISTANT_SNAPSHOT,
         refresh: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
-        open: vi.fn(async () => undefined),
+        prompt: vi.fn(async () => ""), open: vi.fn(async () => undefined),
         send: vi.fn(async () => outcome),
       };
       return { assistants, outcome, handlers: setup({ assistants }).handlers };

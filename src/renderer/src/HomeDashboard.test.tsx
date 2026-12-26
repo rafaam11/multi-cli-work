@@ -16,6 +16,7 @@ import { resetOpenRoom } from "./orchestra/room-selection";
 import { resetAssistantSnapshot } from "./orchestra/use-assistants";
 import { resetHandledMails } from "./orchestra/use-attention";
 import { node, readyMap } from "./system-map/map-fixture";
+import { resetPcJobMarks } from "./use-pc-jobs";
 import { resetSystemMap } from "./system-map/use-system-map";
 
 afterEach(() => {
@@ -25,6 +26,7 @@ afterEach(() => {
   resetCompose();
   resetOpenRoom();
   resetHandledMails();
+  resetPcJobMarks();
   resetSystemMap();
 });
 
@@ -207,6 +209,19 @@ describe("HomeDashboard", () => {
       fireEvent.click(screen.getByRole("button", { name: "카드" }));
       expect(screen.getByRole("region", { name: "관제 요약" })).toBeInTheDocument();
       expect(localStorage.getItem(HOME_VIEW_KEY)).toBe("cards");
+    });
+
+    it("keeps the jobs for this PC on top in every view, and out of what needs me", async () => {
+      const job = mail("홈 고치기", { from: "duet", to: "mcw", sentAt: "2026-12-01T00:00:00.000Z", job: { repo: null, prompt: "ready" } });
+      installAssistants(ready([job]));
+      render(<HomeDashboard {...baseProps()} />);
+      const jobs = await screen.findByRole("region", { name: "PC에서 할 일" });
+      expect(screen.getByRole("button", { name: "내가 볼 것 없음" })).toBeInTheDocument();
+      for (const view of ["단톡방", "흐름", "카드", "비서"]) {
+        fireEvent.click(screen.getByRole("button", { name: view }));
+        expect(jobs).toBeInTheDocument();
+        expect(jobs).toHaveTextContent("홈 고치기");
+      }
     });
 
     it("keeps the view chosen before this version while the mailbox is not connected", async () => {

@@ -30,6 +30,17 @@ describe("newMailAlerts", () => {
     expect(files(after, after)).toEqual([]);
   });
 
+  it("tells me about mail to this app only when it stops or asks for approval", () => {
+    const before = ready([]);
+    const old = "2026-12-01T00:00:00.000Z";
+    const after = ready([
+      mail("a", { to: "mcw", sentAt: old, updatedAt: old }),
+      mail("b", { to: "mcw", status: "blocked" }),
+      mail("c", { to: "mcw", status: "review" }),
+    ]);
+    expect(files(before, after)).toEqual(["blocked:b", "approve:c"]);
+  });
+
   it("tells me again when the same mail stops a second time", () => {
     const first = mail("a", { status: "blocked" });
     const again = mail("a", { status: "blocked", updatedAt: "2026-12-15T11:50:00.000Z" });

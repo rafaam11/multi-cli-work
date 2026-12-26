@@ -39,6 +39,19 @@ function mail(patch: Partial<AssistantMail> = {}): AssistantMail {
 }
 const approval = (body: string) => [{ heading: "사용자 승인 필요 여부", body }];
 
+describe("mail to this app", () => {
+  it("is never called slow, however long it waits for me", () => {
+    expect(attentionFor(mail({ to: "mcw", sentAt: ago(25) }), NOW)).toBeNull();
+    expect(attentionFor(mail({ to: "mcw", status: "in_progress", sentAt: ago(100) }), NOW)).toBeNull();
+    expect(attentionQueue([mail({ to: "mcw", sentAt: ago(500) })], {}, NOW).waiting).toEqual([]);
+  });
+
+  it("still asks for me when it is blocked or up for approval", () => {
+    expect(attentionFor(mail({ to: "mcw", status: "blocked", sentAt: ago(100) }), NOW)?.kind).toBe("blocked");
+    expect(attentionFor(mail({ to: "mcw", status: "review" }), NOW)?.kind).toBe("approve");
+  });
+});
+
 describe("isFollowedUp", () => {
   const mine = (group: string, to: string, parentTask: string | null = null) =>
     mail({ from: "jinmin", to, taskId: `${group}-${to}`, parentTask, file: `2026-12-15-jinmin-to-${to}-${group}.md` });

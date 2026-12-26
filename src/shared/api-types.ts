@@ -321,6 +321,8 @@ export interface MultiCliWorkApi {
     refresh(): Promise<import("./assistant-types").AssistantSnapshot>;
     /** 스냅샷에 있는 우편 파일을 OS 기본 앱으로 연다. */
     open(file: string): Promise<void>;
+    /** "PC에서 할 일" 우편의 프롬프트 전문을 원본에서 읽는다. 온전히 줄 수 없으면 이유를 담아 실패한다. */
+    prompt(file: string): Promise<string>;
     /** 받는 비서마다 새 우편 하나를 만든다. 일부만 실패하면 `results`에 비서별로 나온다. */
     send(input: import("./assistant-compose").SendMailInput): Promise<import("./assistant-compose").SendMailOutcome>;
     /** 우편함 폴더를 고르는 대화상자. 취소하면 그대로다. */
