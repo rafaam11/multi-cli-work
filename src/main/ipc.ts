@@ -884,6 +884,22 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   // 지문과 항목 id만 받는다. 실행할 명령과 쓸 내용은 main이 다시 계산한다.
   ipc.handle("harness:apply", (_event, token, stepIds) => harness().apply(harnessToken(token), harnessStepIds(stepIds)));
   ipc.handle("harness:cancel", () => harness().cancel());
+  const qmd = () => {
+    if (!dependencies.qmd) throw new Error("Document search is unavailable");
+    return dependencies.qmd;
+  };
+  const confirmable = (action: unknown) => {
+    if (action !== "save" && action !== "uninstall") throw new Error("Document search action is invalid");
+    return action;
+  };
+  ipc.handle("qmd:state", () => qmd().state());
+  ipc.handle("qmd:install", (_event, reviewToken) => qmd().install(reviewToken === null ? null : harnessToken(reviewToken)));
+  ipc.handle("qmd:control", (_event, action) => {
+    if (action !== "start" && action !== "stop" && action !== "refresh") throw new Error("Document search action is invalid");
+    return qmd().control(action);
+  });
+  ipc.handle("qmd:preview", (_event, action) => qmd().preview(confirmable(action)));
+  ipc.handle("qmd:confirm", (_event, action, token) => qmd().confirm(confirmable(action), harnessToken(token)));
   // 패인 머리줄의 "크기 되찾기". 입력할 때와 같은 길이다 — 기기가 갖고 있지 않으면 아무 일도 없다.
   ipc.handle("terminals:reclaim-size", (_event, sessionId: unknown) =>
     dependencies.sizes.desktopInput(nonEmptyString(sessionId, "Session id")),

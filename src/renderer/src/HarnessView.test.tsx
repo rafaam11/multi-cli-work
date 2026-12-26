@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { HarnessComparison, HarnessEvent, HarnessState } from "@shared/harness/harness-view-types";
+import type { QmdState } from "@shared/harness/qmd-types";
 import { HarnessView } from "./HarnessView";
 
 const step = (id: string, patch: object) => ({ id, section: "mcp", title: id, state: "ok", detail: "", actionable: false, manual: false, actions: [], ...patch });
@@ -20,6 +21,8 @@ const comparison = {
 let state: HarnessState;
 let emit: (event: HarnessEvent) => void;
 let api: Record<string, ReturnType<typeof vi.fn>>;
+let qmdState: QmdState;
+let qmd: Record<string, ReturnType<typeof vi.fn>>;
 
 beforeEach(() => {
   state = {
@@ -35,6 +38,17 @@ beforeEach(() => {
       { hostId: "pc-c", pcName: "깨짐", updatedAt: null, stale: false, self: false, error: "깨졌습니다" },
     ],
   };
+  qmdState = {
+    supported: true, blocked: null, dir: "C:\\kb", settings: "ready", settingsProblem: null, canSave: false, installed: "none",
+    running: false, steps: [], syncedAt: null, documents: null, outdated: false, review: null,
+  };
+  qmd = {
+    state: vi.fn(async () => qmdState),
+    install: vi.fn(async () => qmdState),
+    control: vi.fn(async () => qmdState),
+    preview: vi.fn(async () => ({ token: "p1", items: ["예약 작업 qmd-kb"] })),
+    confirm: vi.fn(async () => qmdState),
+  };
   api = {
     state: vi.fn(async () => state),
     preview: vi.fn(async () => ({ files: [{ path: "manifest/mcp.json", text: "올라갈 글" }], skipped: [] })),
@@ -47,7 +61,7 @@ beforeEach(() => {
       return () => undefined;
     }),
   };
-  Object.defineProperty(window, "multiCliWork", { configurable: true, value: { harness: api } });
+  Object.defineProperty(window, "multiCliWork", { configurable: true, value: { harness: { ...api, qmd } } });
 });
 afterEach(cleanup);
 
@@ -140,5 +154,37 @@ describe("하네스 화면", () => {
     fireEvent.click(toggle);
     fireEvent.click(screen.getByRole("button", { name: "끄고 지우기" }));
     await waitFor(() => expect(api.setPublish).toHaveBeenLastCalledWith(false, true));
+  });
+});
+
+describe("내 문서 검색", () => {
+  const button = (name: string) => screen.queryByRole("button", { name, hidden: true }) as HTMLButtonElement | null;
+
+  it("구분을 정하지 않은 PC에서는 이유를 보여 주고 설치를 막는다", async () => {
+    qmdState = { ...qmdState, blocked: "이 PC가 개인 PC인지 정하지 않았습니다." };
+    render(<HarnessView onClose={vi.fn()} />);
+    expect(await screen.findByText("이 PC가 개인 PC인지 정하지 않았습니다.")).toBeTruthy();
+    expect(button("설치")!.disabled).toBe(true);
+  });
+
+  it("제외된 문서가 많으면 이유별 개수를 보여 주고, 확인한 지문으로 이어서 설치한다", async () => {
+    qmdState = { ...qmdState, installed: "partial", review: { token: "r1", kept: 6, excluded: 4, reasons: [{ why: "낱말 x", count: 4 }] } };
+    render(<HarnessView onClose={vi.fn()} />);
+    expect(await screen.findByText(/10개 중 4개\(40%\)/)).toBeTruthy();
+    expect(screen.getByText("낱말 x: 4개")).toBeTruthy();
+    await waitFor(() => expect(button("확인했고 이어서 설치")!.disabled).toBe(false));
+    fireEvent.click(button("확인했고 이어서 설치")!);
+    await waitFor(() => expect(qmd.install).toHaveBeenCalledExactlyOnceWith("r1"));
+  });
+
+  it("지울 항목을 먼저 보여 주고, 누른 뒤에만 지운다", async () => {
+    qmdState = { ...qmdState, installed: "full", running: true };
+    render(<HarnessView onClose={vi.fn()} />);
+    await waitFor(() => expect(button("제거")?.disabled).toBe(false));
+    fireEvent.click(button("제거")!);
+    expect(await screen.findByText("예약 작업 qmd-kb")).toBeTruthy();
+    expect(qmd.confirm).not.toHaveBeenCalled();
+    fireEvent.click(button("지우기")!);
+    await waitFor(() => expect(qmd.confirm).toHaveBeenCalledExactlyOnceWith("uninstall", "p1"));
   });
 });

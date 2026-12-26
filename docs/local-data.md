@@ -99,6 +99,20 @@ Drive에 올린다. 원래 Drive로 돌아오면 저절로 이어진다. 같은 
 | `~/.harness-manager/backups/` | 하네스 적용이 파일을 바꾸기 전의 원본 |
 | `~/.harness-manager/logs/install/` | 설치 기록 |
 
+## 내 문서 검색 — qmd
+
+하네스 창에서 설치하는 로컬 검색 서버다. 설정 › PC · 프로필의 **이 PC의 구분**이 개인일 때만 설치·시작·갱신·저장을 한다.
+이 구분은 PC마다 다르고 프로필로 옮기지 않는다. 멈춤과 제거는 구분과 상관없이 할 수 있다.
+
+- 원본 폴더는 읽기만 한다. 사본·색인·모델은 `%LOCALAPPDATA%\qmd-kb` 안에만 둔다. 서버는 이 PC(`localhost:8181`)에서만 쓴다.
+- 실행하는 스크립트와 qmd 버전은 앱에 든 것뿐이다. Drive에서는 설정값만 읽고, 원본은 Drive 안의 폴더만 받는다.
+- `<Google Drive>\_config\multi-cli-work\harness\services\qmd.json`: 원본 폴더(`drive/…` 논리 경로), 제외 낱말, 허용 목록.
+  **설정을 Drive에 저장**을 눌러야만 쓴다. 이 폴더를 공유한 사람에게는 이 내용이 보인다.
+- 설치가 이 PC에 더하는 것: 예약 작업 `qmd-kb`(로그인 1분 뒤 시작, 관리자 권한 없음), Claude·Codex의 MCP `qmd`, 전역
+  `CLAUDE.md`·`AGENTS.md`의 `USER:QMD` 블록. 이름이 같은 다른 예약 작업이나 MCP가 있으면 덮어쓰지 않고 멈춘다.
+- 제거는 서버 → 예약 작업 → MCP → 안내 블록 → 폴더 순서로 지운다. 폴더 안 `backup`은 `~/.harness-manager/backups/`로 옮긴다.
+  원본 문서와 Drive에 저장한 설정은 남는다.
+
 ## Drive에 올라가는 세션 기록
 
 설정 › PC · 프로필 › "다른 PC와 이어 가기"의 **Drive 발행**이 켜져 있으면(기본값) 이 PC의 세션 요약을

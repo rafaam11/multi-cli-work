@@ -494,6 +494,7 @@ function createApi(options?: {
       apply: vi.fn(async () => ({ results: [], verify: [], cancelled: false })),
       cancel: vi.fn(async () => undefined),
       onEvent: vi.fn(() => () => undefined),
+      qmd: { state: vi.fn(), install: vi.fn(), control: vi.fn(), preview: vi.fn(), confirm: vi.fn() },
     },
     handoff: {
       local: vi.fn(async () => emptyLocalHandoffSnapshot()),

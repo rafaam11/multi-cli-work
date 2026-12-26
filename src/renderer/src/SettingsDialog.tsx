@@ -1069,6 +1069,16 @@ function PcSettings({
           </div>
         </div>
       )}
+      <div className="drive-kind-picker">
+        <span className="settings-hint">이 PC의 구분 — 회사 PC와 정하지 않은 PC에는 내 문서 검색 같은 개인 자료 서비스를 설치하지 않습니다</span>
+        <div className="drive-kind-options" role="radiogroup" aria-label="이 PC의 구분">
+          {([[null, "정하지 않음"], ["personal", "개인"], ["work", "회사"]] as const).map(([value, label]) => (
+            <button key={label} type="button" role="radio" aria-checked={settings.pcClass === value} className="drive-kind-option" onClick={() => onUpdate({ pcClass: value })}>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
       <div className="settings-row">
         <span />
         <span className="settings-key-controls">

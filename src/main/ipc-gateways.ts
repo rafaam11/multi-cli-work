@@ -389,6 +389,14 @@ export interface MainIpcDependencies {
     apply(token: string, stepIds: readonly string[]): Promise<import("../shared/harness/harness-view-types").InstallRunResult>;
     cancel(): void;
   };
+  /** 내 문서 검색(qmd). 없으면(테스트) 요청을 거절한다. */
+  qmd?: {
+    state(): Promise<import("../shared/harness/qmd-types").QmdState>;
+    install(reviewToken: string | null): Promise<import("../shared/harness/qmd-types").QmdState>;
+    control(action: import("../shared/harness/qmd-types").QmdControl): Promise<import("../shared/harness/qmd-types").QmdState>;
+    preview(action: import("../shared/harness/qmd-types").QmdConfirmable): Promise<import("../shared/harness/qmd-types").QmdPreview>;
+    confirm(action: import("../shared/harness/qmd-types").QmdConfirmable, token: string): Promise<import("../shared/harness/qmd-types").QmdState>;
+  };
   usageHistory?: { list(): Promise<import("../shared/usage-types").UsageHistorySnapshot> };
   /** Duet 커밋 수신. 없으면(테스트·초기화 전) 꺼진 빈 스냅샷을 돌려준다. */
   duet?: {

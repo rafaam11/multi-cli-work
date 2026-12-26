@@ -32,6 +32,8 @@ import { createRetryableDisposer, createShutdownStage } from "./runtime-disposal
 import { CrossPcService } from "./handoff/cross-pc-service";
 import { APP_STATE_DIR } from "./harness/config";
 import { HarnessService } from "./harness/harness-service";
+import { QmdService } from "./harness/services/qmd-service";
+import type { HarnessEvent } from "../shared/harness/harness-view-types";
 import { installProgress } from "./harness/install/session";
 import { harnessResourcesDir } from "./harness/paths";
 import { pcInstallContext } from "./harness/pc-context";
@@ -858,8 +860,16 @@ export async function createDesktopRuntime(
   });
   void crossPc.start().catch((error) => logCrossPc("start failed", error));
   const trackInstall = installProgress();
+  const harnessResources = app.isPackaged ? path.join(process.resourcesPath, "harness") : harnessResourcesDir();
+  const emitHarness = (event: HarnessEvent) => {
+    sendToMainWindow(host.getMainWindow(), "harness:event", event);
+    const next = event.type === "state" ? undefined : trackInstall(event);
+    if (next === undefined) return;
+    harnessProgress = next === "clear" ? null : next;
+    applyTaskbarProgress();
+  };
   const harness = new HarnessService({
-    resourcesDir: app.isPackaged ? path.join(process.resourcesPath, "harness") : harnessResourcesDir(),
+    resourcesDir: harnessResources,
     stateFile: path.join(userData, "harness.json"),
     cacheDir: path.join(APP_STATE_DIR, "pc-cache"),
     base: () => crossPc?.baseDir() ?? null,
@@ -867,16 +877,21 @@ export async function createDesktopRuntime(
     pcName: () => settingsService.current().handoff.pcName ?? os.hostname(),
     appVersion: app.getVersion(),
     context: pcInstallContext,
-    emit: (event) => {
-      sendToMainWindow(host.getMainWindow(), "harness:event", event);
-      const next = event.type === "state" ? undefined : trackInstall(event);
-      if (next === undefined) return;
-      harnessProgress = next === "clear" ? null : next;
-      applyTaskbarProgress();
-    },
+    emit: emitHarness,
     log: (message, error) => console.error(`harness: ${message}`, error),
   });
   harness.start();
+  const qmd = new QmdService({
+    resourcesDir: path.join(harnessResources, "services", "qmd"),
+    // 재정의는 시험이 이 PC의 실제 설치를 건드리지 않게 하려는 것이다.
+    dir: process.env.MULTI_CLI_WORK_QMD_DIR || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "qmd-kb"),
+    pcClass: () => settingsService.current().pcClass,
+    base: () => crossPc?.baseDir() ?? null,
+    roots: () => pcRoots.logicalRoots(),
+    context: () => pcInstallContext(harnessResources),
+    session: harness.session,
+    emit: emitHarness,
+  });
   const chooseDirectoryDialog = async (defaultPath?: string) => {
     const window = host.getMainWindow();
     const options: Electron.OpenDialogOptions = {
@@ -1391,6 +1406,7 @@ export async function createDesktopRuntime(
     },
     remoteControl: { snapshot: () => remoteControl.snapshot() },
     harness,
+    qmd,
     handoff: {
       local: () => handoff.local(),
       driveStatus: () => crossPc?.status() ?? emptyDriveStatus(),

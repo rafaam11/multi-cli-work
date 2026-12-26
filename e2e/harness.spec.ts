@@ -47,6 +47,7 @@ test("compares with another PC and fixes only the chosen setting", async () => {
       GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig"),
       MULTI_CLI_WORK_USER_DATA: path.join(root, "user-data"),
       MULTI_CLI_WORK_HANDOFF_DIR: drive,
+      MULTI_CLI_WORK_QMD_DIR: path.join(root, "qmd-kb"),
       ...Object.fromEntries([
         ["REGISTRY_PATH", "projects.json"], ["WORKSPACE_PATH", "workspace.json"],
         ["AGENTS_PATH", "agents.json"], ["WORK_PROJECTS_PATH", "work-projects.json"],
@@ -61,9 +62,24 @@ test("compares with another PC and fixes only the chosen setting", async () => {
     const page = await app.firstWindow();
     await page.getByRole("menuitem", { name: "설정" }).click();
     await page.getByRole("button", { name: "PC · 프로필" }).click();
+    const pcClass = page.getByRole("radiogroup", { name: "이 PC의 구분" });
+    await expect(pcClass.getByRole("radio", { name: "정하지 않음" })).toBeChecked();
+    await pcClass.getByRole("radio", { name: "회사" }).click();
+    await expect(pcClass.getByRole("radio", { name: "회사" })).toBeChecked();
     await page.getByRole("button", { name: "하네스 열기" }).click();
 
     const dialog = page.getByRole("dialog", { name: "하네스" });
+    // 버튼을 거치지 않고 불러도 회사 PC에서는 main이 거절한다.
+    await dialog.getByText("내 문서 검색 (qmd)").click();
+    if (process.platform === "win32") {
+      await expect(dialog.getByText("회사 PC에는 개인 자료 검색을 설치하지 않습니다.")).toBeVisible();
+      await expect(dialog.getByRole("button", { name: "설치", exact: true })).toBeDisabled();
+    }
+    const refused = await page.evaluate(() => window.multiCliWork.harness.qmd.install(null).then(() => "설치됨", (error: Error) => error.message));
+    expect(refused).toMatch(process.platform === "win32" ? /회사 PC/ : /Windows에서만/);
+    await expect(fs.access(path.join(root, "qmd-kb"))).rejects.toThrow();
+    if (process.env.QMD_SHOT) await page.screenshot({ path: process.env.QMD_SHOT });
+    await dialog.getByText("내 문서 검색 (qmd)").click();
     await expect(dialog.getByText(/^차이 \d+개/)).toBeVisible({ timeout: 40_000 });
     await expect(dialog.getByRole("combobox")).toHaveValue(HOST);
     await expect(dialog.getByRole("row", { name: /docs \(Claude\)/ })).toContainText("없음");

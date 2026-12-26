@@ -115,6 +115,7 @@ headless 환경은 현재 공식 범위가 아니다.
   `profiles`에 `core`가 있는 패키지와 도구다.
 - 관리 키(`resources/harness/home/managed-keys.json`)와 같은 제목의 섹션 밖은 바꾸지 않는다. 항목을 지우지도 않는다.
 - 테스트와 E2E는 `HM_HOME`·`HM_CLAUDE_HOME`·`HM_CODEX_HOME`·`MULTI_CLI_WORK_HANDOFF_DIR`로 실제 홈과 Drive에서 떼어 놓는다.
+  하네스 창을 여는 E2E는 `MULTI_CLI_WORK_QMD_DIR`도 임시 폴더로 준다. 없으면 이 PC의 실제 qmd를 읽는다.
 
 ## 외부 통신
 

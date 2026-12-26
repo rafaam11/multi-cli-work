@@ -377,6 +377,15 @@ export interface MultiCliWorkApi {
     apply(token: string, stepIds: string[]): Promise<import("./harness/harness-view-types").InstallRunResult>;
     cancel(): Promise<void>;
     onEvent(listener: (event: import("./harness/harness-view-types").HarnessEvent) => void): () => void;
+    /** 내 문서 검색(qmd). 회사 PC와 구분을 정하지 않은 PC에서는 main이 설치를 거절한다. */
+    qmd: {
+      state(): Promise<import("./harness/qmd-types").QmdState>;
+      /** 남은 단계를 이어 한다. 제외 결과를 확인했으면 그 지문을 함께 보낸다. */
+      install(reviewToken: string | null): Promise<import("./harness/qmd-types").QmdState>;
+      control(action: import("./harness/qmd-types").QmdControl): Promise<import("./harness/qmd-types").QmdState>;
+      preview(action: import("./harness/qmd-types").QmdConfirmable): Promise<import("./harness/qmd-types").QmdPreview>;
+      confirm(action: import("./harness/qmd-types").QmdConfirmable, token: string): Promise<import("./harness/qmd-types").QmdState>;
+    };
   };
   /** 폴더별 팀 보드 — 세션과 사용자의 공개 게시판, 세션 간 send 기록. */
   board: {

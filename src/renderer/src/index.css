@@ -9926,6 +9926,9 @@ select.text-field:not([size]) { height: 28px; }
 .harness-location { overflow-wrap: anywhere; }
 .harness-dialog .harness-error { color: var(--danger-text); overflow-wrap: anywhere; }
 .harness-panel { max-height: 40vh; margin: 8px 0; padding: 10px 12px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; font: var(--type-secondary); }
+.harness-body > .harness-service { max-height: none; margin-top: 0; }
+.harness-service > summary { cursor: pointer; }
+.harness-service p { margin: 8px 0; overflow-wrap: anywhere; }
 .harness-panel ul, .harness-skipped ul { margin: 6px 0; padding-left: 18px; }
 .harness-dialog pre { max-height: 240px; margin: 6px 0; padding: 8px; overflow: auto; border-radius: 5px; background: var(--surface); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .harness-table { width: 100%; border-collapse: collapse; font: var(--type-secondary); }

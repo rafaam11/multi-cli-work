@@ -1,3 +1,4 @@
+import { isPcClass } from "../shared/harness/qmd-types";
 import path from "node:path";
 import type {
   CreateTerminalInput,
@@ -470,7 +471,7 @@ export function validateRemoteMirror(value: unknown): RemoteMirror {
 export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   const raw = exactObject(
     value,
-    ["language", "general", "terminal", "notifications", "keybindings", "projects", "files", "fanOut", "appearance", "remote", "pcRoots", "handoff"],
+    ["language", "general", "terminal", "notifications", "keybindings", "projects", "files", "fanOut", "appearance", "remote", "pcRoots", "pcClass", "handoff"],
     "Settings patch",
   );
   const patch: AppSettingsPatch = {};
@@ -798,6 +799,10 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
       }
       patch.pcRoots[key] = root === null ? null : root.trim();
     }
+  }
+  if (raw.pcClass !== undefined) {
+    if (raw.pcClass !== null && !isPcClass(raw.pcClass)) throw new Error("Settings pcClass is invalid");
+    patch.pcClass = raw.pcClass;
   }
   if (raw.handoff !== undefined) {
     const handoff = exactObject(raw.handoff, ["turnRecord", "publish", "pcName", "excludedWorkProjects"], "Settings handoff");

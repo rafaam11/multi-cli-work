@@ -1,0 +1,5 @@
+{
+  "dependencies": {
+    "@tobilu/qmd": "github:tobi/qmd#efce8a2f0e4a4e0a7de00757e1dd4c786691d779"
+  }
+}

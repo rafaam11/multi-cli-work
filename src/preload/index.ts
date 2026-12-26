@@ -387,6 +387,13 @@ const api: MultiCliWorkApi = {
       ipcRenderer.on("harness:event", handler);
       return () => ipcRenderer.removeListener("harness:event", handler);
     },
+    qmd: {
+      state: () => ipcRenderer.invoke("qmd:state"),
+      install: (reviewToken) => ipcRenderer.invoke("qmd:install", reviewToken),
+      control: (action) => ipcRenderer.invoke("qmd:control", action),
+      preview: (action) => ipcRenderer.invoke("qmd:preview", action),
+      confirm: (action, token) => ipcRenderer.invoke("qmd:confirm", action, token),
+    },
   },
   board: {
     list: (projectId) => ipcRenderer.invoke("board:list", projectId),

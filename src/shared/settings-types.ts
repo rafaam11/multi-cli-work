@@ -8,6 +8,7 @@
 import { ACCENT_COLOR_COUNT } from "./accent-palette";
 import { ASSISTANT_IDS, DEFAULT_REPLY_LINKS, type AssistantReplyLinks } from "./assistant-types";
 import { isDriveKind, type DriveKind } from "./drive-kind";
+import { isPcClass, type PcClass } from "./harness/qmd-types";
 import {
   DEFAULT_FOLDER_TEMPLATES,
   FOLDER_TEMPLATE_ID_PATTERN,
@@ -218,6 +219,8 @@ export interface AppSettings {
   pcRoots: PcRootsSettings;
   /** 이 PC 문서 루트의 종류(아이콘·이름). null이면 경로로 짐작한다. pcRoots처럼 PC마다 다르다. */
   driveKind: DriveKind | null;
+  /** 개인 PC인지 회사 PC인지. null(정하지 않음)과 회사면 개인 자료 서비스를 설치하지 않는다. PC마다 다르다. */
+  pcClass: PcClass | null;
   /** PC 간 인계 — 턴 기록·Drive 발행·이 PC의 표시 이름. PC마다 다르다. */
   handoff: HandoffSettings;
 }
@@ -287,6 +290,7 @@ export interface AppSettingsPatch {
   usage?: Partial<UsageSettings>;
   pcRoots?: Partial<PcRootsSettings>;
   driveKind?: DriveKind | null;
+  pcClass?: PcClass | null;
   handoff?: Partial<HandoffSettings>;
 }
 
@@ -343,6 +347,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   usage: { enabled: true, notifyAt90: true },
   pcRoots: { dev: null, data: null, work: null, drive: null },
   driveKind: null,
+  pcClass: null,
   handoff: { turnRecord: true, publish: true, pcName: null, excludedWorkProjects: [] },
 };
 
@@ -679,6 +684,7 @@ export function parseSettings(value: unknown): AppSettings {
       drive: readRootPath(pcRoots.drive),
     },
     driveKind: isDriveKind(raw.driveKind) ? raw.driveKind : null,
+    pcClass: isPcClass(raw.pcClass) ? raw.pcClass : null,
     handoff: {
       turnRecord: readBoolean(handoff.turnRecord, defaults.handoff.turnRecord),
       publish: readBoolean(handoff.publish, defaults.handoff.publish),
@@ -728,6 +734,7 @@ export function mergeSettingsPatch(current: AppSettings, patch: AppSettingsPatch
     usage: { ...current.usage, ...patch.usage },
     pcRoots: { ...current.pcRoots, ...patch.pcRoots },
     driveKind: patch.driveKind !== undefined ? patch.driveKind : current.driveKind,
+    pcClass: patch.pcClass !== undefined ? patch.pcClass : current.pcClass,
     handoff: {
       turnRecord: patch.handoff?.turnRecord ?? current.handoff.turnRecord,
       publish: patch.handoff?.publish ?? current.handoff.publish,

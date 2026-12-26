@@ -185,7 +185,7 @@ function importedSettings(profile: MultiCliWorkProfileV1, current: AppSettings):
 }
 
 function settingsPatch(next: AppSettings): AppSettingsPatch {
-  const { remote: _remote, pcRoots: _pcRoots, driveKind: _driveKind, handoff: _handoff, ...rest } = next;
+  const { remote: _remote, pcRoots: _pcRoots, driveKind: _driveKind, pcClass: _pcClass, handoff: _handoff, ...rest } = next;
   return rest;
 }
 

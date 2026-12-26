@@ -16,6 +16,7 @@ import { INSTALL_OUTCOME_LABELS } from "@shared/harness/install-types";
 import { useConfirmDialog } from "./confirm-dialog";
 import { errorMessage } from "./ipc-error";
 import { followUps } from "./harness-follow-up";
+import { QmdPanel } from "./QmdPanel";
 
 const MAX_LOG_LINES = 500;
 
@@ -85,6 +86,8 @@ export function HarnessView({ onClose }: { onClose(): void }) {
   const { confirm, dialog: confirmDialog } = useConfirmDialog();
   const dialog = useRef<HTMLDivElement>(null);
   const stepsRef = useRef<readonly InstallStep[]>([]);
+  /** 이번 실행에서 시작한 단계의 이름. 비교 표에 없는 문서 검색 단계도 이름으로 보여 준다. */
+  const titlesRef = useRef(new Map<string, string>());
   const running = state?.running ?? false;
 
   const refreshState = useCallback(async () => {
@@ -101,8 +104,12 @@ export function HarnessView({ onClose }: { onClose(): void }) {
     void refreshState();
     return window.multiCliWork.harness.onEvent((event: HarnessEvent) => {
       if (event.type === "state") void refreshState();
-      else if (event.type === "run-start") setProgress({ total: event.total, index: 0, title: "" });
-      else if (event.type === "step-start") {
+      else if (event.type === "run-start") {
+        setProgress({ total: event.total, index: 0, title: "" });
+        setLog([]);
+        setResult(null);
+      } else if (event.type === "step-start") {
+        titlesRef.current.set(event.id, event.title);
         setProgress((current) => ({ total: current?.total ?? event.index + 1, index: event.index, title: event.title }));
         setLog((lines) => [...lines, `▶ ${event.title}`].slice(-MAX_LOG_LINES));
       } else if (event.type === "log") setLog((lines) => [...lines, event.line].slice(-MAX_LOG_LINES));
@@ -294,6 +301,7 @@ export function HarnessView({ onClose }: { onClose(): void }) {
         {error ? <p role="alert" className="harness-error">{error}</p> : null}
 
         <div className="harness-body">
+          <QmdPanel locked={busy || comparing} running={running} />
           {comparison ? (
             <>
               <div className="harness-summary">
@@ -383,7 +391,7 @@ export function HarnessView({ onClose }: { onClose(): void }) {
               <ul>
                 {result.run.results.map((entry) => (
                   <li key={entry.id} className={entry.outcome === "failed" ? "harness-error" : undefined}>
-                    {stepsRef.current.find((step) => step.id === entry.id)?.title ?? entry.id}: {INSTALL_OUTCOME_LABELS[entry.outcome]}
+                    {titlesRef.current.get(entry.id) ?? stepsRef.current.find((step) => step.id === entry.id)?.title ?? entry.id}: {INSTALL_OUTCOME_LABELS[entry.outcome]}
                     {entry.outcome === "failed" ? ` (${entry.detail})` : ""}
                   </li>
                 ))}
