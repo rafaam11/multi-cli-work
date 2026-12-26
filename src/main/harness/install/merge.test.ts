@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   HASH_MARKERS,
   MARKDOWN_MARKERS,
-  adoptSectionsIntoBlock,
   mergeManagedJson,
   parseTableHeader,
   patchTomlScalars,
@@ -98,12 +97,5 @@ describe("마커 블록", () => {
       `$x = 1\n\n${HASH_MARKERS.start}\nSet-Alias g git\n${HASH_MARKERS.end}\n`,
     );
     expect(upsertMarkerBlock("", "a", HASH_MARKERS)).toBe(`${HASH_MARKERS.start}\na\n${HASH_MARKERS.end}\n`);
-  });
-
-  it("마커 없던 AGENTS.md는 관리 제목의 섹션을 블록으로 옮기고 개인 섹션은 남긴다", () => {
-    const text = "# 개인\n\n- 비밀\n\n## 규약\n\n- 옛 규칙\n";
-    expect(adoptSectionsIntoBlock(text, ["규약"], "## 규약\n\n- 새 규칙\n")).toBe(
-      `# 개인\n\n- 비밀\n\n${MARKDOWN_MARKERS.start}\n## 규약\n\n- 새 규칙\n${MARKDOWN_MARKERS.end}\n`,
-    );
   });
 });

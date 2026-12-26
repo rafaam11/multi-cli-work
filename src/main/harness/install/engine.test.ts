@@ -8,7 +8,7 @@ import type { InstallEvent } from "@shared/harness/install-types";
 import { runDoctorWith } from "../doctor/doctor.js";
 import { planInstallWith, runInstallWith, type InstallContext } from "./engine.js";
 import type { CommandRunner, CommandSpec } from "./exec.js";
-import { MARKDOWN_MARKERS, patchTomlScalars } from "./merge.js";
+import { patchTomlScalars } from "./merge.js";
 import type { NodeRuntimeState } from "../node-runtime.js";
 
 // git과 임시 파일을 많이 쓴다(HM vitest 설정의 testTimeout과 같다).
@@ -74,7 +74,8 @@ const simulator: CommandRunner = {
     } else if (spec.command === "claude" && a0 === "mcp" && a1 === "add") {
       const json = readJson(ctx.claudeJson);
       const dash = spec.args.indexOf("--");
-      json.mcpServers = { ...json.mcpServers, [spec.args[4]!]: { command: spec.args[dash + 1], args: spec.args.slice(dash + 2) } };
+      const [name, value] = a2 === "--transport" ? [spec.args[6]!, { type: "http", url: spec.args[7] }] : [spec.args[4]!, { command: spec.args[dash + 1], args: spec.args.slice(dash + 2) }];
+      json.mcpServers = { ...json.mcpServers, [name]: value };
       write(ctx.claudeJson, json);
     } else if (spec.command === "codex" && a0 === "plugin" && a1 === "marketplace") {
       patchToml(configPath, [
@@ -85,7 +86,8 @@ const simulator: CommandRunner = {
       patchToml(configPath, [{ path: ["plugins", a2!, "enabled"], value: true }]);
     } else if (spec.command === "codex" && a0 === "mcp") {
       const dash = spec.args.indexOf("--");
-      patchToml(configPath, [{ path: ["mcp_servers", spec.args[2]!, "command"], value: spec.args[dash + 1]! }]);
+      const url = spec.args.indexOf("--url");
+      patchToml(configPath, [{ path: ["mcp_servers", spec.args[2]!, url > 0 ? "url" : "command"], value: spec.args[(url > 0 ? url : dash) + 1]! }]);
     }
     log("stdout", `ok: ${line}`);
     return { code: 0, timedOut: false, notFound: false };
@@ -301,7 +303,7 @@ describe("install 엔진", () => {
     expect(fs.readFileSync(path.join(ctx.codexHome, "config.toml"), "utf8")).toMatch(/^# 내 주석\nmodel = "gpt-x"\n/);
     const agents = fs.readFileSync(path.join(ctx.codexHome, "AGENTS.md"), "utf8");
     expect(agents).toContain("# 개인");
-    expect(agents).toContain(MARKDOWN_MARKERS.start);
+    expect(agents).toContain("- 공개 규칙");
     // env 값은 명령에는 들어가지만 로그에는 가려진다.
     expect(commands.some((line) => line.includes("API_KEY=s3cr3t"))).toBe(true);
     expect(events.filter((event) => event.type === "log").some((event) => "line" in event && event.line.includes("s3cr3t"))).toBe(false);
@@ -369,10 +371,25 @@ describe("install 엔진", () => {
     expect(commands).toContain("claude plugin marketplace add rafaam11/multi-cli-work");
   });
 
-  it("새 PC: AGENTS.md가 없으면 로컬 개인 부분과 공개 블록으로 만든다", async () => {
+  it("주소형 MCP는 --transport http·--url로 등록하고, 헤더가 필요한 서버는 직접 하도록 남긴다", async () => {
+    write(path.join(ctx.repoRoot!, "manifest", "mcp.json"), {
+      schemaVersion: 1,
+      servers: [
+        { name: "docs", url: "https://example.com/mcp", targets: ["claude", "codex"], profiles: ["dev"] },
+        { name: "team", url: "https://example.com/team", headers: ["X-Team"], targets: ["claude"], profiles: ["dev"] },
+      ],
+    });
+    const plan = await planInstallWith(ctx);
+    expect(plan.steps.find((step) => step.id === "mcp.team.claude")).toMatchObject({ manual: true, actionable: false });
+    const result = await runInstallWith(ctx, ["mcp.docs.claude", "mcp.docs.codex"], () => undefined, new AbortController().signal);
+    expect(result.results.map((entry) => [entry.outcome, entry.after])).toEqual([["done", "ok"], ["done", "ok"]]);
+    expect(commands).toEqual(["claude mcp add --transport http --scope user docs https://example.com/mcp", "codex mcp add docs --url https://example.com/mcp"]);
+  });
+
+  it("새 PC: AGENTS.md가 없으면 로컬 개인 부분 뒤에 공개 섹션을 붙여 만든다", async () => {
     await runInstallWith(ctx, ["codex.agents-md"], () => undefined, new AbortController().signal);
     expect(fs.readFileSync(path.join(ctx.codexHome, "AGENTS.md"), "utf8")).toBe(
-      `# 개인\n\n- 비밀\n\n${MARKDOWN_MARKERS.start}\n## 규약\n\n- 공개 규칙\n${MARKDOWN_MARKERS.end}\n`,
+      "# 개인\n\n- 비밀\n\n## 규약\n\n- 공개 규칙\n",
     );
     const report = await runDoctorWith(ctx);
     expect(report.cards.find((card) => card.section === "codex")!.checks.find((check) => check.id === "codex.agents-md")!.state).toBe("ok");

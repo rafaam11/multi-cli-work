@@ -93,15 +93,31 @@ export interface McpManifest {
   servers: McpEntry[];
 }
 
-export interface McpEntry {
+interface McpEntryBase {
   name: string;
+  targets: ProviderTarget[];
+  profiles: Profile[];
+}
+
+export interface McpCommandEntry extends McpEntryBase {
   /** 실행 파일. 홈 아래 경로는 `~`로 시작한다. */
   command: string;
   args: string[];
   /** 값은 비밀이 아닌 상수이거나 `${ENV_NAME}` 자리표시다. capture는 실제 값을 옮기지 않는다. */
   env?: Record<string, string>;
-  targets: ProviderTarget[];
-  profiles: Profile[];
+}
+
+/** 주소로 붙는 MCP(streamable HTTP). 로그인은 PC마다 한다. */
+export interface McpUrlEntry extends McpEntryBase {
+  url: string;
+  /** 필요한 헤더의 이름만 적는다. 값은 옮기지 않으므로 이런 서버는 직접 등록해야 한다. */
+  headers?: string[];
+}
+
+export type McpEntry = McpCommandEntry | McpUrlEntry;
+
+export function isUrlMcp(entry: McpEntry): entry is McpUrlEntry {
+  return "url" in entry;
 }
 
 /** `manifest/skills.json` — 레포에 복사하지 않고 설치 단계에서 받는 외부 스킬. */

@@ -1,5 +1,6 @@
 import { CLI_SETTINGS_FILE, CLI_SETTINGS_LOCAL, parseCliSettings, mergeCliSettings, getValue, containsPcPath } from "../cli-settings/definition.js";
 import { transferProblem } from "../profile-document.js";
+import { isLoopbackUrl, secretInArgs, secretInUrl } from "../secrets.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
@@ -14,6 +15,7 @@ import type {
   ProviderTarget,
   SkillsManifest,
 } from "@shared/harness/manifest-types";
+import { isUrlMcp } from "@shared/harness/manifest-types";
 import { powershellProfilePath, readGitConfig, stripBom, type GitConfigScope } from "../dotfiles.js";
 import { HASH_MARKERS } from "../install/merge.js";
 import { isPersonalValue, tildify, type ExposureRules } from "./exposure.js";
@@ -62,8 +64,8 @@ export interface TargetPlan {
 
 /** 이 레포가 호스팅하는 마켓플레이스. 어느 소스로 붙어 있든 레포에는 `self`로 적는다(D15). */
 export const SELF_MARKETPLACE = "jinmin";
-/** multi-cli-work가 세션마다 주입하는 MCP. 이 앱이 관리하지 않는다(비목표). */
-const MCP_SKIP = new Set(["jk"]);
+/** multi-cli-work가 세션마다 주입하는 MCP(jk)와 Codex 앱이 스스로 등록하는 MCP. 옮기지 않는다. */
+const MCP_SKIP = new Set(["jk", "node_repl", "cua_repl", "codex_app"]);
 const DEFAULT_NEW_PROFILES = ["dev", "full"] as const;
 
 export async function readText(filePath: string): Promise<string | null> {
@@ -504,8 +506,13 @@ export async function planPlugins(ctx: CaptureContext): Promise<TargetPlan> {
 
 function observedMcp(ctx: CaptureContext, name: string, raw: unknown, target: ProviderTarget, notes: string[]): McpEntry | null {
   if (!isRecord(raw)) return null;
+  if (typeof raw.url === "string") return observedUrlMcp(name, raw.url, raw, target, notes);
   if (typeof raw.command !== "string") {
-    notes.push(`${name}: command가 없는 서버(http 등)는 아직 다루지 않습니다.`);
+    notes.push(`${name}: command도 url도 없는 서버라 다루지 않습니다.`);
+    return null;
+  }
+  if (secretInArgs(stringList(raw.args))) {
+    notes.push(`${name}: 인자에 인증 정보가 있을 수 있어 옮기지 않습니다.`);
     return null;
   }
   const env = isRecord(raw.env) ? Object.keys(raw.env) : [];
@@ -518,6 +525,25 @@ function observedMcp(ctx: CaptureContext, name: string, raw: unknown, target: Pr
     targets: [target],
     profiles: [...DEFAULT_NEW_PROFILES],
   };
+}
+
+function observedUrlMcp(name: string, url: string, raw: Record<string, unknown>, target: ProviderTarget, notes: string[]): McpEntry | null {
+  if (raw.type === "sse") {
+    notes.push(`${name}: sse 방식 서버는 다루지 않습니다.`);
+    return null;
+  }
+  if (isLoopbackUrl(url)) {
+    notes.push(`${name}: 이 PC에서 도는 로컬 서비스라 옮기지 않습니다.`);
+    return null;
+  }
+  if (secretInUrl(url)) {
+    notes.push(`${name}: 주소에 인증 정보가 있을 수 있어 옮기지 않습니다.`);
+    return null;
+  }
+  // 헤더는 이름만 적는다. 값은 토큰일 수 있다.
+  const headers = [raw.headers, raw.http_headers, raw.env_http_headers].flatMap((value) => (isRecord(value) ? Object.keys(value) : []));
+  if (typeof raw.bearer_token_env_var === "string") headers.push("Authorization");
+  return { name, url, ...(headers.length > 0 ? { headers: [...new Set(headers)] } : {}), targets: [target], profiles: [...DEFAULT_NEW_PROFILES] };
 }
 
 export async function planMcp(ctx: CaptureContext): Promise<TargetPlan> {
@@ -546,21 +572,19 @@ export async function planMcp(ctx: CaptureContext): Promise<TargetPlan> {
   if (isRecord(codex.mcp_servers)) {
     for (const [name, raw] of Object.entries(codex.mcp_servers)) add(observedMcp(ctx, name, raw, "codex", plan.notes));
   }
-  if (observed.some((entry) => entry.env)) plan.notes.push("env 값은 옮기지 않고 ${이름} 자리표시로 적었습니다.");
+  if (observed.some((entry) => !isUrlMcp(entry) && entry.env)) plan.notes.push("env 값은 옮기지 않고 ${이름} 자리표시로 적었습니다.");
 
-  const personal = observed.filter((entry) => isPersonalValue(`${entry.name} ${entry.command} ${entry.args.join(" ")}`, rules(ctx)));
+  const personal = observed.filter((entry) => isPersonalValue(isUrlMcp(entry) ? `${entry.name} ${entry.url}` : `${entry.name} ${entry.command} ${entry.args.join(" ")}`, rules(ctx)));
   const shareable = observed.filter((entry) => !personal.includes(entry));
   if (personal.length > 0) plan.notes.push(`개인 경로·비공개 값이 있어 로컬 오버레이로 보냄: ${personal.map((entry) => entry.name).join(", ")}`);
 
   const existingValue = await readJson(path.join(ctx.repoRoot, "manifest", "mcp.json")).catch(() => null);
   const existing = isRecord(existingValue) && Array.isArray(existingValue.servers) ? (existingValue.servers as McpEntry[]) : [];
-  const servers = mergeById(existing, shareable, (entry) => entry.name, (old, seen) => ({
-    ...old,
-    command: seen.command,
-    args: seen.args,
-    ...(seen.env || old.env ? { env: { ...seen.env, ...old.env } } : {}),
-    targets: unionTargets(old.targets, seen.targets),
-  }));
+  const servers = mergeById(existing, shareable, (entry) => entry.name, (old, seen): McpEntry => {
+    const targets = unionTargets(old.targets, seen.targets);
+    if (isUrlMcp(seen) || isUrlMcp(old)) return { ...seen, profiles: old.profiles, targets };
+    return { ...old, command: seen.command, args: seen.args, ...(seen.env || old.env ? { env: { ...seen.env, ...old.env } } : {}), targets };
+  });
   const added = shareable.filter((entry) => !existing.some((old) => old.name === entry.name));
   if (added.length > 0) plan.notes.push(`새 서버의 profiles는 기본값(${DEFAULT_NEW_PROFILES.join(", ")})으로 넣었습니다: ${added.map((entry) => entry.name).join(", ")}`);
   plan.files.push(await repoFile(ctx, "manifest/mcp.json", stableJson({ schemaVersion: 1, servers })));

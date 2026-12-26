@@ -235,7 +235,7 @@ describe("capture 계획과 적용", () => {
     expect((await plan(["plugins"])).plugins!.applicable).toBe(false);
   });
 
-  it("MCP: 홈 경로는 ~로, env 값은 자리표시로, 같은 이름은 provider를 합치고 jk와 http는 뺀다", async () => {
+  it("MCP: 홈 경로는 ~로, env 값은 자리표시로, 같은 이름은 provider를 합치고 jk는 뺀다. 주소형 서버도 담는다", async () => {
     await applyAll(["mcp"]);
     const manifest = JSON.parse(read(repoPath("manifest/mcp.json")));
     expect(manifest.servers).toEqual([
@@ -247,10 +247,30 @@ describe("capture 계획과 적용", () => {
         targets: ["claude", "codex"],
         profiles: ["dev", "full"],
       },
+      { name: "remote", url: "https://example.com/mcp", targets: ["claude"], profiles: ["dev", "full"] },
     ]);
     expect(read(repoPath("manifest/mcp.json"))).not.toContain("s3cr3t");
     const local = JSON.parse(read(profilePath("manifest.local.json")));
     expect(local.mcp.servers.map((entry: { name: string }) => entry.name)).toEqual(["qt"]);
+  });
+
+  it("MCP: 인자·주소·헤더의 인증 정보와 로컬 서비스는 정의에 남기지 않는다", async () => {
+    write(ctx.claudeJson, {
+      mcpServers: {
+        flagged: { command: "npx", args: ["server", "--token", "tok-in-args"] },
+        keyed: { type: "http", url: "https://example.com/mcp?api_key=tok-in-url" },
+        local: { type: "http", url: "http://localhost:8181/mcp" },
+        headed: { type: "http", url: "https://example.com/headed", headers: { "X-Team": "tok-in-header" } },
+      },
+    });
+    const item = (await plan(["mcp"])).mcp!;
+    await applyAll(["mcp"]);
+    const text = read(repoPath("manifest/mcp.json"));
+    expect(text).not.toMatch(/tok-in-|localhost/);
+    const servers = JSON.parse(text).servers as { name: string; headers?: string[] }[];
+    expect(servers.find((entry) => entry.name === "headed")!.headers).toEqual(["X-Team"]);
+    expect(servers.map((entry) => entry.name)).not.toEqual(expect.arrayContaining(["flagged"]));
+    for (const name of ["flagged", "keyed", "local"]) expect(item.notes.some((note) => note.startsWith(`${name}:`))).toBe(true);
   });
 
   it("plugins·mcp·skills를 한 번에 적용해도 같은 로컬 파일에 세 칸이 모두 남는다", async () => {

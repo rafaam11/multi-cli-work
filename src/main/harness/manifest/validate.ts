@@ -180,10 +180,17 @@ const VALIDATORS: Record<ManifestFileName, (check: Checker, root: Record<string,
   mcp(check, root) {
     header(check, root, "servers");
     check.list("$.servers", root.servers, (entry, at) => {
-      check.keys(at, entry, ["name", "command", "args", "targets", "profiles"], ["env"]);
+      if ("url" in entry) {
+        check.keys(at, entry, ["name", "url", "targets", "profiles"], ["headers"]);
+        if ("command" in entry) check.error(at, "command와 url을 함께 쓸 수 없습니다");
+        if (check.string(`${at}.url`, entry.url) && !/^https?:\/\/[^\s"'<>|&^%]+$/i.test(entry.url)) check.error(`${at}.url`, "http(s) 주소여야 합니다");
+        if (entry.headers !== undefined) check.stringArray(`${at}.headers`, entry.headers);
+      } else {
+        check.keys(at, entry, ["name", "command", "args", "targets", "profiles"], ["env"]);
+        if (check.string(`${at}.command`, entry.command)) noAbsolutePath(check, `${at}.command`, entry.command);
+        check.stringArray(`${at}.args`, entry.args);
+      }
       check.string(`${at}.name`, entry.name);
-      if (check.string(`${at}.command`, entry.command)) noAbsolutePath(check, `${at}.command`, entry.command);
-      check.stringArray(`${at}.args`, entry.args);
       check.subset(`${at}.targets`, entry.targets, PROVIDER_TARGETS);
       check.subset(`${at}.profiles`, entry.profiles, PROFILES);
       if (entry.env !== undefined) {

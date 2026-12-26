@@ -16,7 +16,8 @@ import type {
   InstallStepResult,
   InstallStepState,
 } from "@shared/harness/install-types";
-import type { MarketplaceEntry, McpEntry, PackageEntry, Profile, ToolEntry } from "@shared/harness/manifest-types";
+import { isUrlMcp, type MarketplaceEntry, type McpCommandEntry, type McpEntry, type McpUrlEntry, type PackageEntry, type Profile, type ToolEntry } from "@shared/harness/manifest-types";
+import { applyDoc } from "../global-docs.js";
 import { APP_SETTINGS_FILE, APP_STATE_DIR } from "../config.js";
 import { withLock } from "../lib/lock.js";
 import { createInstallJournal } from "./journal.js";
@@ -27,10 +28,10 @@ import { tildify } from "../capture/exposure.js";
 import { SELF_MARKETPLACE } from "../capture/targets.js";
 import { jinminSource } from "../jinmin-source.js";
 import { nodeRuntimeCommand, TERMINAL_NOTICE } from "../node-runtime.js";
-import { splitMarkdownSections, stableJson, unifiedDiff, withTrailingNewline } from "../capture/text.js";
+import { stableJson, unifiedDiff, withTrailingNewline } from "../capture/text.js";
 import { defaultDoctorContext, loadManifests, managedKeys, runDoctorWith, type DoctorContext, type Manifests } from "../doctor/doctor.js";
 import { displayCommand, processRunner, type CommandRunner, type CommandSpec, type LogSink } from "./exec.js";
-import { HASH_MARKERS, MARKDOWN_MARKERS, adoptSectionsIntoBlock, mergeManagedJson, patchTomlScalars, tomlEntriesFor, upsertMarkerBlock } from "./merge.js";
+import { HASH_MARKERS, mergeManagedJson, patchTomlScalars, tomlEntriesFor, upsertMarkerBlock } from "./merge.js";
 
 export interface InstallContext extends DoctorContext {
   contribution?: "none" | "pr" | "direct";
@@ -259,9 +260,7 @@ async function claudeMdChange(ctx: InstallContext): Promise<FileChange> {
   const template = await readText(path.join(ctx.templateRoot ?? ctx.repoRoot!, "home", "claude", "CLAUDE.md"));
   if (template === null) throw new StepFailure("레포에 home/claude/CLAUDE.md가 없습니다");
   const before = await readText(absPath);
-  // 내용이 없거나 레포 것만 있던 파일은 그대로 바꾸고, 사용자가 쓴 다른 내용이 있으면 마커 블록으로 덧붙인다.
-  const after = before === null || before.trim() === "" ? withTrailingNewline(template) : upsertMarkerBlock(before, template, MARKDOWN_MARKERS);
-  return { absPath, before, after };
+  return { absPath, before, after: applyDoc(before, template, ctx.home) };
 }
 
 async function agentsMdChange(ctx: InstallContext): Promise<FileChange> {
@@ -269,15 +268,9 @@ async function agentsMdChange(ctx: InstallContext): Promise<FileChange> {
   const template = await readText(path.join(ctx.templateRoot ?? ctx.repoRoot!, "home", "agents", "AGENTS.md"));
   if (template === null) throw new StepFailure("레포에 home/agents/AGENTS.md가 없습니다");
   const before = await readText(absPath);
-  const headings = splitMarkdownSections(template)
-    .map((section) => section.heading)
-    .filter((heading): heading is string => heading !== null);
-  if (before === null) {
-    // 새 PC: 로컬 프로필의 개인 부분(있으면) + 공개 블록으로 처음 만든다.
-    const local = (await readText(path.join(ctx.profileDir, "AGENTS.local.md"))) ?? "";
-    return { absPath, before, after: upsertMarkerBlock(local, template, MARKDOWN_MARKERS) };
-  }
-  return { absPath, before, after: adoptSectionsIntoBlock(before, headings, template) };
+  // 새 PC: 로컬 프로필의 개인 부분이 있으면 그 뒤에 이어 만든다.
+  const base = before ?? (await readText(path.join(ctx.profileDir, "AGENTS.local.md")));
+  return { absPath, before, after: applyDoc(base, template, ctx.home) };
 }
 
 async function claudeSettingsChange(ctx: InstallContext): Promise<FileChange> {
@@ -475,7 +468,7 @@ function codexPluginStep(pluginId: string, rank: number): StepDef {
 // ───────────────────────────── MCP ─────────────────────────────
 
 /** `${NAME}` 자리표시를 환경에서 채운다. 비어 있으면 실행하지 않는다 — 빈 키로 등록된 서버가 더 헷갈린다. */
-function resolveEnv(entry: McpEntry, env: NodeJS.ProcessEnv): string[] {
+function resolveEnv(entry: McpCommandEntry, env: NodeJS.ProcessEnv): string[] {
   return Object.entries(entry.env ?? {}).map(([key, value]) => {
     const resolved = value.replace(/\$\{([A-Z_][A-Z0-9_]*)\}/g, (_, name: string) => {
       const found = env[name];
@@ -486,7 +479,37 @@ function resolveEnv(entry: McpEntry, env: NodeJS.ProcessEnv): string[] {
   });
 }
 
+function urlMcpStep(entry: McpUrlEntry, target: "claude" | "codex", rank: number): StepDef {
+  const id = `mcp.${entry.name}.${target}`;
+  const base = { id, section: "mcp" as const, title: `${entry.name} (${target === "claude" ? "Claude" : "Codex"})`, rank, checks: byId(id) };
+  if (entry.headers?.length) {
+    const manual = `헤더(${entry.headers.join(", ")})가 필요한 서버입니다. 값은 옮기지 않으므로 직접 등록하세요: ${entry.url}`;
+    return { ...base, manual, plan: async () => [{ kind: "manual", summary: manual }], apply: async () => undefined };
+  }
+  const commands = (report: DoctorReport): CommandSpec[] => {
+    const drift = byId(id)(report).some((check) => check.state === "drift");
+    const timeoutMs = COMMAND_TIMEOUT_MS;
+    return target === "claude"
+      ? [
+          ...(drift ? [{ command: "claude", args: ["mcp", "remove", "--scope", "user", entry.name], timeoutMs }] : []),
+          { command: "claude", args: ["mcp", "add", "--transport", "http", "--scope", "user", entry.name, entry.url], timeoutMs },
+        ]
+      : [
+          ...(drift ? [{ command: "codex", args: ["mcp", "remove", entry.name], timeoutMs }] : []),
+          { command: "codex", args: ["mcp", "add", entry.name, "--url", entry.url], timeoutMs },
+        ];
+  };
+  return {
+    ...base,
+    plan: async (_ctx, report) => commands(report).map(commandAction),
+    apply: async (ctx, log, signal, report) => {
+      for (const spec of commands(report)) await runCommand(ctx, spec, log, signal);
+    },
+  };
+}
+
 function mcpStep(entry: McpEntry, target: "claude" | "codex", rank: number): StepDef {
+  if (isUrlMcp(entry)) return urlMcpStep(entry, target, rank);
   const id = `mcp.${entry.name}.${target}`;
   const commands = (ctx: InstallContext, drift: boolean, withEnv: boolean): CommandSpec[] => {
     const command = expandHome(entry.command, ctx.home);

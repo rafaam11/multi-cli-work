@@ -1,5 +1,5 @@
 import { parse as parseToml } from "smol-toml";
-import { MARKDOWN_BLOCK_END, MARKDOWN_BLOCK_START, getPath, normalizeNewlines, setPath, splitMarkdownSections } from "../capture/text.js";
+import { MARKDOWN_BLOCK_END, MARKDOWN_BLOCK_START, getPath, normalizeNewlines, setPath } from "../capture/text.js";
 
 /**
  * 사용자 설정 불가침(v3 원칙): 파일을 통째로 쓰지 않고 레포가 관리하는 부분만 바꾼다.
@@ -235,19 +235,4 @@ export function upsertMarkerBlock(text: string, content: string, markers: Marker
   if (start >= 0 && end > start) return source.slice(0, start) + block + source.slice(end + markers.end.length);
   if (source.trim() === "") return `${block}\n`;
   return `${source.replace(/\s+$/, "")}\n\n${block}\n`;
-}
-
-/**
- * 마커 없이 손으로 관리하던 AGENTS.md를 처음 맞출 때: 레포가 관리하는 제목의 섹션을 지우고 마커 블록 하나로
- * 옮긴다. 다른 섹션(개인 배경 등)은 그대로 둔다.
- */
-export function adoptSectionsIntoBlock(text: string, managedHeadings: readonly string[], content: string): string {
-  const source = normalizeNewlines(text);
-  if (source.includes(MARKDOWN_MARKERS.start)) return upsertMarkerBlock(source, content, MARKDOWN_MARKERS);
-  const kept = splitMarkdownSections(source)
-    .filter((section) => section.heading === null || !managedHeadings.includes(section.heading))
-    .map((section) => section.text.replace(/\s+$/, ""))
-    .filter(Boolean)
-    .join("\n\n");
-  return upsertMarkerBlock(kept, content, MARKDOWN_MARKERS);
 }

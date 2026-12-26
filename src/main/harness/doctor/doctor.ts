@@ -13,6 +13,7 @@ import {
   type DoctorReport,
   type DoctorSection,
 } from "@shared/harness/doctor-types";
+import { isUrlMcp } from "@shared/harness/manifest-types";
 import type {
   ExternalSkillEntry,
   MarketplaceEntry,
@@ -34,7 +35,8 @@ import { readAppSettings } from "../settings.js";
 import { tildify } from "../capture/exposure.js";
 import { SELF_MARKETPLACE } from "../capture/targets.js";
 import { JINMIN_GITHUB_SOURCE, jinminDirectory } from "../jinmin-source.js";
-import { getPath, normalizeNewlines, splitMarkdownSections } from "../capture/text.js";
+import { getPath, normalizeNewlines } from "../capture/text.js";
+import { docDifferences } from "../global-docs.js";
 
 /** doctor가 보는 위치와 바깥 세계. 테스트는 전부 바꿔 끼운다. */
 export interface DoctorContext {
@@ -323,25 +325,21 @@ export async function managedKeys(ctx: DoctorContext): Promise<{ claudeSettings:
   return { claudeSettings: strings("claudeSettings"), codexConfig: strings("codexConfig"), gitconfig: strings("gitconfig") };
 }
 
+function globalDocCheck(id: string, title: string, shown: string, current: string | null, template: string, home: string): DoctorCheck {
+  if (current === null) return { id, title, state: "missing", detail: `${shown}가 없습니다` };
+  const { missing, changed, total } = docDifferences(current, template, home);
+  if (missing.length + changed.length === 0) return { id, title, state: "ok", detail: `섹션 ${total}개가 같습니다` };
+  const parts = [missing.length > 0 ? `없는 섹션: ${missing.join(", ")}` : "", changed.length > 0 ? `다른 섹션: ${changed.join(", ")}` : ""];
+  return { id, title, state: "drift", detail: parts.filter(Boolean).join(" · ") };
+}
+
 async function checkClaude(ctx: DoctorContext, manifests: Manifests): Promise<DoctorCheck[]> {
   const checks: DoctorCheck[] = [await toolCheck(ctx, manifests.tools.find((tool) => tool.id === "claude"), "claude")];
 
   const template = await readText(path.join(ctx.templateRoot ?? ctx.repoRoot!, "home", "claude", "CLAUDE.md"));
   const current = await readText(path.join(ctx.claudeHome, "CLAUDE.md"));
   if (template !== null) {
-    const normalize = (text: string) =>
-      normalizeNewlines(text)
-        .split("\n")
-        .map((line) => line.replace(/^@(\S+)/, (_, target: string) => `@${tildify(target, ctx.home)}`))
-        .join("\n")
-        .trim();
-    checks.push(
-      current === null
-        ? { id: "claude.claude-md", title: "전역 CLAUDE.md", state: "missing", detail: "~/.claude/CLAUDE.md가 없습니다" }
-        : normalize(current) === normalize(template)
-          ? { id: "claude.claude-md", title: "전역 CLAUDE.md", state: "ok", detail: normalize(current).split("\n")[0] ?? "" }
-          : { id: "claude.claude-md", title: "전역 CLAUDE.md", state: "drift", detail: "레포 템플릿과 다릅니다" },
-    );
+    checks.push(globalDocCheck("claude.claude-md", "전역 CLAUDE.md", "~/.claude/CLAUDE.md", current, template, ctx.home));
   }
 
   const keys = (await managedKeys(ctx)).claudeSettings;
@@ -367,16 +365,7 @@ async function checkCodex(ctx: DoctorContext, manifests: Manifests): Promise<Doc
   const template = await readText(path.join(ctx.templateRoot ?? ctx.repoRoot!, "home", "agents", "AGENTS.md"));
   const current = await readText(path.join(ctx.codexHome, "AGENTS.md"));
   if (template !== null) {
-    const squash = (text: string) => normalizeNewlines(text).replace(/\s+/g, " ").trim();
-    const sections = splitMarkdownSections(template).filter((section) => section.heading !== null);
-    const lacking = current === null ? sections : sections.filter((section) => !squash(current).includes(squash(section.text)));
-    checks.push(
-      current === null
-        ? { id: "codex.agents-md", title: "전역 AGENTS.md", state: "missing", detail: "~/.codex/AGENTS.md가 없습니다" }
-        : lacking.length === 0
-          ? { id: "codex.agents-md", title: "전역 AGENTS.md", state: "ok", detail: `공개 섹션 ${sections.length}개가 레포와 같습니다` }
-          : { id: "codex.agents-md", title: "전역 AGENTS.md", state: "drift", detail: `레포와 다른 섹션: ${lacking.map((section) => section.heading).join(", ")}` },
-    );
+    checks.push(globalDocCheck("codex.agents-md", "전역 AGENTS.md", "~/.codex/AGENTS.md", current, template, ctx.home));
   }
 
   const keys = (await managedKeys(ctx)).codexConfig;
@@ -588,6 +577,11 @@ async function checkMcp(ctx: DoctorContext, manifests: Manifests): Promise<Docto
         checks.push({ id, title, state: "missing", detail: "등록되어 있지 않습니다", local });
         continue;
       }
+      if (isUrlMcp(entry)) {
+        const same = registered.url === entry.url;
+        checks.push({ id, title, state: same ? "ok" : "drift", detail: same ? entry.url : `주소가 다릅니다 · 레포 ${entry.url}`, local });
+        continue;
+      }
       const command = typeof registered.command === "string" ? registered.command : "";
       const want = expandHome(entry.command, ctx.home);
       const sameCommand = samePath(command, want) || command === entry.command;
@@ -610,7 +604,7 @@ async function checkCua(ctx: DoctorContext, manifests: Manifests): Promise<Docto
   }
   // 설치기는 PATH에 넣지 않고 ~/.cua-driver에 둔다. MCP 등록에 쓰는 경로가 곧 설치 위치다.
   const onPath = await ctx.findExecutable("cua-driver");
-  const installed = server ? expandHome(server.command, ctx.home) : null;
+  const installed = server && !isUrlMcp(server) ? expandHome(server.command, ctx.home) : null;
   const found = onPath ?? (installed && (await exists(installed)) ? installed : null);
   const checks: DoctorCheck[] = [
     found
