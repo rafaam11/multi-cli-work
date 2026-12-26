@@ -877,6 +877,33 @@ describe("RemoteSessionHub size ownership across connections", () => {
   });
 });
 
+describe("대화 보기", () => {
+  it("follows one session per connection and stops when it closes", async () => {
+    const stops: string[] = [];
+    const listeners = new Map<string, (conversation: null) => void>();
+    const conversations = {
+      subscribe: vi.fn((sessionId: string, listener: (conversation: null) => void) => {
+        listeners.set(sessionId, listener);
+        return () => void stops.push(sessionId);
+      }),
+    };
+    const { sent, hello, handle, gateway } = setup(undefined, undefined, undefined, { conversations });
+    gateway.list.mockReturnValue([view("s1"), view("s2")]);
+    await hello();
+    await vi.waitFor(() => expect(sent.find((message) => message.type === "welcome")).toMatchObject({ capabilities: ["conversation-v1"] }));
+    handle.receive('{"type":"conversation-subscribe","sessionId":"s1"}');
+    handle.receive('{"type":"conversation-subscribe","sessionId":"s2"}');
+    await vi.waitFor(() => expect(stops).toEqual(["s1"]));
+    listeners.get("s2")!(null);
+    expect(sent.at(-1)).toEqual({ type: "conversation", sessionId: "s2", conversation: null });
+    handle.receive('{"type":"conversation-subscribe","sessionId":"gone"}');
+    await vi.waitFor(() => expect(sent.at(-1)).toMatchObject({ type: "error" }));
+    expect(stops).toEqual(["s1"]);
+    handle.closed();
+    await vi.waitFor(() => expect(stops).toEqual(["s1", "s2"]));
+  });
+});
+
 describe("비서 보기", () => {
   const ID = "request-0001";
   const mail = { to: ["duet"], title: "제목", message: "할 말", urgent: false };

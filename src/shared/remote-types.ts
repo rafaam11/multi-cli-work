@@ -5,6 +5,7 @@
 import { AGENT_ID_PATTERN } from "./agent-types";
 import type { TerminalKind, TerminalStatus } from "./terminal-types";
 import type { SessionFollowUp } from "./follow-up";
+import type { RemoteConversation } from "./remote-conversation-types";
 import type { RemoteAssistantSnapshot, RemoteSendResult } from "./remote-assistant-types";
 import type { RemoteFlowSignal, RemoteFlowSnapshot } from "./remote-flow-types";
 
@@ -96,7 +97,7 @@ export const REMOTE_SUMMARY_HIDDEN = /[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]/u;
 export type RemoteAnswerAction = "approve" | "deny" | "text" | "choose" | "plan";
 
 /** 선택형 질문 창이 카드에 싣는 상한. 넘으면 잘림 표시가 붙고 카드로 답하지 않는다. */
-export const REMOTE_QUESTION_LIMITS = { questions: 4, options: 4, question: 300, header: 60, label: 120, description: 300 } as const;
+export const REMOTE_QUESTION_LIMITS = { questions: 4, options: 4, question: 2_000, header: 60, label: 300, description: 1_000 } as const;
 /** 계획 승인 창이 카드에 싣는 계획 본문의 상한. */
 export const REMOTE_PLAN_MAX = 12_000;
 
@@ -230,6 +231,9 @@ export type RemoteClientMessage =
   | { type: "assistants-send"; requestId: string; run: string; mail: unknown }
   // 마지막 요청·답의 전문(turns-v1). 붙지 않아도 된다.
   | { type: "turn"; sessionId: string }
+  // 그 세션의 최근 대화(conversation-v1). 한 연결은 한 세션만 구독한다. 다시 구독하면 앞의 것이 풀린다.
+  | { type: "conversation-subscribe"; sessionId: string }
+  | { type: "conversation-unsubscribe" }
   // 카드에서 보낸 답(answer-v1). generation은 폰이 본 대기의 attention.generation이다. 답을 못 받으면 같은 requestId로 다시 보낸다.
   // 허용·거절은 카드가 보여 준 요청의 번호(pending.id)를 pendingId로 함께 보낸다.
   // 선택형 질문은 choose(choices, 질문 순서대로), 계획 승인은 plan(choice 1·2·3, 3이면 고칠 점 text)으로 답한다.
@@ -302,6 +306,8 @@ export type RemoteServerMessage =
   | { type: "assistants-sent"; requestId: string; result: RemoteSendResult }
   /** turn 요청의 답(turns-v1). 요청한 연결에만 간다. */
   | { type: "turn"; sessionId: string; turn: RemoteTurn }
+  /** 최근 대화(conversation-v1). 구독 직후와 바뀔 때마다. 읽을 기록이 없는 세션이면 null. */
+  | { type: "conversation"; sessionId: string; conversation: RemoteConversation | null }
   /** answer의 결과(answer-v1). 보낸 연결에만 간다. */
   | { type: "answered"; requestId: string; sessionId: string; result: RemoteAnswerResult; message?: string }
   | { type: "error"; code: RemoteErrorCode; message: string };
@@ -370,6 +376,10 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
         : null;
     case "turn":
       return text(value.sessionId) ? { type: "turn", sessionId: value.sessionId } : null;
+    case "conversation-subscribe":
+      return text(value.sessionId) ? { type: "conversation-subscribe", sessionId: value.sessionId } : null;
+    case "conversation-unsubscribe":
+      return { type: "conversation-unsubscribe" };
     case "answer": {
       const { sessionId, generation, action, requestId } = value;
       if (!text(sessionId) || typeof requestId !== "string" || !REQUEST_ID_PATTERN.test(requestId)) return null;

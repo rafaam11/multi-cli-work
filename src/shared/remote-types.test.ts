@@ -246,7 +246,7 @@ describe("parseRemoteQuestions", () => {
   it("refuses anything over the limits or of the wrong shape", () => {
     expect(parseRemoteQuestions(Array.from({ length: 5 }, () => question()))).toBeNull();
     expect(parseRemoteQuestions([question({ options: Array.from({ length: 5 }, (_, i) => ({ label: `o${i}`, description: "" })) })])).toBeNull();
-    expect(parseRemoteQuestions([question({ options: [{ label: "x".repeat(121), description: "" }, { label: "y", description: "" }] })])).toBeNull();
+    expect(parseRemoteQuestions([question({ options: [{ label: "x".repeat(301), description: "" }, { label: "y", description: "" }] })])).toBeNull();
     expect(parseRemoteQuestions([question({ multiSelect: "no" })])).toBeNull();
     expect(parseRemoteQuestions([question({ options: [] })])).toBeNull();
     expect(parseRemoteQuestions([])).toBeNull();
