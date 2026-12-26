@@ -187,9 +187,12 @@ describe("CrossPcService", () => {
   });
   afterEach(async () => {
     await Promise.all(services.map((s) => s.stop({ timeoutMs: 1_000 })));
+    // With no Drive target left, stop() does not wait for a publish already writing files, and that
+    // write can race the folder removal below. Bounded, because a test may leave start() pending.
+    await Promise.race([Promise.all(services.map((s) => s.idle())), realDelay(2_000)]);
     services = [];
     vi.useRealTimers();
-    await Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true })));
+    await Promise.all(tmpDirs.map((d) => fs.rm(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })));
     tmpDirs = [];
   });
 
