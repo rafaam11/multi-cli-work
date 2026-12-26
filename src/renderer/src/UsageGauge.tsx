@@ -31,8 +31,8 @@ function summary(name: string, usage: ProviderUsage): string {
 }
 
 /**
- * Subscription usage in the title bar: how many percent of each limit window is left, amber and then
- * red as it runs out. A subscription with several quota groups (Antigravity) shows the group nearest
+ * Subscription usage in the title bar: a battery-like meter per limit window, filled by how much is
+ * left with the percentage inside, amber and then red as it runs out. A subscription with several quota groups (Antigravity) shows the group nearest
  * its limit and lists every group in the popover. Opening it asks for fresh figures and shows each
  * window as a bar of what is left with the time until it resets.
  */
@@ -114,7 +114,10 @@ export function UsageGauge({
             {tightestWindows(figures.windows).map((window) => (
               <span key={window.kind} className="usage-figure" data-level={gaugeLevel(window.usedPercent)}>
                 <span className="usage-figure-label">{windowLabel(window.kind)} </span>
-                {remainingLabel(window)}
+                <span className="usage-meter">
+                  <span className="usage-meter-fill" style={{ width: `${remainingPercent(window.usedPercent)}%` }} />
+                  <span className="usage-meter-value">{remainingLabel(window)}</span>
+                </span>
               </span>
             ))}
           </span>
