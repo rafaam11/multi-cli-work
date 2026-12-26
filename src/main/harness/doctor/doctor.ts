@@ -740,24 +740,33 @@ export function readVersionLine(executable: string, args: string[], env: NodeJS.
 
 export async function defaultDoctorContext(repoRoot: string | null, profile?: Profile): Promise<DoctorContext> {
   const selected = await new SetupProfileStore(APP_STATE_DIR, repoRoot).active();
+  return pcDoctorContext({
+    repoRoot,
+    templateRoot: selected.root,
+    setupProfile: { id: selected.id, name: selected.name, root: selected.root },
+    profileDir: selected.localDir,
+    profile: profile ?? (await readAppSettings(APP_SETTINGS_FILE)).profile,
+  });
+}
+
+/** 실제 이 PC를 보는 컨텍스트. 무엇과 비교할지(정의 폴더)는 부르는 쪽이 정한다. */
+export async function pcDoctorContext(
+  input: Pick<DoctorContext, "repoRoot" | "templateRoot" | "setupProfile" | "profileDir" | "profile">,
+): Promise<DoctorContext> {
   const env = await refreshWindowsEnvironment(process.env);
   // 레지스트리에 없는 세션 전용 Node도 이관 보호 검사에서는 놓치지 않는다.
   env.HM_NODE_ORIGINAL_PATH = Object.entries(process.env).find(([key]) => key.toUpperCase() === "PATH")?.[1] ?? "";
   return {
-    repoRoot,
-    templateRoot: selected.root,
-    setupProfile: { id: selected.id, name: selected.name, root: selected.root },
+    ...input,
     home: HM_USER_HOME,
     claudeHome: CLAUDE_HOME,
     claudeJson: CLAUDE_JSON,
     codexHome: CODEX_HOME,
     agentsSkillsDir: path.join(HM_USER_HOME, ".agents", "skills"),
-    profileDir: selected.localDir,
     documentsDir: await resolveDocumentsDir(HM_USER_HOME),
     gitScope: {},
-    profile: profile ?? (await readAppSettings(APP_SETTINGS_FILE)).profile,
     env,
-    inspectNodeRuntime: () => inspectNodeRuntime(repoRoot, env),
+    inspectNodeRuntime: () => inspectNodeRuntime(input.repoRoot, env),
     refreshEnvironment: async () => {
       const next = await refreshWindowsEnvironment(env);
       const changed = JSON.stringify(env) !== JSON.stringify(next);

@@ -1,6 +1,6 @@
 import { CLI_SETTINGS_FILE, CLI_SETTINGS_LOCAL, parseCliSettings, mergeCliSettings, getValue, containsPcPath } from "../cli-settings/definition.js";
 import { transferProblem } from "../profile-document.js";
-import { isLoopbackUrl, secretInArgs, secretInUrl } from "../secrets.js";
+import { hasSecret, isLoopbackUrl, secretInArgs, secretInUrl } from "../secrets.js";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parse as parseToml, stringify as stringifyToml } from "smol-toml";
@@ -59,7 +59,19 @@ export interface TargetPlan {
   sources: string[];
   files: PlannedFile[];
   notes: string[];
+  /** 이유가 있어 어디에도 적지 않은 항목. 같은 내용이 notes에도 있다. */
+  skipped?: { name: string; reason: string }[];
   error?: string;
+}
+
+type Skip = (name: string, reason: string) => void;
+
+function skipInto(plan: TargetPlan): Skip {
+  const skipped = (plan.skipped ??= []);
+  return (name, reason) => {
+    skipped.push({ name, reason });
+    plan.notes.push(`${name}: ${reason}`);
+  };
 }
 
 /** 이 레포가 호스팅하는 마켓플레이스. 어느 소스로 붙어 있든 레포에는 `self`로 적는다(D15). */
@@ -215,7 +227,7 @@ function splitManaged(
       continue;
     }
     if (Array.isArray(value) && value.every((entry) => typeof entry === "string")) {
-      const personal = value.filter((entry) => isPersonalValue(entry, rules(ctx)));
+      const personal = value.filter((entry) => isPersonalValue(entry, rules(ctx)) || hasSecret(entry));
       setPath(publicValue, key, value.filter((entry) => !personal.includes(entry)));
       if (personal.length > 0) {
         setPath(localValue, key, personal);
@@ -223,7 +235,7 @@ function splitManaged(
       }
       continue;
     }
-    if (isPersonalValue(JSON.stringify(value), rules(ctx))) {
+    if (isPersonalValue(JSON.stringify(value), rules(ctx)) || hasSecret(JSON.stringify(value))) {
       setPath(localValue, key, value);
       moved.push(key);
       continue;
@@ -424,6 +436,7 @@ export async function planPlugins(ctx: CaptureContext): Promise<TargetPlan> {
   const codexText = await readText(codexPath);
   const codex = codexText ? (parseToml(codexText) as Record<string, unknown>) : {};
 
+  const skip = skipInto(plan);
   const observedMarkets: MarketplaceEntry[] = [];
   const localMarkets: MarketplaceEntry[] = [];
   const privateMarkets = new Set<string>();
@@ -437,7 +450,7 @@ export async function planPlugins(ctx: CaptureContext): Promise<TargetPlan> {
         if (found) found.providers = unionTargets(found.providers, [provider]);
         else localMarkets.push({ name, source, providers: [provider] });
       } else {
-        plan.notes.push(`${name}: 개인 경로 소스라 레포에 적지 않습니다.`);
+        skip(name, "이 PC의 폴더를 가리키는 마켓플레이스라 옮기지 않습니다.");
       }
       return;
     }
@@ -504,15 +517,15 @@ export async function planPlugins(ctx: CaptureContext): Promise<TargetPlan> {
 
 // ───────────────────────────── MCP ─────────────────────────────
 
-function observedMcp(ctx: CaptureContext, name: string, raw: unknown, target: ProviderTarget, notes: string[]): McpEntry | null {
+function observedMcp(ctx: CaptureContext, name: string, raw: unknown, target: ProviderTarget, skip: Skip): McpEntry | null {
   if (!isRecord(raw)) return null;
-  if (typeof raw.url === "string") return observedUrlMcp(name, raw.url, raw, target, notes);
+  if (typeof raw.url === "string") return observedUrlMcp(name, raw.url, raw, target, skip);
   if (typeof raw.command !== "string") {
-    notes.push(`${name}: command도 url도 없는 서버라 다루지 않습니다.`);
+    skip(name, "command도 url도 없는 서버라 다루지 않습니다.");
     return null;
   }
   if (secretInArgs(stringList(raw.args))) {
-    notes.push(`${name}: 인자에 인증 정보가 있을 수 있어 옮기지 않습니다.`);
+    skip(name, "인자에 인증 정보가 있을 수 있어 옮기지 않습니다.");
     return null;
   }
   const env = isRecord(raw.env) ? Object.keys(raw.env) : [];
@@ -527,17 +540,17 @@ function observedMcp(ctx: CaptureContext, name: string, raw: unknown, target: Pr
   };
 }
 
-function observedUrlMcp(name: string, url: string, raw: Record<string, unknown>, target: ProviderTarget, notes: string[]): McpEntry | null {
+function observedUrlMcp(name: string, url: string, raw: Record<string, unknown>, target: ProviderTarget, skip: Skip): McpEntry | null {
   if (raw.type === "sse") {
-    notes.push(`${name}: sse 방식 서버는 다루지 않습니다.`);
+    skip(name, "sse 방식 서버는 다루지 않습니다.");
     return null;
   }
   if (isLoopbackUrl(url)) {
-    notes.push(`${name}: 이 PC에서 도는 로컬 서비스라 옮기지 않습니다.`);
+    skip(name, "이 PC에서 도는 로컬 서비스라 옮기지 않습니다.");
     return null;
   }
   if (secretInUrl(url)) {
-    notes.push(`${name}: 주소에 인증 정보가 있을 수 있어 옮기지 않습니다.`);
+    skip(name, "주소에 인증 정보가 있을 수 있어 옮기지 않습니다.");
     return null;
   }
   // 헤더는 이름만 적는다. 값은 토큰일 수 있다.
@@ -559,18 +572,19 @@ export async function planMcp(ctx: CaptureContext): Promise<TargetPlan> {
   const codexText = await readText(codexPath);
   const codex = codexText ? (parseToml(codexText) as Record<string, unknown>) : {};
 
+  const skip = skipInto(plan);
   const observed: McpEntry[] = [];
   const add = (entry: McpEntry | null): void => {
-    if (!entry || MCP_SKIP.has(entry.name)) return;
+    if (!entry) return;
     const found = observed.find((candidate) => candidate.name === entry.name);
     if (found) found.targets = unionTargets(found.targets, entry.targets);
     else observed.push(entry);
   };
   if (isRecord(claudeJson) && isRecord(claudeJson.mcpServers)) {
-    for (const [name, raw] of Object.entries(claudeJson.mcpServers)) add(observedMcp(ctx, name, raw, "claude", plan.notes));
+    for (const [name, raw] of Object.entries(claudeJson.mcpServers)) if (!MCP_SKIP.has(name)) add(observedMcp(ctx, name, raw, "claude", skip));
   }
   if (isRecord(codex.mcp_servers)) {
-    for (const [name, raw] of Object.entries(codex.mcp_servers)) add(observedMcp(ctx, name, raw, "codex", plan.notes));
+    for (const [name, raw] of Object.entries(codex.mcp_servers)) if (!MCP_SKIP.has(name)) add(observedMcp(ctx, name, raw, "codex", skip));
   }
   if (observed.some((entry) => !isUrlMcp(entry) && entry.env)) plan.notes.push("env 값은 옮기지 않고 ${이름} 자리표시로 적었습니다.");
 
@@ -603,7 +617,7 @@ export async function planSkills(ctx: CaptureContext): Promise<TargetPlan> {
   const personal: ExternalSkillEntry[] = [];
   for (const [id, entry] of Object.entries(lock.skills)) {
     if (!isRecord(entry) || entry.sourceType !== "github" || typeof entry.source !== "string") {
-      plan.notes.push(`${id}: GitHub 소스가 아니라 다루지 않습니다.`);
+      skipInto(plan)(id, "GitHub 소스가 아니라 다루지 않습니다.");
       continue;
     }
     const skill: ExternalSkillEntry = { id, source: entry.source, profiles: ["core", "dev", "full"] };
