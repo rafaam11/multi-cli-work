@@ -1101,6 +1101,8 @@ describe("main IPC boundary", () => {
 
     await handlers.get("terminals:create-tool")!({}, { tool: "codex-update", cols: 80, rows: 24 });
     expect(coordinator.createTool).toHaveBeenCalledWith({ tool: "codex-update", cols: 80, rows: 24 });
+    await handlers.get("terminals:create-tool")!({}, { tool: "all-update", cols: 80, rows: 24 });
+    expect(coordinator.createTool).toHaveBeenLastCalledWith({ tool: "all-update", cols: 80, rows: 24 });
   });
 
   it("restores the registry backup and returns a fresh annotated snapshot", async () => {

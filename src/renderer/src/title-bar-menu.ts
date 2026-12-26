@@ -78,7 +78,7 @@ const MENU_LAYOUT: { id: string; label: string; slots: Slot[] }[] = [
       {
         submenu: "session.agents",
         label: "에이전트",
-        items: ["tools.claude-update", "tools.codex-update", "tools.agy-update", "-", "tools.edit-agents"],
+        items: ["tools.all-update", "tools.claude-update", "tools.codex-update", "tools.agy-update", "-", "tools.edit-agents"],
       },
     ],
   },

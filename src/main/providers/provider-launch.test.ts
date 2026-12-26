@@ -79,6 +79,25 @@ describe("tool launch commands", () => {
     });
   });
 
+  it("updates every installed CLI one after another in a single session", () => {
+    const agents = { ...base.executables.agents, claude: "claude.exe", codex: null, agy: "agy.exe" };
+    const command = "echo '=== claude update ==='; claude update; echo '=== agy update ==='; agy update";
+    expect(buildToolLaunch("all-update", { ...base.executables, agents }, "win32").args).toEqual([
+      "-NoLogo",
+      "-NoExit",
+      "-Command",
+      command,
+    ]);
+    expect(
+      buildToolLaunch("all-update", { ...base.executables, agents: { ...agents, bash: "/bin/bash" } }, "linux").args,
+    ).toEqual(["--login", "-i", "-c", `${command}; exec bash --login`]);
+  });
+
+  it("refuses to update everything when no CLI is installed", () => {
+    const agents = { ...base.executables.agents, claude: null, codex: null, agy: null };
+    expect(() => buildToolLaunch("all-update", { ...base.executables, agents }, "win32")).toThrow(/업데이트할 CLI/);
+  });
+
   it("fails when PowerShell is unavailable", () => {
     const withoutPowerShell = { ...base.executables, agents: { ...base.executables.agents, powershell: null } };
 

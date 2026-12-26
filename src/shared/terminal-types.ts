@@ -11,7 +11,8 @@ export const DEFAULT_TERMINAL_SIZE = { cols: 80, rows: 24 } as const;
  */
 export type TerminalKind = AgentId;
 /** Maintenance commands that run in a session which belongs to no folder. */
-export type ToolCommand = "claude-update" | "codex-update" | "agy-update";
+/** `all-update`는 설치된 CLI의 업데이트를 한 터미널에서 차례로 돌린다. */
+export type ToolCommand = "all-update" | "claude-update" | "codex-update" | "agy-update";
 /**
  * A progress report from the session (ConEmu `OSC 9;4`, also emitted by Windows Terminal-aware
  * tools and Claude Code) or from `jk progress`. `value` is 0–100, or null when there is none.

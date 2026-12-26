@@ -130,7 +130,7 @@ describe("buildTitleBarMenus", () => {
     const ids = (entry: TitleBarEntry) =>
       entry.kind === "submenu" ? entry.items.map((item) => (item.kind === "separator" ? null : item.id)) : [];
     expect(ids(zoom)).toEqual(["view.zoom-in", "view.zoom-out", "view.zoom-reset"]);
-    expect(ids(agentsMenu)).toEqual(["tools.claude-update", "tools.codex-update", "tools.agy-update", null, "tools.edit-agents"]);
+    expect(ids(agentsMenu)).toEqual(["tools.all-update", "tools.claude-update", "tools.codex-update", "tools.agy-update", null, "tools.edit-agents"]);
     expect(ids(troubleshoot)).toEqual(["view.reload", "view.dev-tools"]);
   });
 
@@ -204,6 +204,9 @@ describe("buildTitleBarMenus", () => {
   it("disables a CLI update when that CLI is not installed", () => {
     expect(find(undefined, "tools.claude-update").disabled).toBeUndefined();
     expect(find(undefined, "tools.codex-update").disabled).toBe(true);
+    // 하나라도 설치돼 있으면 모두 업데이트를 쓸 수 있다.
+    expect(find(undefined, "tools.all-update").disabled).toBeUndefined();
+    expect(find({ agents: [] }, "tools.all-update").disabled).toBe(true);
   });
 
   it("reports the running version in 도움말 instead of opening a dialog", () => {

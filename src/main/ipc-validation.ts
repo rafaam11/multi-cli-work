@@ -65,7 +65,7 @@ import type { WorkProjectMetadataUpdate } from "./projects/work-project-service"
  * 렌더러가 무엇을 보내든 서비스까지 날것으로 가지 않는다.
  */
 
-const TOOL_COMMANDS: readonly ToolCommand[] = ["claude-update", "codex-update", "agy-update"];
+const TOOL_COMMANDS: readonly ToolCommand[] = ["all-update", "claude-update", "codex-update", "agy-update"];
 export const WINDOW_ZOOM_ACTIONS: readonly WindowZoomAction[] = ["in", "out", "reset"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {

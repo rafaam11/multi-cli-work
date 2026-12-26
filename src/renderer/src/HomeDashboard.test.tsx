@@ -557,6 +557,15 @@ describe("HomeDashboard", () => {
     expect(screen.getByRole("button", { name: "Claude Code 업데이트" })).toBeEnabled();
   });
 
+  it("updates every installed CLI with one button", () => {
+    installUpdatesApi();
+    const onStartTool = vi.fn();
+    render(<HomeDashboard {...baseProps()} onStartTool={onStartTool} />);
+    fireEvent.click(screen.getByRole("button", { name: "CLI 모두 업데이트" }));
+    expect(onStartTool).toHaveBeenCalledTimes(1);
+    expect(onStartTool).toHaveBeenCalledWith("all-update");
+  });
+
   it("jumps to the session behind an activity feed entry", () => {
     installUpdatesApi();
     const session = makeSession({ id: "s-1" });

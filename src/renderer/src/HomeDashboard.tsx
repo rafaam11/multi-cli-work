@@ -32,13 +32,12 @@ import { recentProjects } from "./recent-folders";
 import { TagChips } from "./TagChips";
 import { useResumeClaims } from "./use-resume-claims";
 import {
-  TOOL_AGENT_ID,
-  findAgent,
   newSessionLabel,
   projectName,
   relativeTime,
   sessionLabel,
   statusLabels,
+  toolAvailable,
   toolDetails,
   updaterStatusLabel,
 } from "./session-labels";
@@ -86,7 +85,7 @@ const STATUS_PRIORITY: Record<TerminalStatus, number> = {
   error: 5,
 };
 
-const TOOL_COMMANDS: ToolCommand[] = ["claude-update", "codex-update", "agy-update"];
+const TOOL_COMMANDS: ToolCommand[] = ["all-update", "claude-update", "codex-update", "agy-update"];
 
 function sortedSessionMonitor(sessions: TerminalSessionView[]): TerminalSessionView[] {
   return [...sessions].sort(
@@ -441,7 +440,7 @@ export function HomeDashboard({
             </ul>
             <div className="tool-update-row">
               {TOOL_COMMANDS.map((tool) => {
-                const installed = Boolean(findAgent(agents, TOOL_AGENT_ID[tool])?.available);
+                const installed = toolAvailable(agents, tool);
                 return (
                   <button key={tool} type="button" className="text-button" disabled={!installed || pendingAction} onClick={() => onStartTool(tool)}>
                     <Wrench size={13} />

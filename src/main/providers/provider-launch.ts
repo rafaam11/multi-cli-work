@@ -30,11 +30,23 @@ function requireExecutable(value: string | null | undefined, label: string): str
   return value;
 }
 
-const TOOL_SHELL_COMMANDS: Record<ToolCommand, string> = {
+const TOOL_SHELL_COMMANDS: Record<Exclude<ToolCommand, "all-update">, string> = {
   "claude-update": "claude update",
   "codex-update": "codex update",
   "agy-update": "agy update",
 };
+
+/** `;` and `echo` mean the same in PowerShell and Bash, and `;` carries on past a CLI whose update failed. */
+function toolShellCommand(tool: ToolCommand, executables: ProviderExecutables): string {
+  if (tool !== "all-update") return TOOL_SHELL_COMMANDS[tool];
+  const commands = [
+    executables.agents.claude ? TOOL_SHELL_COMMANDS["claude-update"] : null,
+    executables.agents.codex ? TOOL_SHELL_COMMANDS["codex-update"] : null,
+    executables.agents.agy ? TOOL_SHELL_COMMANDS["agy-update"] : null,
+  ].filter((command) => command !== null);
+  if (commands.length === 0) throw new Error("업데이트할 CLI를 찾을 수 없습니다");
+  return commands.map((command) => `echo '=== ${command} ==='; ${command}`).join("; ");
+}
 
 /**
  * Tool sessions run a CLI maintenance command inside PowerShell. `-NoExit` keeps the shell
@@ -48,13 +60,13 @@ export function buildToolLaunch(
   if (platform !== "win32") {
     return {
       executable: requireExecutable(executables.agents.bash, "Bash"),
-      args: ["--login", "-i", "-c", `${TOOL_SHELL_COMMANDS[tool]}; exec bash --login`],
+      args: ["--login", "-i", "-c", `${toolShellCommand(tool, executables)}; exec bash --login`],
       providerConversationId: null,
     };
   }
   return {
     executable: requireExecutable(executables.agents.powershell, "PowerShell"),
-    args: ["-NoLogo", "-NoExit", "-Command", TOOL_SHELL_COMMANDS[tool]],
+    args: ["-NoLogo", "-NoExit", "-Command", toolShellCommand(tool, executables)],
     providerConversationId: null,
   };
 }

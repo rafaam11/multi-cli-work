@@ -2219,6 +2219,7 @@ export function App() {
           .catch((error) => setActionError(errorMessage(error)));
         break;
       }
+      case "tools.all-update": void startTool("all-update"); break;
       case "tools.claude-update": void startTool("claude-update"); break;
       case "tools.codex-update": void startTool("codex-update"); break;
       case "tools.agy-update": void startTool("agy-update"); break;

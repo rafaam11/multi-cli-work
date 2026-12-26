@@ -2,7 +2,7 @@ import type { AgentView } from "@shared/agent-types";
 import type { TerminalStatus, ToolCommand } from "@shared/terminal-types";
 import { KEYMAP_ACTIONS, effectiveAccelerator, findKeymapAction, qualifiedLabel } from "./keymap";
 import type { QuickOpenItem } from "./quick-open";
-import { TOOL_AGENT_ID, findAgent, newSessionLabel } from "./session-labels";
+import { newSessionLabel, toolAvailable } from "./session-labels";
 
 /**
  * When a command can run and what it is called right now. The menu bar, the command palette and the
@@ -44,6 +44,7 @@ export interface CommandContext {
 }
 
 const TOOL_COMMANDS: Record<string, ToolCommand> = {
+  "tools.all-update": "all-update",
   "tools.claude-update": "claude-update",
   "tools.codex-update": "codex-update",
   "tools.agy-update": "agy-update",
@@ -75,7 +76,7 @@ export function commandEnabled(id: string, context: CommandContext): boolean {
     return agent ? canStartSession(agent, context) : false;
   }
   const tool = TOOL_COMMANDS[id];
-  if (tool) return Boolean(findAgent(context.agents, TOOL_AGENT_ID[tool])?.available) && !context.pendingAction;
+  if (tool) return toolAvailable(context.agents, tool) && !context.pendingAction;
   switch (id) {
     case "file.add-folder":
     case "file.add-work-project":

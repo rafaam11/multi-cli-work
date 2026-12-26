@@ -29,13 +29,20 @@ export function newSessionLabel(agent: AgentView): string {
 }
 
 /** Maintenance commands update a built-in CLI, so each one is tied to that agent's executable. */
-export const TOOL_AGENT_ID: Record<ToolCommand, AgentId> = {
+const TOOL_AGENT_ID: Record<Exclude<ToolCommand, "all-update">, AgentId> = {
   "claude-update": "claude",
   "codex-update": "codex",
   "agy-update": "agy",
 };
 
+/** 모두 업데이트는 설치된 CLI만 돌리므로 하나라도 있으면 쓸 수 있다. */
+export function toolAvailable(agents: readonly AgentView[], tool: ToolCommand): boolean {
+  const ids = tool === "all-update" ? Object.values(TOOL_AGENT_ID) : [TOOL_AGENT_ID[tool]];
+  return ids.some((id) => Boolean(findAgent(agents, id)?.available));
+}
+
 export const toolDetails: Record<ToolCommand, { label: string; menuLabel: string }> = {
+  "all-update": { label: "CLI 모두 업데이트", menuLabel: "CLI 모두 업데이트" },
   "claude-update": { label: "Claude Code 업데이트", menuLabel: "Claude Code 업데이트" },
   "codex-update": { label: "Codex 업데이트", menuLabel: "Codex 업데이트" },
   "agy-update": { label: "Antigravity 업데이트", menuLabel: "Antigravity 업데이트" },

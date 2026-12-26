@@ -82,6 +82,7 @@ export const KEYMAP_ACTIONS: readonly KeymapAction[] = [
   action("session.prompts", "프롬프트 라이브러리", "세션", null),
   action("session.deliveries", "보류 메시지 관리", "세션", null),
   action("notifications.snooze", "알림 1시간 끄기/다시 켜기", "세션", null),
+  action("tools.all-update", "CLI 모두 업데이트", "세션", null),
   action("tools.claude-update", "Claude Code 업데이트", "세션", null),
   action("tools.codex-update", "Codex 업데이트", "세션", null),
   action("tools.agy-update", "Antigravity 업데이트", "세션", null),
