@@ -25,14 +25,15 @@ const snapshot: UsageSnapshot = {
 };
 
 describe("UsageGauge", () => {
-  it("shows what is left of each window as a number, coloured by how little that is", () => {
+  it("shows what is left of each window as a filled meter with its number, coloured by how little that is", () => {
     const { container } = render(<UsageGauge usage={snapshot} {...handlers()} />);
     const button = screen.getByRole("button", { name: /구독 사용량/ });
     expect(button.getAttribute("aria-label")).toBe("구독 사용량 남은 한도: Claude 5시간 58% · 주간 12%, Codex 주간 46%");
     const figures = [...container.querySelectorAll(".usage-figure")];
     expect(figures.map((figure) => figure.textContent)).toEqual(["5시간 58%", "주간 12%", "주간 46%"]);
     expect(figures.map((figure) => figure.getAttribute("data-level"))).toEqual(["ok", "high", "ok"]);
-    expect(container.querySelector(".usage-ring")).toBeNull();
+    const fills = [...container.querySelectorAll<HTMLElement>(".usage-meter-fill")];
+    expect(fills.map((fill) => fill.style.width)).toEqual(["57.6%", "12%", "46%"]);
   });
 
   it("opens a popover with bars, reset times and freshness, asking for fresh figures", () => {

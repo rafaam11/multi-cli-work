@@ -530,7 +530,7 @@ button:focus-visible {
   background: var(--wash);
 }
 
-/* Subscription usage: percent left of each limit window, turning amber → red as it runs out. */
+/* Subscription usage: a meter filled by what is left of each limit window, turning amber → red as it runs out. */
 .usage-gauges {
   position: relative;
   grid-column: 3;
@@ -566,16 +566,52 @@ button:focus-visible {
 }
 
 .usage-figure {
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
+  --usage-color: var(--green);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .usage-figure[data-level="warn"] {
-  color: var(--amber);
+  --usage-color: var(--amber);
 }
 
 .usage-figure[data-level="high"] {
-  color: var(--red);
+  --usage-color: var(--red);
+}
+
+.usage-meter {
+  position: relative;
+  display: inline-block;
+  box-sizing: border-box;
+  width: 46px;
+  height: 16px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--usage-color) 55%, var(--line));
+  border-radius: 4px;
+  background: var(--bg);
+}
+
+/* Pale enough that the number stays readable on both halves, in either theme. */
+.usage-meter-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: color-mix(in srgb, var(--usage-color) 42%, transparent);
+  transition: width 600ms ease-out;
+  animation: usage-meter-in 600ms ease-out;
+}
+
+@keyframes usage-meter-in {
+  from { width: 0; }
+}
+
+.usage-meter-value {
+  position: relative;
+  display: block;
+  color: var(--text);
+  font: var(--type-caption-semibold);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .usage-figure-label {
@@ -584,7 +620,7 @@ button:focus-visible {
 
 /* The menus and window buttons do not shrink, so in a narrow window the labels give way: the order
    is always five hours, then the week, and the tooltip and popover still spell it out. */
-@media (max-width: 1100px) {
+@media (max-width: 1200px) {
   .usage-figure-label {
     display: none;
   }
@@ -605,13 +641,17 @@ button:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .usage-refresh .spinning {
+  .usage-refresh .spinning,
+  .usage-meter-fill {
     animation: none;
+    transition: none;
   }
 }
 
-:root[data-reduce-motion] .usage-refresh .spinning {
+:root[data-reduce-motion] .usage-refresh .spinning,
+:root[data-reduce-motion] .usage-meter-fill {
   animation: none;
+  transition: none;
 }
 
 .usage-problems {
