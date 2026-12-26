@@ -206,6 +206,7 @@ export function HarnessView({ onClose }: { onClose(): void }) {
 
   const sourcePc = state?.pcs.find((pc) => pc.hostId === source);
   const locked = busy || running;
+  const openPreview = () => run(async () => setPublishPanel(await window.multiCliWork.harness.preview()));
 
   return createPortal(
     <div
@@ -240,21 +241,37 @@ export function HarnessView({ onClose }: { onClose(): void }) {
               type="checkbox"
               checked={state?.publish ?? false}
               disabled={locked || state === null || (!state.driveReady && !state.publish)}
-              onChange={() => (state?.publish ? setPublishPanel("off") : void run(async () => setPublishPanel(await window.multiCliWork.harness.preview())))}
+              onChange={() => (state?.publish ? setPublishPanel("off") : void openPreview())}
             />{" "}
             이 PC 목록을 Drive에 올리기
           </label>
         </div>
+        {state?.location ? <p className="harness-muted harness-location">Drive 위치: {state.location}</p> : null}
+        {source === HARNESS_BUILTIN_SOURCE ? <p className="harness-muted">앱 기본 목록은 처음 쓰는 PC에 필요한 기본 도구입니다. 개인 설정은 들어 있지 않습니다.</p> : null}
+        {state?.publishPaused ? (
+          <div className="harness-panel" role="alert">
+            <p>올리기를 켰을 때와 Drive가 달라 이 PC의 목록을 올리지 않고 있습니다. 이 Drive에도 올리려면 내용을 확인하고 다시 켜세요.</p>
+            <button type="button" className="text-button compact" disabled={locked} onClick={() => void openPreview()}>
+              내용 보고 다시 켜기
+            </button>
+          </div>
+        ) : null}
         {state && !state.driveReady ? <p>Google Drive 폴더를 찾지 못해 다른 PC의 목록을 볼 수 없습니다. 설정 › PC · 프로필에서 위치를 지정하세요.</p> : null}
         {state?.publishError ? <p role="alert" className="harness-error">올리지 못했습니다: {state.publishError}</p> : null}
 
         {publishPanel === "off" ? (
           <section className="harness-panel" aria-label="올리기 끄기">
-            <p>Drive에 올린 이 PC의 목록도 지울까요? 남겨 두면 다른 PC에서 마지막 목록을 계속 볼 수 있습니다.</p>
+            <p>
+              {state?.publishPaused
+                ? "올리기를 끕니다. 전에 쓰던 Drive에 올린 목록은 그대로 남습니다."
+                : "Drive에 올린 이 PC의 목록도 지울까요? 남겨 두면 다른 PC에서 마지막 목록을 계속 볼 수 있습니다."}
+            </p>
             <div className="confirm-dialog-actions">
               <button type="button" className="text-button" onClick={() => setPublishPanel(null)}>취소</button>
               <button type="button" className="text-button" disabled={busy} onClick={() => void setPublish(false, false)}>끄고 남겨 두기</button>
-              <button type="button" className="text-button danger" disabled={busy} onClick={() => void setPublish(false, true)}>끄고 지우기</button>
+              {state?.publishPaused ? null : (
+                <button type="button" className="text-button danger" disabled={busy} onClick={() => void setPublish(false, true)}>끄고 지우기</button>
+              )}
             </div>
           </section>
         ) : publishPanel ? (

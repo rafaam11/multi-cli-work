@@ -218,6 +218,43 @@ describe("하네스 서비스", () => {
     expect(readUploaded(a).files["manifest/plugins.json"]).not.toContain("tool@market");
   });
 
+  it("앱 기본 목록은 기본 도구만 담고 사람마다 다른 설정은 담지 않는다", async () => {
+    const { steps } = await b.service.compare("builtin");
+    const wanted = steps.filter((step) => step.state !== "info" && step.state !== "skipped").map((step) => step.id);
+    expect(wanted.sort()).toEqual(["packages.winget.gh", "packages.winget.git", "packages.winget.nvm", "packages.winget.ripgrep", "tools.claude", "tools.codex"]);
+    expect(steps.filter((step) => step.actionable && !wanted.includes(step.id))).toEqual([]);
+  });
+
+  it("올리기를 켠 Drive가 아니면 아무것도 쓰지 않고, 다시 켜거나 원래 Drive로 돌아오면 이어진다", async () => {
+    await a.service.setPublish(true, false);
+    const other = path.join(root, "other-drive");
+    fs.mkdirSync(other);
+    a.driveBase = other;
+    expect(await a.service.state()).toMatchObject({ location: other, publish: true, publishPaused: true });
+    // 적용이 끝나면 자동으로 다시 올린다. 상태 알림은 시작, 끝, 올리기 뒤에 한 번씩 온다.
+    a.events.length = 0;
+    const { token } = await a.service.compare("builtin");
+    await a.service.apply(token, ["packages.winget.gh"]);
+    await vi.waitFor(() => expect(a.events.filter((event) => event.type === "state")).toHaveLength(3), { timeout: 15_000 });
+    expect(fs.readdirSync(other)).toEqual([]);
+
+    a.driveBase = drive;
+    expect((await a.service.state()).publishPaused).toBe(false);
+    a.driveBase = other;
+    expect((await a.service.setPublish(true, false)).publishPaused).toBe(false);
+    expect(fs.readdirSync(path.join(other, "harness")).sort()).toEqual(["_space.json", "pc-a.json"]);
+    // 다른 Drive로 옮긴 뒤 끄면서 지워도, 켠 곳이 아닌 Drive의 파일은 남는다.
+    a.driveBase = drive;
+    await a.service.setPublish(false, true);
+    expect(fs.existsSync(uploaded(a))).toBe(true);
+  });
+
+  it("어느 Drive인지 적히지 않은 옛 설정으로는 올리지 않는다", async () => {
+    a.write("userData/harness.json", { publish: true });
+    expect(await a.service.state()).toMatchObject({ publish: true, publishPaused: true, pcs: [] });
+    expect(fs.existsSync(drive)).toBe(false);
+  });
+
   it("끌 때 고르면 자기 파일만 지운다", async () => {
     await a.service.setPublish(true, false);
     await b.service.setPublish(true, false);

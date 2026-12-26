@@ -8,12 +8,14 @@ import {
   type HarnessState,
 } from "@shared/harness/harness-view-types";
 import type { InstallRunResult } from "@shared/harness/install-types";
+import type { PackageEntry, ToolEntry } from "@shared/harness/manifest-types";
 import { writeFileAtomic } from "../handoff/atomic-write.js";
 import { DefinitionStore, STALE_AFTER_MS, unpackDefinition, type StoredDefinition } from "./definition-store.js";
 import { planInstallWith, runInstallWith, type InstallContext } from "./install/engine.js";
 import { InstallSession } from "./install/session.js";
+import { stableJson } from "./capture/text.js";
 import { sha256 } from "./lib/safe-write.js";
-import { DEFINITION_FILES, buildPcDefinition, definitionItems, type PcDefinition } from "./pc-definition.js";
+import { buildPcDefinition, definitionItems, type PcDefinition } from "./pc-definition.js";
 
 const FIRST_PUBLISH_MS = 60_000;
 const REPUBLISH_MS = 6 * 60 * 60_000;
@@ -42,6 +44,28 @@ interface Prepared {
   context: InstallContext;
 }
 
+/** 올리기 동의. 어느 Drive에 동의했는지 함께 적어, Drive 계정이 바뀌면 이어 올리지 않는다. */
+interface Consent {
+  publish: boolean;
+  spaceId: string | null;
+}
+
+/** 앱 기본 목록: 번들 가운데 누구에게나 필요한 `core` 패키지와 도구. 사람마다 다른 설정은 넣지 않는다. */
+async function starterFiles(resourcesDir: string): Promise<Record<string, string>> {
+  const read = (name: string) => fs.readFile(path.join(resourcesDir, "manifest", `${name}.json`), "utf8");
+  const core = async <T extends PackageEntry | ToolEntry>(name: "packages" | "tools") => {
+    const entries = (JSON.parse(await read(name)) as Record<string, T[]>)[name]!;
+    return stableJson({ schemaVersion: 1, [name]: entries.filter((entry) => entry.profiles.includes("core")) });
+  };
+  return {
+    "manifest/packages.json": await core<PackageEntry>("packages"),
+    "manifest/tools.json": await core<ToolEntry>("tools"),
+    "manifest/plugins.json": await read("plugins"),
+    "manifest/mcp.json": await read("mcp"),
+    "manifest/skills.json": await read("skills"),
+  };
+}
+
 /** 하네스 화면의 뒤쪽: 이 PC의 목록 올리기, 다른 PC와 비교, 고른 항목 설치. */
 export class HarnessService {
   readonly session = new InstallSession();
@@ -65,13 +89,17 @@ export class HarnessService {
   }
 
   async state(): Promise<HarnessState> {
+    const base = this.options.base();
     const store = this.store();
+    const consent = await this.consent();
     const self = await this.options.hostId();
     const entries = store ? await store.list() : [];
     const now = this.now().getTime();
     return {
       driveReady: store !== null,
-      publish: await this.publishEnabled(),
+      location: base,
+      publish: consent.publish,
+      publishPaused: consent.publish && store !== null && !(await this.sameSpace(store, consent.spaceId)),
       publishError: this.publishError,
       running: this.session.running,
       pcs: entries
@@ -99,13 +127,17 @@ export class HarnessService {
   async setPublish(enabled: boolean, removeFile: boolean): Promise<HarnessState> {
     const store = this.store();
     if (enabled && !store) throw new Error("Google Drive 폴더를 찾지 못했습니다. 설정 › PC · 프로필에서 Drive 위치를 확인하세요.");
+    const before = await this.consent();
+    // 끈 뒤에도 어디에 올렸는지는 기억한다. 나중에 지울 때 확인한다.
+    const next: Consent = { publish: enabled, spaceId: enabled && store ? await store.ensureSpaceId() : before.spaceId };
     await fs.mkdir(path.dirname(this.options.stateFile), { recursive: true });
-    await writeFileAtomic(this.options.stateFile, `${JSON.stringify({ publish: enabled })}\n`, { retry: true });
+    await writeFileAtomic(this.options.stateFile, `${JSON.stringify(next)}\n`, { retry: true });
     if (enabled) await this.publish();
     else {
       this.publishError = null;
       await this.publishing.catch(() => undefined);
-      if (removeFile && store) await store.remove(await this.options.hostId());
+      // 켤 때와 다른 Drive면 그 안의 파일은 건드리지 않는다.
+      if (removeFile && store && (await this.sameSpace(store, before.spaceId))) await store.remove(await this.options.hostId());
     }
     return this.state();
   }
@@ -151,12 +183,18 @@ export class HarnessService {
     return base === null ? null : new DefinitionStore(base);
   }
 
-  private async publishEnabled(): Promise<boolean> {
+  private async consent(): Promise<Consent> {
     try {
-      return (JSON.parse(await fs.readFile(this.options.stateFile, "utf8")) as { publish?: unknown }).publish === true;
+      const value = JSON.parse(await fs.readFile(this.options.stateFile, "utf8")) as { publish?: unknown; spaceId?: unknown };
+      return { publish: value.publish === true, spaceId: typeof value.spaceId === "string" ? value.spaceId : null };
     } catch {
-      return false;
+      return { publish: false, spaceId: null };
     }
+  }
+
+  /** 읽지 못하면 다른 Drive로 본다. 올리지 않는 쪽이 안전하다. */
+  private async sameSpace(store: DefinitionStore, spaceId: string | null): Promise<boolean> {
+    return spaceId !== null && (await store.spaceId().catch(() => null)) === spaceId;
   }
 
   private async ownDefinition(): Promise<PcDefinition> {
@@ -167,9 +205,10 @@ export class HarnessService {
   private async sourceDefinition(source: string): Promise<PcDefinition & { root: string }> {
     const { resourcesDir, cacheDir } = this.options;
     if (source === HARNESS_BUILTIN_SOURCE) {
-      const files: Record<string, string> = {};
-      for (const file of DEFINITION_FILES) files[file] = await fs.readFile(path.join(resourcesDir, ...file.split("/")), "utf8");
-      return { root: resourcesDir, files, skipped: [] };
+      const files = await starterFiles(resourcesDir);
+      const root = path.join(cacheDir, HARNESS_BUILTIN_SOURCE);
+      await unpackDefinition(files, resourcesDir, root);
+      return { root, files, skipped: [] };
     }
     const store = this.store();
     if (!store) throw new Error("Google Drive 폴더를 찾지 못했습니다.");
@@ -201,7 +240,7 @@ export class HarnessService {
   }
 
   private async publishIfEnabled(): Promise<void> {
-    if (this.stopped || !(await this.publishEnabled())) return;
+    if (this.stopped || !(await this.consent()).publish) return;
     await this.publish();
   }
 
@@ -218,9 +257,9 @@ export class HarnessService {
           writtenAt: this.now().toISOString(),
           ...(await this.ownDefinition()),
         };
-        // 만드는 동안 사용자가 올리기를 껐으면 쓰지 않는다.
-        if (!(await this.publishEnabled())) return;
-        await store.write(definition);
+        // 만드는 동안 껐거나, 사용자가 올리기를 켠 Drive가 아니면 쓰지 않는다. 동기화가 늦은 것일 수 있어 설정은 그대로 둔다.
+        const consent = await this.consent();
+        if (consent.publish && (await this.sameSpace(store, consent.spaceId))) await store.write(definition);
         this.publishError = null;
       } catch (error) {
         this.publishError = (error as Error).message;

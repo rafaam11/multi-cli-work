@@ -71,6 +71,17 @@ test("compares with another PC and fixes only the chosen setting", async () => {
     await expect(dialog.getByText("only-here (Claude)")).toBeVisible();
     if (process.env.HARNESS_SHOT) await page.screenshot({ path: process.env.HARNESS_SHOT });
 
+    await expect(dialog.getByText(`Drive 위치: ${drive}`)).toBeVisible();
+
+    // 앱 기본 목록에는 만든 사람의 설정이 없다. 설정이 다른 이 PC에서도 고칠 것으로 나오지 않는다.
+    await dialog.getByRole("combobox").selectOption("builtin");
+    await expect(dialog.getByRole("row", { name: /docs \(Claude\)/ })).toHaveCount(0, { timeout: 40_000 });
+    await dialog.getByLabel("차이만 보기").uncheck();
+    await expect(dialog.getByRole("row", { name: /Codex CLI/ })).toBeVisible();
+    await expect(dialog.getByRole("checkbox", { name: /설정|CLAUDE\.md|AGENTS\.md|git / })).toHaveCount(0);
+    await dialog.getByLabel("차이만 보기").check();
+    await dialog.getByRole("combobox").selectOption(HOST);
+
     const setting = dialog.getByRole("row", { name: /Claude 설정|settings\.json/ });
     await expect(setting).toContainText("다름");
     await setting.getByRole("checkbox").check();

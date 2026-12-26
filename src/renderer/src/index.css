@@ -9883,6 +9883,7 @@ select.text-field:not([size]) { height: 28px; }
 .harness-controls, .harness-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; font: var(--type-secondary); }
 .harness-publish, .harness-summary > label { margin-left: auto; }
 .harness-muted, .harness-table small, .harness-skipped, .harness-log { color: var(--muted); font: var(--type-caption); }
+.harness-location { overflow-wrap: anywhere; }
 .harness-dialog .harness-error { color: var(--danger-text); overflow-wrap: anywhere; }
 .harness-panel { max-height: 40vh; margin: 8px 0; padding: 10px 12px; overflow-y: auto; border: 1px solid var(--line); border-radius: 6px; font: var(--type-secondary); }
 .harness-panel ul, .harness-skipped ul { margin: 6px 0; padding-left: 18px; }
