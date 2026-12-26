@@ -1372,6 +1372,7 @@ export async function createDesktopRuntime(
       snapshot: () => mailbox.snapshot(),
       refresh: () => mailbox.refresh(),
       open: (file) => openWithOs(mailbox.pathOf(file), "우편함에 없는 파일입니다"),
+      prompt: (file) => mailbox.promptOf(file),
       send: (input) => mailboxWriter.send(input),
     },
     systemMap: {

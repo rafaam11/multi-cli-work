@@ -1,3 +1,5 @@
+import { fenceTracker } from "../shared/markdown-fence";
+
 /** Drive의 마크다운 노트(비서 우편, 시스템 지도)를 읽는 데 함께 쓰는 조각. */
 
 const MAX_LABEL_CHARS = 200;
@@ -32,10 +34,9 @@ export interface NotePart {
 /** 본문을 제목마다 나눈다. 코드 블록 안의 `#`은 제목이 아니다. */
 export function splitHeadings(body: string): NotePart[] {
   const parts: NotePart[] = [{ level: 0, heading: "", body: "" }];
-  let fenced = false;
+  const track = fenceTracker();
   for (const line of body.split("\n")) {
-    if (/^\s*(?:```|~~~)/.test(line)) fenced = !fenced;
-    const heading = fenced ? null : /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+    const heading = track(line) === "text" ? /^(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line) : null;
     if (heading) parts.push({ level: heading[1].length, heading: clip(heading[2], MAX_LABEL_CHARS), body: "" });
     else parts[parts.length - 1].body += `${line}\n`;
   }

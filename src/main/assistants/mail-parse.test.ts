@@ -81,6 +81,36 @@ describe("parseMail", () => {
     expect(parsed?.sections).toEqual([{ heading: "요청 사항", body: "```\n# 주석\n```\n끝" }]);
   });
 
+  it("does not read a # in a backtick block inside a longer fence as a heading", () => {
+    const parsed = mail("status: pending", "# 실행 프롬프트\n~~~~\n```bash\n# 승인 필요\n```\n~~~~\n# 참고\n끝\n");
+    expect(parsed?.sections.map((section) => section.heading)).toEqual(["실행 프롬프트", "참고"]);
+  });
+
+  describe("to this app", () => {
+    const FILE = "2026-12-14-duet-to-mcw-홈-할-일.md";
+    const job = (body: string, head = "status: pending") => mail(head, body, { file: FILE });
+
+    it("carries the repository label and whether there is a prompt to copy", () => {
+      expect(job("# 실행 프롬프트\n~~~~\n글\n~~~~", "repo: rafaam11/multi-cli-work")).toMatchObject({
+        to: "mcw", title: "홈 할 일", job: { repo: "rafaam11/multi-cli-work", prompt: "ready" },
+      });
+      expect(job("# 실행 프롬프트\n글")?.job).toEqual({ repo: null, prompt: "missing" });
+    });
+
+    it("judges the whole text, not the part the snapshot keeps", () => {
+      expect(job(`# 실행 프롬프트\n~~~~\n${"가".repeat(20_000)}\n~~~~`)?.job?.prompt).toBe("ready");
+      expect(job(`# 실행 프롬프트\n~~~~\n${"가".repeat(20_000)}`)?.job?.prompt).toBe("unclosed");
+    });
+
+    it("does not take the prompt heading for the title", () => {
+      expect(job("# 실행 프롬프트\n~~~~\n글\n~~~~\n## 참고\n끝")?.title).toBe("홈 할 일");
+    });
+
+    it("leaves other mail without it", () => {
+      expect(mail("repo: a/b", "# 실행 프롬프트\n~~~~\n글\n~~~~")).not.toHaveProperty("job");
+    });
+  });
+
   it("cuts a very long section", () => {
     const body = mail("status: pending", `## 요청 사항\n${"가".repeat(20_000)}`)?.sections[0].body ?? "";
     expect(body.length).toBeLessThanOrEqual(8_001);
@@ -125,6 +155,8 @@ describe("mail written by me", () => {
 
   it.each([
     ["message", { message: "```\nconst a = 1;" }],
+    ["message with a shorter fence inside", { message: "~~~~\n```\n안쪽" }],
+    ["message with another fence inside", { message: "```\n~~~\n안쪽" }],
     ["title", { title: "``` 블록" }],
   ])("keeps the fixed sections apart when the %s leaves a code block open", (_part, patch) => {
     expect(read({ ...draft, ...patch })?.sections.map((item) => item.heading)).toEqual(FIXED);

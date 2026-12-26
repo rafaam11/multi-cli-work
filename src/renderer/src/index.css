@@ -9704,6 +9704,130 @@ select.text-field:not([size]) { height: 28px; }
 }
 
 /* ── 홈: Duet 커밋 수신(2026-12-12) ─────────────────────────────────────────── */
+.home-pc-jobs {
+  max-width: 1120px;
+  margin: 0 auto 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: var(--type-caption-size);
+}
+
+.home-pc-jobs h2 {
+  margin: 0 0 6px;
+  color: var(--muted);
+  font: var(--type-secondary-semibold);
+  letter-spacing: 0.02em;
+}
+
+.home-pc-jobs ul {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.home-pc-job {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.home-pc-job-open {
+  display: flex;
+  flex: 1 1 16em;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--text);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.home-pc-job-open:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.home-pc-job-open:disabled {
+  cursor: default;
+}
+
+.home-pc-job-open svg,
+.home-pc-job-urgent {
+  flex: none;
+}
+
+.home-pc-job-urgent,
+.home-pc-job-problem {
+  color: var(--amber);
+}
+
+.home-pc-job-title,
+.home-pc-job-meta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-pc-job-title {
+  flex: 0 1 auto;
+  min-width: 6em;
+  font-weight: 600;
+}
+
+.home-pc-job-meta {
+  flex: 1 1 0;
+}
+
+.home-pc-job-meta,
+.home-pc-job-copied,
+.home-pc-job.done {
+  color: var(--muted);
+}
+
+.home-pc-job.done {
+  padding-left: 22px;
+}
+
+.home-pc-job-error,
+.home-pc-job-text {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  margin: 2px 0 6px;
+}
+
+.home-pc-job-error {
+  color: var(--danger-text);
+}
+
+.home-pc-job-text {
+  max-height: 320px;
+  padding: 8px 10px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-raised);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+
+.text-button.home-pc-jobs-done {
+  margin: 4px 0 0 4px;
+}
+
 .home-duet {
   max-width: 1120px;
   margin: 0 auto 14px;

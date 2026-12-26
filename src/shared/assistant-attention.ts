@@ -1,5 +1,5 @@
 import { groupOf, roomIdOf } from "./assistant-compose";
-import { ASSISTANTS, isAssistantId, ME, type AssistantId, type AssistantMail } from "./assistant-types";
+import { ASSISTANTS, isAssistantId, MCW, ME, type AssistantId, type AssistantMail } from "./assistant-types";
 
 /**
  * 우편 가운데 내가 나서야 하는 것을 고른다. 상태값만 보면 놓치는 것이 있어 본문의 승인 조건과 받는 비서의 습관까지 본다.
@@ -109,7 +109,9 @@ export function attentionFor(mail: AssistantMail, now: number): MailAttention | 
   })();
   const decides = state === "blocked" || state === "approve" || state === "next-step";
   // 나에게 온 우편은 상태가 무엇이든 답이다. 보관한 것은 이미 본 것이다.
-  const kind = mail.to !== ME || decides ? state : mail.archived || mail.status === "archived" ? null : "answer";
+  const found = mail.to !== ME || decides ? state : mail.archived || mail.status === "archived" ? null : "answer";
+  // PC에서 할 일은 내가 PC를 켤 때까지 기다린다. 홈의 제 목록에 있으므로 재촉하지 않는다.
+  const kind = mail.to === MCW && found === "stale" ? null : found;
   return kind ? { mail, kind, since } : null;
 }
 

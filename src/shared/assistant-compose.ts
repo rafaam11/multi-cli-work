@@ -1,4 +1,5 @@
 import { isAssistantId, ME, type AssistantId, type AssistantMail } from "./assistant-types";
+import { fenceTracker } from "./markdown-fence";
 
 /**
  * 내가 비서들에게 쓰는 우편(2026-12-16). 이름, 번호, 본문을 만드는 순수 함수만 둔다.
@@ -151,8 +152,14 @@ export function unescapeHeadings(text: string): string {
 
 /** 닫지 않은 코드 블록을 닫는다. 그대로 두면 뒤의 고정 문단이 모두 그 안으로 들어간다. */
 function closeFence(text: string): string {
-  const fences = text.split("\n").flatMap((line) => /^\s*(```|~~~)/.exec(line)?.[1] ?? []);
-  return fences.length % 2 === 1 ? `${text}\n${fences[fences.length - 1]}` : text;
+  const track = fenceTracker();
+  let open: string | null = null;
+  for (const line of text.split("\n")) {
+    const kind = track(line);
+    if (kind === "open") open = /`{3,}|~{3,}/.exec(line)![0];
+    else if (kind === "close") open = null;
+  }
+  return open ? `${text}\n${open}` : text;
 }
 
 const writtenBody = (text: string) => closeFence(escapeHeadings(text));

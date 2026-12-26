@@ -3,6 +3,7 @@ import {
   ASSISTANT_IDS,
   ASSISTANTS,
   isAssistantId,
+  MCW,
   ME,
   type AssistantId,
   type AssistantMail,
@@ -70,6 +71,7 @@ export interface MailEvent {
 
 export function personLabel(person: string): string {
   if (isAssistantId(person)) return ASSISTANTS[person].name;
+  if (person === MCW) return "MCW";
   return person === "all" ? "모두" : person === ME ? "나" : person;
 }
 

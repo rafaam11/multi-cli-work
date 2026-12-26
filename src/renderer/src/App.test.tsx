@@ -474,6 +474,7 @@ function createApi(options?: {
     assistants: {
       snapshot: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
       refresh: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
+      prompt: vi.fn(async () => ""),
       open: vi.fn(async () => undefined),
       send: vi.fn(async () => ({ group: "20261216-153012", results: [] })),
       chooseFolder: vi.fn(async () => undefined),
