@@ -7,11 +7,8 @@ export type OverlayName =
   | "new-session"
   | "host-menu"
   | "composer"
-  | "flow"
-  | "assistants"
-  | "assistants-compose"
-  | "assistants-room"
-  | "assistants-mail";
+  | "flow";
+
 
 const isEntry = (name: OverlayName) => window.history.state?.mcw === name;
 

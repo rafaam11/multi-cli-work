@@ -56,9 +56,6 @@ private val TABS = listOf(
     TabSpec(AppTab.FLOW, "흐름", McwIcons.Flow),
 )
 
-private fun Route.isDetailPane(): Boolean =
-    this is Route.Read || this is Route.AssistantRoom || this is Route.AssistantMail || this is Route.AssistantCompose
-
 /**
  * The app's frame. Narrow (the closed fold): the tab's screen over a 48dp tab bar, and a reading screen takes the
  * tab's place. Wide (600dp and up, the open fold): a 56dp rail, the tab's list at 38% (at least 260dp), and the
@@ -82,7 +79,7 @@ fun AppScaffold(
                 Divider(vertical = true)
                 if (nav.tab == AppTab.FLOW) {
                     Box(Modifier.weight(1f).fillMaxHeight()) {
-                        if (route.isDetailPane()) layer(route, true) else tab(AppTab.FLOW, true)
+                        if (route is Route.Read) layer(route, true) else tab(AppTab.FLOW, true)
                     }
                 } else {
                     BoxWithConstraints(Modifier.fillMaxHeight().weight(1f)) {
@@ -91,14 +88,14 @@ fun AppScaffold(
                             Box(Modifier.width(listWidth).fillMaxHeight()) { tab(nav.tab, true) }
                             Divider(vertical = true)
                             Box(Modifier.weight(1f).fillMaxHeight()) {
-                                if (route.isDetailPane()) layer(route, true) else EmptyDetail()
+                                if (route is Route.Read) layer(route, true) else EmptyDetail()
                             }
                         }
                     }
                 }
             }
             else -> Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxWidth()) { if (route.isDetailPane()) layer(route, false) else tab(nav.tab, false) }
+                Box(Modifier.weight(1f).fillMaxWidth()) { if (route is Route.Read) layer(route, false) else tab(nav.tab, false) }
                 Divider(vertical = false)
                 TabBar(nav.tab, waitingCount) { nav.open(Route.Tab(it)) }
             }

@@ -37,7 +37,7 @@ data class UpdateBanner(val release: ShellRelease, val busy: Boolean, val messag
 
 /**
  * PC 관리(⋯ 메뉴): 페어링한 PC와 연결 상태, QR·주소로 추가, 알림 설정, 앱 업데이트. PC를 누르면 그 PC의
- * 예전 웹 화면이 열린다(비서·흐름은 3·4단계까지 거기 있다).
+ * 예전 웹 화면이 열린다.
  */
 @Composable
 fun PcsScreen(

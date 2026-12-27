@@ -35,26 +35,6 @@ export function useAssistantSnapshot(): AssistantSnapshot {
   return snapshot;
 }
 
-/** 창이 트레이로 숨었거나 최소화됐는지. 이 창은 backgroundThrottling이 꺼져 있어 안 보여도 계속 그린다. */
-export function useWindowHidden(): boolean {
-  const [hidden, setHidden] = useState(false);
-  useEffect(() => {
-    const api = window.multiCliWork?.window;
-    if (!api?.onStateChange) return undefined;
-    let active = true;
-    const accept = (state: { hidden?: boolean }) => {
-      if (active) setHidden(state.hidden === true);
-    };
-    void api.state?.().then(accept).catch(() => undefined);
-    const unsubscribe = api.onStateChange(accept);
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
-  return hidden;
-}
-
 /** "3시간 전" 같은 글자가 홈을 열어 둔 채로 굳지 않게 1분마다 바뀌는 지금. */
 export function useNow(intervalMs = 60_000): number {
   const [now, setNow] = useState(() => Date.now());

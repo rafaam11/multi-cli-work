@@ -6,7 +6,6 @@ import { AGENT_ID_PATTERN } from "./agent-types";
 import type { TerminalKind, TerminalStatus } from "./terminal-types";
 import type { SessionFollowUp } from "./follow-up";
 import type { RemoteConversation } from "./remote-conversation-types";
-import type { RemoteAssistantSnapshot, RemoteSendResult } from "./remote-assistant-types";
 import type { RemoteFlowSignal, RemoteFlowSnapshot } from "./remote-flow-types";
 
 /**
@@ -224,11 +223,6 @@ export type RemoteClientMessage =
   // 흐름 보기가 열려 있는 동안만 받는다(capability flow-v1). 구독하면 곧바로 flow 한 장이 온다.
   | { type: "flow-subscribe" }
   | { type: "flow-unsubscribe" }
-  // 비서 보기가 열려 있는 동안만 받는다(capability assistants-v1). 구독하면 곧바로 assistants 한 장이 온다.
-  | { type: "assistants-subscribe" }
-  | { type: "assistants-unsubscribe" }
-  // 우편 넣기. 답을 못 받으면 같은 requestId로 다시 보낸다. mail의 속은 비서 원천이 검사한다.
-  | { type: "assistants-send"; requestId: string; run: string; mail: unknown }
   // 마지막 요청·답의 전문(turns-v1). 붙지 않아도 된다.
   | { type: "turn"; sessionId: string }
   // 그 세션의 최근 대화(conversation-v1). 한 연결은 한 세션만 구독한다. 다시 구독하면 앞의 것이 풀린다.
@@ -300,10 +294,6 @@ export type RemoteServerMessage =
   | { type: "flow"; flow: RemoteFlowSnapshot }
   /** jk 전달·인계가 일어난 순간(flow-v1). 구독한 연결에만 간다. */
   | { type: "flow-signal"; signals: RemoteFlowSignal[] }
-  /** 비서 우편함의 지금 목록(assistants-v1). 구독한 연결에만 간다. */
-  | { type: "assistants"; assistants: RemoteAssistantSnapshot }
-  /** assistants-send의 결과. 보낸 연결에만 간다. */
-  | { type: "assistants-sent"; requestId: string; result: RemoteSendResult }
   /** turn 요청의 답(turns-v1). 요청한 연결에만 간다. */
   | { type: "turn"; sessionId: string; turn: RemoteTurn }
   /** 최근 대화(conversation-v1). 구독 직후와 바뀔 때마다. 읽을 기록이 없는 세션이면 null. */
@@ -366,14 +356,6 @@ export function parseRemoteClientMessage(raw: string): RemoteClientMessage | nul
       return { type: "flow-subscribe" };
     case "flow-unsubscribe":
       return { type: "flow-unsubscribe" };
-    case "assistants-subscribe":
-      return { type: "assistants-subscribe" };
-    case "assistants-unsubscribe":
-      return { type: "assistants-unsubscribe" };
-    case "assistants-send":
-      return typeof value.requestId === "string" && REQUEST_ID_PATTERN.test(value.requestId) && text(value.run) && isRecord(value.mail)
-        ? { type: "assistants-send", requestId: value.requestId, run: value.run, mail: value.mail }
-        : null;
     case "turn":
       return text(value.sessionId) ? { type: "turn", sessionId: value.sessionId } : null;
     case "conversation-subscribe":

@@ -244,11 +244,10 @@ describe("홈 버튼", () => {
     expect(onOpenHome).toHaveBeenCalledTimes(1);
   });
 
-  it("홈에 있을 때를 표시하고, 내가 볼 일감 수를 단다", () => {
+  it("홈에 있을 때를 표시한다", () => {
     createWindowApi();
-    renderTitleBar({ isHome: true, homeCount: 3 });
-    const home = screen.getByRole("button", { name: "홈 대시보드 열기 (내가 볼 일감 3개)" });
+    renderTitleBar({ isHome: true });
+    const home = screen.getByRole("button", { name: "홈 대시보드 열기" });
     expect(home).toHaveAttribute("aria-current", "page");
-    expect(home).toHaveTextContent("3");
   });
 });

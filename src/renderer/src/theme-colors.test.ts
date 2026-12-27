@@ -13,7 +13,6 @@ import { terminalTheme } from "./terminal-themes";
 const SOURCE = resolve("src/renderer/src");
 const themeCss = readFileSync(join(SOURCE, "theme-colors.css"), "utf8");
 const indexCss = readFileSync(join(SOURCE, "index.css"), "utf8");
-const orchestraCss = ["orchestra/orchestra.css", "system-map/system-map.css"].map((file) => readFileSync(join(SOURCE, file), "utf8")).join("\n");
 const graphCss = readFileSync(join(SOURCE, "git-graph/git-graph.css"), "utf8");
 /** The remote screen's stylesheets (phone and remote PC): the shared base, the terminal, the list and the two apps. */
 const remoteCss = [
@@ -22,7 +21,6 @@ const remoteCss = [
   "mobile/list/session-list.css",
   "mobile/desk/desk.css",
   "mobile/phone/phone.css",
-  "mobile/assistants/mobile-assistants.css",
 ].map((file) => [file, readFileSync(join(SOURCE, file), "utf8")] as const);
 const remoteCssText = remoteCss.map(([, css]) => css);
 
@@ -120,7 +118,7 @@ describe("stylesheets", () => {
   /** Custom properties a rule or a component sets, as opposed to the shared tokens. */
   function declaredProperties(): Set<string> {
     const names = new Set<string>();
-    for (const css of [themeCss, indexCss, orchestraCss, graphCss, ...remoteCssText]) {
+    for (const css of [themeCss, indexCss, graphCss, ...remoteCssText]) {
       for (const [, name] of css.matchAll(/(--[\w-]+)\s*:/g)) names.add(name);
     }
     const walk = (directory: string): void => {
@@ -139,17 +137,11 @@ describe("stylesheets", () => {
   it("only reads custom properties something defines", () => {
     const declared = declaredProperties();
     const undefinedReads = new Set<string>();
-    for (const css of [indexCss, orchestraCss, graphCss, ...remoteCssText]) {
+    for (const css of [indexCss, graphCss, ...remoteCssText]) {
       // A var() with a fallback is safe either way; one without falls back to nothing.
       for (const [, name] of css.matchAll(/var\((--[\w-]+)\s*\)/g)) if (!declared.has(name)) undefinedReads.add(name);
     }
     expect([...undefinedReads]).toEqual([]);
-  });
-
-  it("gives every place that shows mail its state colours and the white paper the logos need", () => {
-    // Declared somewhere is not enough: outside these roots the colours fall back to plain text and a black logo disappears.
-    const roots = /([^{}]+)\{[^}]*--orchestra-logo-paper:/.exec(themeCss.replace(/\/\*[\s\S]*?\*\//g, ""))?.[1];
-    expect(roots?.split(",").map((selector) => selector.trim())).toEqual([".orchestra", ".orchestra-rooms", ".ma-screen"]);
   });
 
   it("paints xterm's viewport with the page background on both the desktop and the remote screen", () => {
@@ -161,7 +153,7 @@ describe("stylesheets", () => {
 
   it("gives each rule one role: a working-status teal never shares a rule with the accent", () => {
     const mixed: string[] = [];
-    for (const [file, css] of [["index.css", indexCss], ["orchestra.css", orchestraCss], ["git-graph.css", graphCss], ...remoteCss] as const) {
+    for (const [file, css] of [["index.css", indexCss], ["git-graph.css", graphCss], ...remoteCss] as const) {
       for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
         if (body.includes("var(--teal)") && body.includes("var(--accent)")) mixed.push(`${file}: ${selector.trim().slice(-60)}`);
       }
@@ -187,7 +179,7 @@ describe("stylesheets", () => {
 
   it("writes no theme-blind colours by hand", () => {
     const offenders: string[] = [];
-    for (const [file, css] of [["index.css", indexCss], ["orchestra.css", orchestraCss], ["git-graph.css", graphCss], ...remoteCss] as const) {
+    for (const [file, css] of [["index.css", indexCss], ["git-graph.css", graphCss], ...remoteCss] as const) {
       css.split(/\r?\n/).forEach((line, index) => {
         // A QR code stays black on white whatever the theme, or it does not scan.
         if (line.startsWith(".settings-remote-pairing img {")) return;

@@ -29,7 +29,6 @@ function setup(
     noHandoff?: boolean;
     duet?: { snapshot(): DuetSnapshot; refresh(): Promise<DuetSnapshot> };
     assistants?: import("./ipc-gateways").AssistantsGateway;
-    systemMap?: import("./ipc-gateways").SystemMapGateway;
     remoteControl?: { snapshot(): import("../shared/remote-control-types").RemoteControlSnapshot };
   } = {},
 ) {
@@ -359,7 +358,6 @@ function setup(
     handoff: options.noHandoff ? undefined : handoffGateway,
     duet: options.duet,
     assistants: options.assistants,
-    systemMap: options.systemMap,
     remoteControl: options.remoteControl,
   });
   return {
@@ -450,17 +448,12 @@ describe("main IPC boundary", () => {
 
   it("serves the assistant mailbox, and an empty one without a reader", async () => {
     const live = { ...EMPTY_ASSISTANT_SNAPSHOT, state: "ready" as const, folder: "D:\\mail" };
-    const assistants = { snapshot: () => live, refresh: vi.fn(async () => live), open: vi.fn(async () => undefined), prompt: vi.fn(async () => ""), send: vi.fn() };
+    const assistants = { snapshot: () => live, prompt: vi.fn(async () => "") };
     const { handlers } = setup({ assistants });
     await expect(Promise.resolve(handlers.get("assistants:snapshot")!({}))).resolves.toBe(live);
-    await expect(Promise.resolve(handlers.get("assistants:refresh")!({}))).resolves.toBe(live);
-    await handlers.get("assistants:open")!({}, "2026-12-14-muse-to-duet-x.md");
-    expect(assistants.open).toHaveBeenCalledWith("2026-12-14-muse-to-duet-x.md");
-    expect(() => handlers.get("assistants:open")!({}, 3)).toThrow(/Mail file/);
 
     const bare = setup();
     await expect(Promise.resolve(bare.handlers.get("assistants:snapshot")!({}))).resolves.toEqual(EMPTY_ASSISTANT_SNAPSHOT);
-    await expect(Promise.resolve(bare.handlers.get("assistants:refresh")!({}))).resolves.toEqual(EMPTY_ASSISTANT_SNAPSHOT);
   });
 
   it("hands a prompt over by file name only, and passes a refusal on", async () => {
@@ -468,7 +461,7 @@ describe("main IPC boundary", () => {
       if (file !== "2026-12-15-duet-to-mcw-x.md") throw new Error("우편함에 없는 파일입니다");
       return "글";
     });
-    const { handlers } = setup({ assistants: { snapshot: vi.fn(), refresh: vi.fn(), open: vi.fn(), send: vi.fn(), prompt } });
+    const { handlers } = setup({ assistants: { snapshot: vi.fn(), prompt } });
     const ask = async (file: unknown) => handlers.get("assistants:prompt")!({}, file);
     await expect(ask("2026-12-15-duet-to-mcw-x.md")).resolves.toBe("글");
     await expect(ask("../secret.md")).rejects.toThrow(/우편함에 없는 파일/);
@@ -476,56 +469,6 @@ describe("main IPC boundary", () => {
     await expect(ask({ path: "x" })).rejects.toThrow(/Mail file/);
     expect(prompt).not.toHaveBeenCalled();
     await expect(async () => setup().handlers.get("assistants:prompt")!({}, "x.md")).rejects.toThrow(/우편함이 연결되지 않았습니다/);
-  });
-
-  describe("assistants:send", () => {
-    const valid = { to: ["duet"], title: "초안 검토", message: "읽어 주세요", urgent: false };
-    const withMailbox = () => {
-      const outcome = { group: "20261216-153012", results: [] };
-      const assistants = {
-        snapshot: () => EMPTY_ASSISTANT_SNAPSHOT,
-        refresh: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
-        prompt: vi.fn(async () => ""), open: vi.fn(async () => undefined),
-        send: vi.fn(async () => outcome),
-      };
-      return { assistants, outcome, handlers: setup({ assistants }).handlers };
-    };
-
-    it("hands the gateway only what I wrote, cleaned", async () => {
-      const { assistants, outcome, handlers } = withMailbox();
-      const sent = handlers.get("assistants:send")!({}, { to: ["duet"], title: " 초안\n검토 ", message: "하나\r\n둘 ", urgent: true });
-      await expect(Promise.resolve(sent)).resolves.toBe(outcome);
-      expect(assistants.send).toHaveBeenCalledWith({ to: ["duet"], title: "초안 검토", message: "하나\n둘", urgent: true });
-
-      await handlers.get("assistants:send")!({}, { ...valid, group: "20261216-153012" });
-      expect(assistants.send).toHaveBeenLastCalledWith({ ...valid, group: "20261216-153012" });
-
-      await handlers.get("assistants:send")!({}, { ...valid, room: "20261216-153012", group: "20261217-090000" });
-      expect(assistants.send).toHaveBeenLastCalledWith({ ...valid, room: "20261216-153012", group: "20261217-090000" });
-
-      await handlers.get("assistants:send")!({}, { ...valid, room: "20261216-153012", shared: true });
-      expect(assistants.send).toHaveBeenLastCalledWith({ ...valid, room: "20261216-153012", shared: true });
-
-      await handlers.get("assistants:send")!({}, { ...valid, room: "20261216-153012", shared: false });
-      expect(assistants.send).toHaveBeenLastCalledWith({ ...valid, room: "20261216-153012" });
-    });
-
-    it.each([
-      [{ from: "pickle" }], [{ folder: "C:\\x" }], [{ to: [] }], [{ to: ["duet", "duet"] }], [{ to: ["jinmin"] }], [{ to: "duet" }],
-      [{ title: " " }], [{ title: "가".repeat(81) }], [{ message: "" }], [{ message: "가".repeat(8001) }],
-      [{ urgent: "yes" }], [{ group: "20261216" }],
-      [{ room: "20261217-1204" }], [{ room: "../x" }], [{ room: 20261217 }],
-      [{ shared: true }], [{ room: "20261216-153012", shared: "yes" }],
-    ])("refuses %j", (patch) => {
-      const { assistants, handlers } = withMailbox();
-      expect(() => handlers.get("assistants:send")!({}, { ...valid, ...patch })).toThrow(/^Mail /);
-      expect(assistants.send).not.toHaveBeenCalled();
-    });
-
-    it("says so when there is no mailbox to write to", () => {
-      const bare = setup();
-      expect(() => bare.handlers.get("assistants:send")!({}, valid)).toThrow(/우편함이 연결되지 않았습니다/);
-    });
   });
 
   it("stores the mailbox folder only from the folder dialog", async () => {
@@ -546,24 +489,7 @@ describe("main IPC boundary", () => {
     expect(settingsGateway.update).toHaveBeenCalledWith({ general: { assistantMailbox: false } });
     expect(() => handlers.get("settings:update")!({}, { general: { assistantMailbox: "no" } })).toThrow(/assistantMailbox/);
 
-    const links = { pickle: null, muse: null, duet: "https://claude.ai/duet", dots: null };
-    await handlers.get("settings:update")!({}, { general: { assistantReplyLinks: links }, notifications: { assistantMail: false } });
-    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { assistantReplyLinks: links }, notifications: { assistantMail: false } });
-    for (const unsafe of [{ ...links, duet: "file:///C:/Windows" }, { duet: null }, "https://claude.ai"]) {
-      expect(() => handlers.get("settings:update")!({}, { general: { assistantReplyLinks: unsafe } })).toThrow(/assistantReplyLinks/);
-    }
     expect(() => handlers.get("settings:update")!({}, { general: { assistantMailboxDir: "D:\\else" } })).toThrow();
-  });
-
-  it("reads the system map and opens a note by its name only", async () => {
-    const map = { state: "ready" as const, nodes: [] };
-    const open = vi.fn(async () => undefined);
-    const { handlers } = setup({ systemMap: { read: async () => map, open } });
-    await expect(Promise.resolve(handlers.get("system-map:read")!({}))).resolves.toBe(map);
-    await handlers.get("system-map:open")!({}, "desk");
-    expect(open).toHaveBeenCalledWith("desk");
-    expect(() => handlers.get("system-map:open")!({}, 3)).toThrow();
-    await expect(Promise.resolve(setup().handlers.get("system-map:read")!({}))).resolves.toEqual({ state: "missing", nodes: [] });
   });
 
   it("serves the remote-control snapshot, and an empty one without a monitor", async () => {

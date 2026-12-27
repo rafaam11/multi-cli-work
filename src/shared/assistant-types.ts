@@ -1,46 +1,12 @@
 /**
- * 비서 우편함(2026-12-15). 비서 4명과 내가 Drive의 한 폴더에 md 파일을 두고 일을 주고받는다. main의 리더
- * (src/main/assistants/)가 그 폴더를 읽고, 홈의 비서 보기가 누가 무엇을 들고 있는지 그린다. 앱은 내가 쓴
- * 새 우편을 만들기만 하고 있는 우편은 고치지 않는다. 본문은 자료다. 일반 텍스트로만 보이고 세션에 넣지 않는다.
+ * 비서 우편함(2026-12-15). 비서들이 Drive의 한 폴더에 md 파일을 두고 일을 주고받는다. 이 앱은 자기 앞으로 온 우편만
+ * 홈의 "PC에서 할 일"로 보인다(2026-12-27). 폴더는 읽기만 한다. 본문은 자료다. 일반 텍스트로만 보이고 세션에 넣지 않는다.
  */
 
-export const ASSISTANT_IDS = ["pickle", "muse", "duet", "dots"] as const;
-export type AssistantId = (typeof ASSISTANT_IDS)[number];
+/** 우편을 보내는 비서의 화면 이름. */
+export const ASSISTANT_NAMES: Record<string, string> = { pickle: "피클", muse: "Meta Muse", duet: "Claude Duet", dots: "GPT DOTS" };
 
-export interface AssistantInfo {
-  id: AssistantId;
-  /** 서비스 이름. 화면에 크게 보인다. */
-  name: string;
-  nickname: string;
-  /** 맡은 일의 축. */
-  axis: string;
-  /** 정해진 때에 스스로 우편함을 연다. 아니면 내가 깨워야 새 우편을 읽는다. */
-  opensMailbox: boolean;
-}
-
-export const ASSISTANTS: Record<AssistantId, AssistantInfo> = {
-  pickle: { id: "pickle", name: "피클", nickname: "메타몽", axis: "일상활동", opensMailbox: true },
-  muse: { id: "muse", name: "Meta Muse", nickname: "팬텀", axis: "생산활동", opensMailbox: true },
-  duet: { id: "duet", name: "Claude Duet", nickname: "고라파덕", axis: "코딩활동", opensMailbox: false },
-  dots: { id: "dots", name: "GPT DOTS", nickname: "야돈", axis: "연구활동", opensMailbox: true },
-};
-
-/** 답을 붙여 넣으려고 열 주소. null이면 복사만 한다. */
-export type AssistantReplyLinks = Record<AssistantId, string | null>;
-
-/** 웹에서 바로 대화할 수 있다고 확인한 서비스만 채워 둔다. 나머지는 사용자가 적는다. */
-export const DEFAULT_REPLY_LINKS: AssistantReplyLinks = {
-  pickle: null,
-  muse: null,
-  duet: "https://claude.ai/duet",
-  dots: "https://chatgpt.com/dots",
-};
-
-export function isAssistantId(value: string): value is AssistantId {
-  return (ASSISTANT_IDS as readonly string[]).includes(value);
-}
-
-/** 우편에서 나를 가리키는 이름. 비서가 아니므로 ASSISTANT_IDS에 넣지 않는다. */
+/** 우편에서 나를 가리키는 이름. */
 export const ME = "jinmin";
 
 /** 우편에서 이 앱을 가리키는 이름. 이 앞으로 온 우편은 홈의 "PC에서 할 일"이다. */
@@ -66,8 +32,6 @@ export interface AssistantMailSection {
 export interface AssistantMail {
   /** 파일 이름. 우편의 고유 키다 — `task_id`는 서로 다른 일감에 같은 값이 붙은 예가 있다. */
   file: string;
-  /** `아카이브/`에 있다. */
-  archived: boolean;
   taskId: string | null;
   /** 어느 우편에 대한 답인지. 그 우편의 `task_id`다. */
   parentTask: string | null;
@@ -93,8 +57,6 @@ export interface AssistantSnapshot {
   state: "off" | "missing" | "ready";
   /** 지금 읽는 폴더. 없으면 null. */
   folder: string | null;
-  /** 그 폴더에 비서들의 규칙 문서(`RELAY_RULES_FILE`)가 있다. 있을 때만 새 우편을 쓴다. */
-  writable: boolean;
   /** 마지막으로 읽은 시각. 아직 없으면 null. */
   checkedAt: string | null;
   mails: AssistantMail[];
@@ -105,7 +67,6 @@ export interface AssistantSnapshot {
 export const EMPTY_ASSISTANT_SNAPSHOT: AssistantSnapshot = {
   state: "off",
   folder: null,
-  writable: false,
   checkedAt: null,
   mails: [],
   broken: 0,

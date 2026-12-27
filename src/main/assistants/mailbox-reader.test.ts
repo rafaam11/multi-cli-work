@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RELAY_RULES_FILE } from "../../shared/assistant-compose";
 import type { AssistantSnapshot } from "../../shared/assistant-types";
 import { ARCHIVE_FOLDER, MailboxReader, type MailboxReaderOptions } from "./mailbox-reader";
 
@@ -98,17 +97,6 @@ describe("MailboxReader", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
-  it("can be written to only where the relay rules are, and is read either way", async () => {
-    await put(A, "pending");
-    const { reader } = make();
-    expect(await reader.refresh()).toMatchObject({ state: "ready", writable: false, mails: [{ file: A }] });
-    const rules = path.join(box, RELAY_RULES_FILE.normalize("NFD"));
-    await fs.writeFile(rules, "# 규칙");
-    expect(await reader.refresh()).toMatchObject({ state: "ready", writable: true, mails: [{ file: A }] });
-    await fs.rename(rules, path.join(box, RELAY_RULES_FILE));
-    expect(await reader.refresh()).toMatchObject({ writable: true });
-  });
-
   it("opens only files that changed, and stays quiet when nothing did", async () => {
     await put(A, "pending");
     await put(B, "pending");
@@ -125,40 +113,14 @@ describe("MailboxReader", () => {
     expect(reader.snapshot().mails[0].status).toBe("in_progress");
   });
 
-  it("opens archived mail of the last eight days only", async () => {
-    await put("2026-12-12-dots-to-pickle-최근.md", "completed", ARCHIVE_FOLDER);
-    await put("2026-12-01-dots-to-pickle-옛것.md", "completed", ARCHIVE_FOLDER);
-    const { reader, readFile } = make();
-    const { mails } = await reader.refresh();
-    expect(mails.map((mail) => [mail.file, mail.archived])).toEqual([["2026-12-12-dots-to-pickle-최근.md", true]]);
-    expect(readFile).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps my own archived mail for thirty days, so a room can go on", async () => {
-    const kept = [
-      "2026-12-07-pickle-to-dots-a.md",
-      "2026-11-15-jinmin-to-duet-b.md",
-      "2026-11-15-duet-to-jinmin-c.md",
-    ];
-    const gone = [
-      "2026-12-06-pickle-to-dots-a.md",
-      "2026-11-14-jinmin-to-duet-b.md",
-      "2026-11-14-duet-to-jinmin-c.md",
-    ];
-    for (const file of [...kept, ...gone]) await put(file, "completed", ARCHIVE_FOLDER);
-    const { reader } = make();
-    const { mails } = await reader.refresh();
-    expect(mails.map((mail) => mail.file).sort()).toEqual([...kept].sort());
-  });
-
-  it("follows a mail that moved to the archive instead of showing it twice", async () => {
+  it("drops a mail that moved to the archive, even while both copies are there", async () => {
     await put(A, "pending");
     const { reader } = make();
     await reader.refresh();
     await fs.mkdir(path.join(box, ARCHIVE_FOLDER));
     await fs.copyFile(path.join(box, A), path.join(box, ARCHIVE_FOLDER, A));
     const { mails } = await reader.refresh();
-    expect(mails.map((mail) => mail.archived)).toEqual([true]);
+    expect(mails).toEqual([]);
   });
 
   it("keeps the last good copy of a file it cannot read, and counts one it never read", async () => {
@@ -209,11 +171,9 @@ describe("MailboxReader", () => {
 
   it("gives the path only of a mail in the last snapshot", async () => {
     await put(A, "pending");
-    await put("2026-12-12-dots-to-pickle-최근.md", "completed", ARCHIVE_FOLDER);
     const { reader } = make();
     await reader.refresh();
     expect(reader.pathOf(A)).toBe(path.join(box, A));
-    expect(reader.pathOf("2026-12-12-dots-to-pickle-최근.md")).toBe(path.join(box, ARCHIVE_FOLDER, "2026-12-12-dots-to-pickle-최근.md"));
     expect(reader.pathOf("..\\secret.md")).toBeNull();
     expect(reader.pathOf(B)).toBeNull();
   });

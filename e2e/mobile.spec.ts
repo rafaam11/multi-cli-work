@@ -121,8 +121,6 @@ process.stdin.on("data", (data) => {
       fs.mkdir(path.join(tempRoot, "user-data"), { recursive: true }),
       fs.mkdir(mailbox, { recursive: true }),
     ]);
-    // 이 파일이 있는 폴더에만 우편을 넣는다.
-    await fs.writeFile(path.join(mailbox, "_릴레이 규칙.md"), "# 릴레이 규칙", "utf8");
     await fs.writeFile(
       path.join(tempRoot, "registry", "projects.json"),
       `${JSON.stringify(

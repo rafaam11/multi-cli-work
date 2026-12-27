@@ -27,14 +27,11 @@ import {
   TERMINAL_LINE_HEIGHT_RANGE,
   TERMINAL_SCROLLBACK_RANGE,
   isFileOpenTarget,
-  normalizeReplyLink,
   type AppSettingsPatch,
   type FileOpenTarget,
   type NotifiableStatus,
   type ProjectCategorySetting,
 } from "../shared/settings-types";
-import { MESSAGE_LIMIT, TITLE_LIMIT, cleanMessage, cleanTitle, isMailGroup, type SendMailInput } from "../shared/assistant-compose";
-import { ASSISTANT_IDS, type AssistantId, type AssistantReplyLinks } from "../shared/assistant-types";
 import { isSessionFollowUp } from "../shared/follow-up";
 import { ACCENT_COLOR_COUNT } from "../shared/accent-palette";
 import {
@@ -94,35 +91,6 @@ export function followUpInput(value: unknown): SetFollowUpInput {
   return { sessionId, followUp };
 }
 
-/** 정리한 글의 길이가 1자 이상 `limit` 이하인지 본다. */
-function mailPart(value: unknown, clean: (raw: string) => string, limit: number, label: string): string {
-  const text = clean(nonEmptyString(value, label));
-  if (text.length === 0 || text.length > limit) throw new Error(`${label} must be 1 to ${limit} characters`);
-  return text;
-}
-
-/** 비서들에게 보낼 우편. 보낸이와 폴더, 파일 이름은 받지 않는다. main이 정한다. */
-export function sendMailInput(value: unknown): SendMailInput {
-  const input = exactObject(value, ["to", "title", "message", "urgent", "group", "room", "shared"], "Mail input");
-  const { to, group, room, shared } = input;
-  if (!Array.isArray(to) || to.length === 0 || new Set(to).size !== to.length || !to.every((id) => ASSISTANT_IDS.includes(id))) {
-    throw new Error("Mail recipients must be distinct assistants");
-  }
-  if (group !== undefined && (typeof group !== "string" || !isMailGroup(group))) throw new Error("Mail group is invalid");
-  if (room !== undefined && (typeof room !== "string" || !isMailGroup(room))) throw new Error("Mail room is invalid");
-  if (shared !== undefined && typeof shared !== "boolean") throw new Error("Mail sharing must be a boolean");
-  // 공유 회의록은 이어 말하는 방에서만 뜻이 있다. 새 방의 첫 우편은 앞 대화가 없다.
-  if (shared === true && room === undefined) throw new Error("Mail sharing needs a room");
-  return {
-    to: to as AssistantId[],
-    title: mailPart(input.title, cleanTitle, TITLE_LIMIT, "Mail title"),
-    message: mailPart(input.message, cleanMessage, MESSAGE_LIMIT, "Mail message"),
-    urgent: booleanValue(input.urgent, "Mail urgency"),
-    ...(group === undefined ? {} : { group }),
-    ...(room === undefined ? {} : { room }),
-    ...(shared === true ? { shared: true } : {}),
-  };
-}
 
 /** 흐름 보기가 Linear 요약을 묻는 폴더 id 목록 상한. 화면에 그리는 폴더만 오니 넉넉하다. */
 export const PROJECT_ID_LIST_MAX = 64;
@@ -482,7 +450,7 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.general !== undefined) {
     const general = exactObject(
       raw.general,
-      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder", "duetWatch", "duetWatchMinutes", "assistantMailbox", "assistantReplyLinks"],
+      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder", "duetWatch", "duetWatchMinutes", "assistantMailbox"],
       "Settings general",
     );
     patch.general = {};
@@ -521,16 +489,6 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
     // 폴더(assistantMailboxDir)는 여기서 받지 않는다 — assistants:choose-folder의 폴더 대화상자로만 바뀐다.
     if (general.assistantMailbox !== undefined) {
       patch.general.assistantMailbox = booleanValue(general.assistantMailbox, "Settings assistantMailbox");
-    }
-    if (general.assistantReplyLinks !== undefined) {
-      const links = exactObject(general.assistantReplyLinks, ASSISTANT_IDS, "Settings assistantReplyLinks");
-      patch.general.assistantReplyLinks = Object.fromEntries(
-        ASSISTANT_IDS.map((id) => {
-          const link = links[id] === null ? null : normalizeReplyLink(links[id]);
-          if (link === null && links[id] !== null) throw new Error("Settings assistantReplyLinks must be https URLs");
-          return [id, link];
-        }),
-      ) as AssistantReplyLinks;
     }
     if (general.summonShortcut !== undefined) {
       const shortcut = general.summonShortcut;
@@ -584,15 +542,12 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.notifications !== undefined) {
     const notifications = exactObject(
       raw.notifications,
-      ["desktop", "assistantMail", "statuses", "quietHours", "snoozedUntil", "mutedProjectIds"],
+      ["desktop", "statuses", "quietHours", "snoozedUntil", "mutedProjectIds"],
       "Settings notifications",
     );
     patch.notifications = {};
     if (notifications.desktop !== undefined) {
       patch.notifications.desktop = booleanValue(notifications.desktop, "Settings notifications.desktop");
-    }
-    if (notifications.assistantMail !== undefined) {
-      patch.notifications.assistantMail = booleanValue(notifications.assistantMail, "Settings notifications.assistantMail");
     }
     if (notifications.statuses !== undefined) {
       const statuses = exactObject(notifications.statuses, NOTIFIABLE_STATUSES, "Settings notification statuses");

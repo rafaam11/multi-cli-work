@@ -6,7 +6,6 @@
  * version number or migration code.
  */
 import { ACCENT_COLOR_COUNT } from "./accent-palette";
-import { ASSISTANT_IDS, DEFAULT_REPLY_LINKS, type AssistantReplyLinks } from "./assistant-types";
 import { isDriveKind, type DriveKind } from "./drive-kind";
 import { isPcClass, type PcClass } from "./harness/qmd-types";
 import {
@@ -58,12 +57,10 @@ export interface GeneralSettings {
   duetWatch: boolean;
   /** Duet 커밋 수신 간격(분). */
   duetWatchMinutes: number;
-  /** 비서 우편함을 홈의 비서 보기에 보이고, 거기서 새 우편을 넣는다. */
+  /** 비서 우편함을 읽어 홈의 "PC에서 할 일"에 보인다. */
   assistantMailbox: boolean;
   /** 비서 우편함 폴더(이 PC의 경로). null이면 이 PC의 Drive에서 찾는다. */
   assistantMailboxDir: string | null;
-  /** 비서에게 답할 때 여는 주소. */
-  assistantReplyLinks: AssistantReplyLinks;
 }
 
 export interface TerminalSettings {
@@ -85,8 +82,6 @@ export interface QuietHours {
 export interface NotificationSettings {
   /** 마스터 토글 — 꺼지면 상태별 토글과 무관하게 데스크톱 알림이 나가지 않는다. */
   desktop: boolean;
-  /** 비서가 막히거나 승인을 기다리거나 깨워야 할 때 알린다. */
-  assistantMail: boolean;
   statuses: Record<NotifiableStatus, boolean>;
   quietHours: QuietHours;
   /** 트레이·설정의 "1시간 끄기"가 정한 해제 시각(ISO). 지나면 저절로 풀린다. */
@@ -271,7 +266,6 @@ export interface AppSettingsPatch {
   terminal?: Partial<TerminalSettings>;
   notifications?: {
     desktop?: boolean;
-    assistantMail?: boolean;
     statuses?: Partial<Record<NotifiableStatus, boolean>>;
     quietHours?: Partial<QuietHours>;
     snoozedUntil?: string | null;
@@ -321,7 +315,7 @@ const MAX_FILE_OPEN_WITH_ENTRIES = 200;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   language: "ko",
-  general: { closeToTray: true, autoResumeSessions: true, autoCheckUpdates: true, summonShortcut: null, taskbarProgress: true, reduceMotion: false, jkMcp: true, repoSyncOnSessionStart: true, linearBrief: true, linearRecordReminder: true, duetWatch: true, duetWatchMinutes: 5, assistantMailbox: true, assistantMailboxDir: null, assistantReplyLinks: DEFAULT_REPLY_LINKS },
+  general: { closeToTray: true, autoResumeSessions: true, autoCheckUpdates: true, summonShortcut: null, taskbarProgress: true, reduceMotion: false, jkMcp: true, repoSyncOnSessionStart: true, linearBrief: true, linearRecordReminder: true, duetWatch: true, duetWatchMinutes: 5, assistantMailbox: true, assistantMailboxDir: null },
   terminal: {
     fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
     fontSize: 13,
@@ -332,7 +326,6 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   notifications: {
     desktop: true,
-    assistantMail: true,
     statuses: { "awaiting-input": true, "awaiting-approval": true, exited: false, error: false },
     quietHours: { enabled: false, start: "22:00", end: "08:00" },
     snoozedUntil: null,
@@ -490,25 +483,6 @@ function readRootPath(value: unknown): string | null {
   return trimmed.length > 0 && trimmed.length <= MAX_ROOT_PATH_LENGTH ? trimmed : null;
 }
 
-/** 비서에게 답할 때 여는 주소. https만 받는다 — 비밀번호가 든 주소와 다른 앱을 여는 주소는 버린다. */
-export function normalizeReplyLink(value: unknown): string | null {
-  if (typeof value !== "string" || value.length > MAX_ROOT_PATH_LENGTH) return null;
-  try {
-    const url = new URL(value.trim());
-    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
-
-/** 적힌 값이 없으면 기본 주소, 비웠거나 쓸 수 없는 값이면 null(복사만). */
-function readReplyLinks(value: unknown, defaults: AssistantReplyLinks): AssistantReplyLinks {
-  const raw = isRecord(value) ? value : {};
-  return Object.fromEntries(
-    ASSISTANT_IDS.map((id) => [id, raw[id] === undefined ? defaults[id] : normalizeReplyLink(raw[id])]),
-  ) as AssistantReplyLinks;
-}
-
 /** 이름이 비었거나 겹치는 항목, 너무 긴 항목은 버린다 — 파일을 손으로 고쳐도 대화상자가 깨지지 않게. */
 function readFanOutTemplates(raw: unknown): FanOutTemplate[] {
   if (!Array.isArray(raw)) return [];
@@ -583,7 +557,6 @@ export function parseSettings(value: unknown): AppSettings {
       ),
       assistantMailbox: readBoolean(general.assistantMailbox, defaults.general.assistantMailbox),
       assistantMailboxDir: readRootPath(general.assistantMailboxDir),
-      assistantReplyLinks: readReplyLinks(general.assistantReplyLinks, defaults.general.assistantReplyLinks),
       summonShortcut:
         typeof general.summonShortcut === "string" &&
         general.summonShortcut.length > 0 &&
@@ -622,7 +595,6 @@ export function parseSettings(value: unknown): AppSettings {
     },
     notifications: {
       desktop: readBoolean(notifications.desktop, defaults.notifications.desktop),
-      assistantMail: readBoolean(notifications.assistantMail, defaults.notifications.assistantMail),
       statuses: {
         "awaiting-input": readBoolean(statuses["awaiting-input"], defaults.notifications.statuses["awaiting-input"]),
         "awaiting-approval": readBoolean(
@@ -708,7 +680,6 @@ export function mergeSettingsPatch(current: AppSettings, patch: AppSettingsPatch
     terminal: { ...current.terminal, ...patch.terminal },
     notifications: {
       desktop: patch.notifications?.desktop ?? current.notifications.desktop,
-      assistantMail: patch.notifications?.assistantMail ?? current.notifications.assistantMail,
       statuses: { ...current.notifications.statuses, ...patch.notifications?.statuses },
       quietHours: { ...current.notifications.quietHours, ...patch.notifications?.quietHours },
       snoozedUntil:

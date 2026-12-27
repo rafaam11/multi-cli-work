@@ -7,7 +7,6 @@ export function mail(topic: string, patch: Partial<AssistantMail> = {}): Assista
   const sentAt = patch.sentAt ?? "2026-12-15T00:00:00.000Z";
   return {
     file: `2026-12-15-${from}-to-${to}-${topic}.md`,
-    archived: false,
     taskId: null,
     parentTask: null,
     status: "pending",
@@ -24,5 +23,5 @@ export function mail(topic: string, patch: Partial<AssistantMail> = {}): Assista
 }
 
 export function ready(mails: AssistantMail[], patch: Partial<AssistantSnapshot> = {}): AssistantSnapshot {
-  return { state: "ready", folder: "D:\\mail", writable: true, checkedAt: "2026-12-15T01:00:00.000Z", mails, broken: 0, ...patch };
+  return { state: "ready", folder: "D:\\mail", checkedAt: "2026-12-15T01:00:00.000Z", mails, broken: 0, ...patch };
 }

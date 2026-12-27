@@ -1,4 +1,4 @@
-import { MCW, type AssistantMail, type PromptState } from "./assistant-types";
+import { ASSISTANT_NAMES, MCW, ME, type AssistantMail, type PromptState } from "./assistant-types";
 import { fenceTracker } from "./markdown-fence";
 
 /**
@@ -44,11 +44,18 @@ export function extractPrompt(body: string): ExtractedPrompt {
   return { state: code ? "unclosed" : "missing" };
 }
 
+/** 우편이 바뀌었는지 가리는 값. */
+export const mailStamp = (mail: AssistantMail): string => `${mail.status}:${mail.updatedAt}`;
+
+export function senderLabel(from: string): string {
+  return ASSISTANT_NAMES[from] ?? (from === MCW ? "MCW" : from === ME ? "나" : from);
+}
+
 const urgency = (mail: AssistantMail) => (mail.priority?.toLowerCase() === "high" ? 0 : 1);
 
 /** 아직 할 일. 급한 것부터, 그다음 최근에 보낸 것부터. */
 export function pcJobs(mails: readonly AssistantMail[]): AssistantMail[] {
   return mails
-    .filter((mail) => mail.to === MCW && !mail.archived && mail.status !== "completed" && mail.status !== "archived")
+    .filter((mail) => mail.to === MCW && mail.status !== "completed" && mail.status !== "archived")
     .sort((left, right) => urgency(left) - urgency(right) || right.sentAt.localeCompare(left.sentAt));
 }

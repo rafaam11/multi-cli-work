@@ -37,7 +37,7 @@ describe("extractPrompt", () => {
 
 describe("pcJobs", () => {
   const mail = (file: string, patch: Partial<AssistantMail> = {}): AssistantMail => ({
-    file, archived: false, taskId: null, parentTask: null, from: "duet", to: "mcw", status: "pending", priority: null, title: file,
+    file, taskId: null, parentTask: null, from: "duet", to: "mcw", status: "pending", priority: null, title: file,
     sentAt: "2026-12-15T00:00:00.000Z", sentAtExact: true, updatedAt: "2026-12-15T00:00:00.000Z", sections: [], ...patch,
   });
 
@@ -53,7 +53,7 @@ describe("pcJobs", () => {
 
   it("leaves out finished and archived mail, and mail to anyone else", () => {
     const jobs = pcJobs([
-      mail("a", { status: "completed" }), mail("b", { status: "archived" }), mail("c", { archived: true }),
+      mail("a", { status: "completed" }), mail("b", { status: "archived" }),
       mail("d", { to: "duet" }), mail("e", { status: "blocked" }), mail("f", { status: "in_progress" }),
     ]);
     expect(jobs.map((job) => job.file)).toEqual(["e", "f"]);

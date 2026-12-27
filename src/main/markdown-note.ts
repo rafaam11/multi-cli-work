@@ -1,6 +1,6 @@
 import { fenceTracker } from "../shared/markdown-fence";
 
-/** Drive의 마크다운 노트(비서 우편, 시스템 지도)를 읽는 데 함께 쓰는 조각. */
+/** Drive의 마크다운 노트(비서 우편)를 읽는 데 쓰는 조각. */
 
 const MAX_LABEL_CHARS = 200;
 

@@ -108,8 +108,6 @@ import { duetNotificationText } from "./duet/duet-notify";
 import { duetFlowSummary } from "../shared/duet-types";
 import { resolveMailbox } from "./assistants/mailbox-path";
 import { MailboxReader } from "./assistants/mailbox-reader";
-import { MailboxWriter } from "./assistants/mailbox-writer";
-import { resolveSystemMap, SystemMapReader } from "./system-map/map-reader";
 import {
   addWorkspaceRoot,
   readWorkspaceRegistry,
@@ -1004,20 +1002,6 @@ export async function createDesktopRuntime(
     log: (message, error) => console.error(`[assistants] ${message}`, error ?? ""),
   });
   mailbox.start();
-  const mailboxWriter = new MailboxWriter({
-    snapshot: () => mailbox.snapshot(),
-    refresh: () => mailbox.refresh(),
-    log: (message) => console.error(`[assistants] ${message}`),
-  });
-  // 홈의 시스템 지도. 우편함처럼 이 창만 본다.
-  const systemMap = new SystemMapReader(() =>
-    resolveSystemMap({ env: process.env, isPackaged: app.isPackaged, driveRoot: pcRoots.info().effective.drive }),
-  );
-  const openWithOs = async (target: string | null, missing: string) => {
-    if (!target) throw new Error(missing);
-    const failure = await shell.openPath(target);
-    if (failure) throw new Error(failure);
-  };
   remoteFlow = new RemoteFlowFeed({
     source: {
       sessions: () => coordinator.list(),
@@ -1423,14 +1407,7 @@ export async function createDesktopRuntime(
     duet: { snapshot: () => duetWatcher.snapshot(), refresh: () => duetWatcher.runNow() },
     assistants: {
       snapshot: () => mailbox.snapshot(),
-      refresh: () => mailbox.refresh(),
-      open: (file) => openWithOs(mailbox.pathOf(file), "우편함에 없는 파일입니다"),
       prompt: (file) => mailbox.promptOf(file),
-      send: (input) => mailboxWriter.send(input),
-    },
-    systemMap: {
-      read: () => systemMap.read(),
-      open: (id) => openWithOs(systemMap.pathOf(id), "지도에 없는 노트입니다"),
     },
     remoteControl: { snapshot: () => remoteControl.snapshot() },
     harness,

@@ -9,8 +9,8 @@ import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOME_VIEW_KEY, HomeDashboard } from "./HomeDashboard";
-import { mail, ready } from "./orchestra/mail-fixture";
-import { resetAssistantSnapshot } from "./orchestra/use-assistants";
+import { mail, ready } from "./mail-fixture";
+import { resetAssistantSnapshot } from "./use-assistants";
 import { resetPcJobMarks } from "./use-pc-jobs";
 
 afterEach(() => {
@@ -189,7 +189,7 @@ describe("HomeDashboard", () => {
     const job = mail("홈 고치기", { from: "duet", to: "mcw", sentAt: "2026-12-01T00:00:00.000Z", job: { repo: null, prompt: "ready" } });
     const snapshot = ready([job, mail("막힌 우편", { status: "blocked" })]);
     Object.assign(window.multiCliWork, {
-      assistants: { snapshot: vi.fn(async () => snapshot), refresh: vi.fn(async () => snapshot), onChanged: vi.fn(() => () => undefined) },
+      assistants: { snapshot: vi.fn(async () => snapshot), onChanged: vi.fn(() => () => undefined) },
     });
     render(<HomeDashboard {...baseProps()} />);
     expect(await screen.findByRole("region", { name: "PC에서 할 일" })).toHaveTextContent("홈 고치기");

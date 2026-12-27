@@ -11,8 +11,6 @@ const baseEnv = Object.fromEntries(
 
 const now = new Date();
 const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-const mailText = (status: string, title: string, parent = "null") =>
-  `---\ntask_id: 1\nstatus: ${status}\npriority: normal\ncreated: ${today}\nparent_task: ${parent}\n---\n# ${title}\n\n## 요청 사항\n1. 가짜 우편함의 시험 일감\n`;
 
 /** 빌드된 앱을 임시 폴더로만 띄운다. */
 const launch = (root: string, overrides: Record<string, string>) =>
@@ -47,7 +45,7 @@ test("a prompt left for this PC is copied from the home exactly as it was writte
   await fs.writeFile(path.join(mailbox, file), text);
   await fs.writeFile(path.join(mailbox, `${today}-muse-to-mcw-블록-없음.md`), "---\nstatus: pending\n---\n# 실행 프롬프트\n글만 있다\n");
   await fs.writeFile(path.join(mailbox, `${today}-muse-to-pickle-남의-일.md`), text);
-  const app = await launch(root, { MULTI_CLI_WORK_ASSISTANT_MAILBOX: mailbox, MULTI_CLI_WORK_SYSTEM_MAP: path.join(root, "systems") });
+  const app = await launch(root, { MULTI_CLI_WORK_ASSISTANT_MAILBOX: mailbox });
   try {
     const page = await app.firstWindow();
     const errors: string[] = [];
