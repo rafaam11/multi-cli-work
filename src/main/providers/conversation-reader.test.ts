@@ -122,6 +122,12 @@ describe("Codex conversation", () => {
     expect(conversation.running).toMatchObject({ name: "exec" });
   });
 
+  it("shows the command itself when Codex wraps it in a script", () => {
+    const run = (input: string) => build([response({ type: "custom_tool_call", call_id: "c1", name: "exec", input })], "codex").running?.target;
+    expect(run('const result = await tools.exec_command({cmd:"echo \\"a\\"; npm test",yield_time_ms:10000}); text(result);')).toBe('echo "a"; npm test');
+    expect(run("const t = ALL_TOOLS.length")).toBe("const t = ALL_TOOLS.length");
+  });
+
   it("has nothing running after the turn ends", () => {
     const call = response({ type: "function_call", call_id: "c1", name: "shell", arguments: "{}" });
     expect(build([call, event({ type: "task_complete" })], "codex").running).toBeNull();

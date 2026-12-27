@@ -33,7 +33,7 @@ class AnswersTest {
     fun saysWhatHappenedInPlainWords() {
         assertEquals("보냈습니다", resultText(AnswerResult.Sent))
         assertEquals("그사이 바뀌었습니다 — 터미널에서 확인하세요", resultText(AnswerResult.Stale))
-        assertEquals("카드로 답할 수 없는 창입니다", resultText(AnswerResult.Unsupported))
+        assertEquals("여기서 답할 수 없는 창입니다 — 터미널에서 확인하세요", resultText(AnswerResult.Unsupported))
         assertEquals("넣지 못했습니다: pty gone", resultText(AnswerResult.Failed("pty gone")))
         assertEquals("넣지 못했습니다", resultText(AnswerResult.Failed(null)))
         assertEquals("들어갔는지 확인하지 못했습니다 — 터미널에서 확인하세요", resultText(AnswerResult.Unknown))

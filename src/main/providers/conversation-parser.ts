@@ -221,9 +221,22 @@ export class ConversationBuilder {
     const callId = string(payload.call_id);
     if (!callId) return;
     if (payload.type === "function_call" || payload.type === "custom_tool_call") {
-      this.startTool(callId, string(payload.name) ?? "도구", payload.arguments ?? payload.input, at);
+      const input = payload.arguments ?? payload.input;
+      this.startTool(callId, string(payload.name) ?? "도구", wrappedCommand(input) ?? input, at);
     } else if (payload.type === "local_shell_call") this.startTool(callId, "shell", payload.action, at);
     else if (payload.type === "function_call_output" || payload.type === "custom_tool_call_output") this.open.delete(callId);
+  }
+}
+
+/** Newer Codex runs shell commands from a script (`tools.exec_command({cmd:"npm test",…})`); the command is what says what it does. */
+function wrappedCommand(input: unknown): string | null {
+  if (typeof input !== "string") return null;
+  const literal = /\bexec_command\(\{\s*"?cmd"?\s*:\s*("(?:[^"\\]|\\.)*")/.exec(input)?.[1];
+  if (!literal) return null;
+  try {
+    return string(JSON.parse(literal));
+  } catch {
+    return null;
   }
 }
 
