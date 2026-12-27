@@ -149,16 +149,19 @@ fun Divider(vertical: Boolean) {
     Box(if (vertical) Modifier.width(1.dp).fillMaxHeight().background(Mcw.colors.line) else Modifier.height(1.dp).fillMaxWidth().background(Mcw.colors.line))
 }
 
-/** A 44dp header: title, then the screen's own actions, then the ⋯ menu. */
+/** A 44dp header: title, then the screen's own actions, then the ⋯ menu. [stacked] puts the subtitle under a long title. */
 @Composable
-fun ScreenHeader(title: String, subtitle: String? = null, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
+fun ScreenHeader(title: String, subtitle: String? = null, stacked: Boolean = false, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Row(
         Modifier.fillMaxWidth().height(McwSize.header).background(Mcw.colors.header).padding(start = if (onBack == null) 14.dp else 2.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (onBack != null) IconAction(McwIcons.Back, "뒤로", onBack)
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+        if (stacked) Column(Modifier.weight(1f)) {
+            Text(title, style = Mcw.type.panel, color = Mcw.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) Text(subtitle, style = Mcw.type.caption, color = Mcw.colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(title, style = Mcw.type.title, color = Mcw.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             if (subtitle != null) {
                 Spacer(Modifier.width(6.dp))

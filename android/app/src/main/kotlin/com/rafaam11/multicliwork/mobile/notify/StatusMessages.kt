@@ -9,11 +9,15 @@ import com.rafaam11.multicliwork.mobile.assistants.RemoteAssistantSnapshot
 import com.rafaam11.multicliwork.mobile.assistants.RemoteSendResult
 import com.rafaam11.multicliwork.mobile.assistants.SendMailOutcome
 import com.rafaam11.multicliwork.mobile.assistants.SendMailResult
+import com.rafaam11.multicliwork.mobile.remote.Conversation
 import com.rafaam11.multicliwork.mobile.remote.Pending
 import com.rafaam11.multicliwork.mobile.remote.PendingKind
 import com.rafaam11.multicliwork.mobile.remote.PendingUpdate
 import com.rafaam11.multicliwork.mobile.remote.Question
 import com.rafaam11.multicliwork.mobile.remote.QuestionOption
+import com.rafaam11.multicliwork.mobile.remote.RunningTool
+import com.rafaam11.multicliwork.mobile.remote.TalkItem
+import com.rafaam11.multicliwork.mobile.remote.ToolUse
 import com.rafaam11.multicliwork.mobile.remote.Turn
 import com.rafaam11.multicliwork.mobile.remote.TurnPreview
 import com.rafaam11.multicliwork.mobile.remote.TurnText
@@ -53,6 +57,8 @@ sealed interface StatusMessage {
     data class Removed(val sessionId: String) : StatusMessage
     /** turn 요청의 답(이름이 Turn 모델과 겹치지 않게). */
     data class TurnReply(val sessionId: String, val turn: Turn) : StatusMessage
+    /** 보고 있는 세션의 최근 대화(conversation-v1). 읽을 기록이 없으면 null. */
+    data class ConversationUpdate(val sessionId: String, val conversation: Conversation?) : StatusMessage
     /** 카드 답의 결과: sent·stale·unsupported·failed. */
     data class Answered(val requestId: String, val sessionId: String, val result: String, val message: String?) : StatusMessage
     /** 새 세션을 띄울 수 있는 폴더(id to 이름)와 에이전트(id to 이름). */
@@ -105,6 +111,7 @@ object StatusMessages {
                 val turn = value["turn"] as? JsonObject ?: return null
                 StatusMessage.TurnReply(sessionId, Turn(turnText(turn["prompt"]), turnText(turn["reply"])))
             }
+            "conversation" -> StatusMessage.ConversationUpdate(value.text("sessionId") ?: return null, (value["conversation"] as? JsonObject)?.let(::conversation))
             "answered" -> StatusMessage.Answered(
                 value.text("requestId") ?: return null, value.text("sessionId") ?: return null,
                 value.text("result") ?: return null, value.text("message"),
@@ -139,6 +146,26 @@ object StatusMessages {
     private fun turnText(element: JsonElement?): TurnText? {
         val value = element as? JsonObject ?: return null
         return TurnText(value.string("text") ?: return null, value.text("at") ?: return null, value.bool("truncated") == true)
+    }
+
+    private fun conversation(value: JsonObject): Conversation = Conversation(
+        items = (value["items"] as? JsonArray)?.mapNotNull { (it as? JsonObject)?.let(::talkItem) } ?: emptyList(),
+        running = (value["running"] as? JsonObject)?.let { running -> running.text("name")?.let { RunningTool(it, running.text("target"), running.text("at")) } },
+        more = value.bool("more") == true,
+    )
+
+    private fun talkItem(value: JsonObject): TalkItem? {
+        val id = value.text("id") ?: return null
+        return when (val role = value.text("role")) {
+            "user", "assistant" -> TalkItem.Said(id, role == "user", value.string("text") ?: return null, value.bool("truncated") == true)
+            "tools" -> {
+                val tools = (value["tools"] as? JsonArray)?.mapNotNull { raw ->
+                    (raw as? JsonObject)?.let { tool -> tool.text("name")?.let { ToolUse(it, tool.text("target")) } }
+                } ?: emptyList()
+                TalkItem.Tools(id, (value["count"] as? JsonPrimitive)?.intOrNull ?: tools.size, tools)
+            }
+            else -> null
+        }
     }
 
     /** 깨진 pending은 통째로 버린다 — 카드가 반쯤 읽은 창에 답하지 않게. */

@@ -5,14 +5,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -22,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -34,7 +35,6 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.rafaam11.multicliwork.mobile.AnswerState
@@ -42,77 +42,29 @@ import com.rafaam11.multicliwork.mobile.choiceDraftKey
 import com.rafaam11.multicliwork.mobile.notify.HostLink
 import com.rafaam11.multicliwork.mobile.notify.SessionSummary
 import com.rafaam11.multicliwork.mobile.remote.AnswerResult
-import com.rafaam11.multicliwork.mobile.remote.PendingKind
 import com.rafaam11.multicliwork.mobile.remote.Question
 import com.rafaam11.multicliwork.mobile.remote.WaitingItem
-import com.rafaam11.multicliwork.mobile.ui.StatusDot
-import com.rafaam11.multicliwork.mobile.ui.Tag
 import com.rafaam11.multicliwork.mobile.ui.cards.Answers
 import com.rafaam11.multicliwork.mobile.ui.cards.CardActions
 import com.rafaam11.multicliwork.mobile.ui.cards.ChoiceDraft
-import com.rafaam11.multicliwork.mobile.ui.cards.ago
 import com.rafaam11.multicliwork.mobile.ui.cards.cardActions
 import com.rafaam11.multicliwork.mobile.ui.cards.resultText
+import com.rafaam11.multicliwork.mobile.ui.read.Markdown
 import com.rafaam11.multicliwork.mobile.ui.theme.Mcw
 import com.rafaam11.multicliwork.mobile.ui.theme.McwIcons
 import com.rafaam11.multicliwork.mobile.ui.theme.McwSize
-import com.rafaam11.multicliwork.mobile.ui.theme.statusColor
 import kotlinx.serialization.json.JsonObject
 
-/** The word a card leads with: what the session waits for. */
-fun waitLabel(session: SessionSummary): String = when {
-    session.status == "awaiting-input" -> "입력"
-    session.pending?.kind == PendingKind.QUESTION -> "질문"
-    session.pending?.kind == PendingKind.PLAN -> "계획"
-    else -> "승인"
-}
-
 /**
- * One waiting session on 내 차례. Its buttons follow [cardActions]; anything a card cannot answer opens the
- * terminal. A sent answer shows its result in place of the buttons. Tapping the card's head opens the reading screen.
+ * A waiting session's buttons, or the result of the answer sent, fixed under the conversation. Its buttons follow
+ * [cardActions]; anything the phone cannot answer opens the terminal. A question's options are in the conversation
+ * itself ([QuestionBody]); only 보내기 is here.
  */
-@Composable
-fun WaitingCard(
-    item: WaitingItem,
-    nowMs: Long,
-    answer: AnswerState?,
-    choiceDrafts: Map<String, ChoiceDraft> = emptyMap(),
-    onChoiceDraft: (String, ChoiceDraft) -> Unit = { _, _ -> },
-    onSend: (JsonObject) -> Unit,
-    onOpen: () -> Unit,
-    onTerminal: () -> Unit,
-) {
-    val session = item.session
-    val actions = cardActions(session, item.host.capabilities)
-    val accent = statusColor(session.status)
-    Column(
-        Modifier.fillMaxWidth().background(Mcw.colors.surface, RoundedCornerShape(McwSize.cardRadius))
-            .border(1.dp, Mcw.colors.line, RoundedCornerShape(McwSize.cardRadius)),
-    ) {
-        Row(
-            Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "자세히", onClick = onOpen).padding(start = 12.dp, end = 12.dp, top = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            StatusDot(accent)
-            Text(waitLabel(session), style = Mcw.type.secondaryStrong, color = accent)
-            Text(session.projectName ?: session.label, style = Mcw.type.uiStrong, color = Mcw.colors.text, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Tag(item.host.name)
-            Text(ago(item.sinceMs.coerceAtMost(nowMs), nowMs), style = Mcw.type.caption, color = Mcw.colors.quiet)
-        }
-        Body(session, actions)
-        AnswerArea(item, answer, choiceDrafts, onChoiceDraft, onSend, onTerminal)
-    }
-}
-
-/** A waiting session's buttons, or the result of the answer sent. The card and the reading screen share it. */
 @Composable
 fun AnswerArea(
     item: WaitingItem,
     answer: AnswerState?,
     choiceDrafts: Map<String, ChoiceDraft> = emptyMap(),
-    onChoiceDraft: (String, ChoiceDraft) -> Unit = { _, _ -> },
     onSend: (JsonObject) -> Unit,
     onTerminal: () -> Unit,
 ) {
@@ -124,25 +76,8 @@ fun AnswerArea(
         else -> {
             if (answer?.result != null) Note(resultText(answer.result), Mcw.colors.amber)
             if (!online) Note("PC 연결 안 됨 — 다시 연결되면 답할 수 있습니다", Mcw.colors.quiet)
-            Buttons(item.host.hostId, item.session, actions, enabled = online, choiceDrafts = choiceDrafts, onChoiceDraft = onChoiceDraft, onSend = onSend, onTerminal = onTerminal)
+            Buttons(item.host.hostId, item.session, actions, enabled = online, choiceDrafts = choiceDrafts, onSend = onSend, onTerminal = onTerminal)
         }
-    }
-}
-
-@Composable
-private fun Body(session: SessionSummary, actions: CardActions) {
-    val pending = session.pending
-    when {
-        actions is CardActions.Choose -> Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            for (question in actions.questions.take(1)) Text(question.question, style = Mcw.type.ui, color = Mcw.colors.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (actions.questions.size > 1) Text("질문 ${actions.questions.size}개", style = Mcw.type.caption, color = Mcw.colors.quiet)
-        }
-        actions is CardActions.Plan -> Text(actions.plan.lines().filter { it.isNotBlank() }.take(6).joinToString("\n"), style = Mcw.type.secondary,
-            color = Mcw.colors.muted, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-        pending?.summary != null -> Code(pending.tool, pending.summary)
-        session.turn?.reply != null -> Text(session.turn.reply, style = Mcw.type.ui, color = Mcw.colors.muted, maxLines = 3,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
-        else -> Box(Modifier.height(6.dp))
     }
 }
 
@@ -150,7 +85,7 @@ private fun Body(session: SessionSummary, actions: CardActions) {
 fun Code(tool: String?, summary: String) {
     val amber = Mcw.colors.amber
     Box(
-        Modifier.padding(horizontal = 12.dp, vertical = 6.dp).fillMaxWidth().background(Mcw.colors.bg, RoundedCornerShape(6.dp))
+        Modifier.fillMaxWidth().background(Mcw.colors.sidebar, RoundedCornerShape(6.dp))
             .border(1.dp, Mcw.colors.line, RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 7.dp),
     ) {
         Text(
@@ -158,7 +93,7 @@ fun Code(tool: String?, summary: String) {
                 if (tool != null) withStyle(SpanStyle(color = amber, fontWeight = FontWeight.SemiBold)) { append("$tool ") }
                 append(summary)
             },
-            style = Mcw.type.mono, color = Mcw.colors.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = Mcw.type.mono, color = Mcw.colors.text,
         )
     }
 }
@@ -175,7 +110,6 @@ private fun Buttons(
     actions: CardActions,
     enabled: Boolean,
     choiceDrafts: Map<String, ChoiceDraft>,
-    onChoiceDraft: (String, ChoiceDraft) -> Unit,
     onSend: (JsonObject) -> Unit,
     onTerminal: () -> Unit,
 ) {
@@ -185,7 +119,16 @@ private fun Buttons(
             CardButton("거절", enabled = enabled, modifier = Modifier.weight(1f)) { onSend(Answers.permission(session, actions.pendingId, approve = false)) }
             TerminalButton(onTerminal)
         }
-        is CardActions.Choose -> ChoosePanel(hostId, session, actions, enabled, choiceDrafts, onChoiceDraft, onSend, onTerminal)
+        // Options are picked first and sent with 보내기: a mistaken tap must not answer the dialog.
+        is CardActions.Choose -> {
+            val draft = choiceDraft(hostId, session, actions, choiceDrafts)
+            ButtonRow {
+                CardButton("보내기", primary = true, enabled = enabled && draft.complete, modifier = Modifier.weight(1f)) {
+                    onSend(Answers.choose(session, actions.pendingId, draft.choices()))
+                }
+                TerminalButton(onTerminal)
+            }
+        }
         is CardActions.Plan -> PlanPanel(session, actions, enabled, onSend, onTerminal)
         CardActions.Reply -> ReplyRow(enabled, onTerminal) { onSend(Answers.reply(session, it)) }
         CardActions.TerminalOnly -> ButtonRow {
@@ -195,62 +138,50 @@ private fun Buttons(
     }
 }
 
-/** Options are picked first and sent with 보내기: a mistaken tap must not answer the dialog. */
+private fun choiceDraft(hostId: String, session: SessionSummary, actions: CardActions.Choose, drafts: Map<String, ChoiceDraft>): ChoiceDraft =
+    drafts[choiceDraftKey(hostId, session.id, actions.pendingId)]?.takeIf { it.questions == actions.questions } ?: ChoiceDraft.start(actions.questions)
+
+/** The questions in full with their options to pick. Where the phone cannot answer, they are only to read. */
 @Composable
-private fun ChoosePanel(
-    hostId: String,
-    session: SessionSummary,
-    actions: CardActions.Choose,
-    enabled: Boolean,
-    choiceDrafts: Map<String, ChoiceDraft>,
-    onChoiceDraft: (String, ChoiceDraft) -> Unit,
-    onSend: (JsonObject) -> Unit,
-    onTerminal: () -> Unit,
-) {
-    val draftKey = choiceDraftKey(hostId, session.id, actions.pendingId)
-    val saved = choiceDrafts[draftKey]?.takeIf { it.questions == actions.questions }
-    var localDraft by remember(draftKey) { mutableStateOf(saved ?: ChoiceDraft.start(actions.questions)) }
-    val draft = saved ?: localDraft
-    val updateDraft: (ChoiceDraft) -> Unit = { next ->
-        localDraft = next
-        onChoiceDraft(draftKey, next)
-    }
-    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        actions.questions.forEachIndexed { index, question ->
-            if (actions.questions.size > 1) Text("${index + 1}. ${question.question}", style = Mcw.type.secondaryStrong, color = Mcw.colors.text)
-            QuestionOptions(question, draft, index, enabled, updateDraft)
+fun QuestionBody(item: WaitingItem, answer: AnswerState?, choiceDrafts: Map<String, ChoiceDraft>, onChoiceDraft: (String, ChoiceDraft) -> Unit) {
+    val session = item.session
+    val actions = cardActions(session, item.host.capabilities) as? CardActions.Choose
+    val questions = session.pending?.questions ?: return
+    val draft = actions?.let { choiceDraft(item.host.hostId, session, it, choiceDrafts) } ?: ChoiceDraft.start(questions)
+    val enabled = actions != null && item.host.link == HostLink.State.OPEN && answer?.sending != true && answer?.result != AnswerResult.Sent
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        questions.forEachIndexed { index, question ->
+            Markdown(if (questions.size > 1) "**${index + 1}/${questions.size}** ${question.question}" else question.question, Modifier.padding(top = if (index > 0) 8.dp else 0.dp))
+            if (question.multiSelect) Text("여러 개를 고를 수 있습니다", style = Mcw.type.caption, color = Mcw.colors.quiet)
+            QuestionOptions(question, draft, index, enabled, answerable = actions != null) { next ->
+                if (actions != null) onChoiceDraft(choiceDraftKey(item.host.hostId, session.id, actions.pendingId), next)
+            }
         }
-    }
-    ButtonRow {
-        CardButton("보내기", primary = true, enabled = enabled && draft.complete, modifier = Modifier.weight(1f)) {
-            onSend(Answers.choose(session, actions.pendingId, draft.choices()))
-        }
-        TerminalButton(onTerminal)
     }
 }
 
 @Composable
-private fun QuestionOptions(question: Question, draft: ChoiceDraft, index: Int, enabled: Boolean, onChange: (ChoiceDraft) -> Unit) {
+private fun QuestionOptions(question: Question, draft: ChoiceDraft, index: Int, enabled: Boolean, answerable: Boolean, onChange: (ChoiceDraft) -> Unit) {
     question.options.forEachIndexed { optionIndex, option ->
         val number = optionIndex + 1
         val picked = number in draft.picks(index)
         Row(
-            Modifier.fillMaxWidth().height(40.dp)
+            Modifier.fillMaxWidth().heightIn(min = 40.dp)
                 .background(if (picked) Mcw.colors.hover else Color.Transparent, RoundedCornerShape(McwSize.buttonRadius))
                 .border(1.dp, if (picked) Mcw.colors.accent else Mcw.colors.line, RoundedCornerShape(McwSize.buttonRadius))
-                .clickable(enabled = enabled, role = if (question.multiSelect) Role.Checkbox else Role.RadioButton) { onChange(draft.toggle(index, number)) }
-                .padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                .selectable(picked, enabled = enabled, role = if (question.multiSelect) Role.Checkbox else Role.RadioButton) { onChange(draft.toggle(index, number)) }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
         ) {
-            Text(if (question.multiSelect) (if (picked) "☑" else "☐") else "$number", style = Mcw.type.secondaryStrong, color = Mcw.colors.muted)
-            Text(option.label, style = Mcw.type.ui, color = Mcw.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (option.description.isNotBlank()) {
-                Text(option.description, style = Mcw.type.caption, color = Mcw.colors.quiet, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (question.multiSelect) (if (picked) "☑" else "☐") else (if (picked) "●" else "○"), style = Mcw.type.uiStrong,
+                color = if (picked) Mcw.colors.accent else Mcw.colors.muted)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(option.label, style = Mcw.type.uiStrong, color = Mcw.colors.text)
+                if (option.description.isNotBlank()) Text(option.description, style = Mcw.type.ui, color = Mcw.colors.muted)
             }
         }
     }
-    if (!question.multiSelect) {
+    if (answerable && !question.multiSelect) {
         LineField(draft.text(index) ?: "", placeholder = "직접 입력…", enabled = enabled, modifier = Modifier.fillMaxWidth()) { onChange(draft.setText(index, it)) }
     }
 }
@@ -260,13 +191,18 @@ private fun PlanPanel(session: SessionSummary, actions: CardActions.Plan, enable
     var changing by rememberSaveable(actions.pendingId) { mutableStateOf(false) }
     var text by rememberSaveable(actions.pendingId) { mutableStateOf("") }
     if (!changing) {
-        ButtonRow {
+        val approve: @Composable RowScope.() -> Unit = {
             CardButton("승인하고 진행", primary = true, enabled = enabled, modifier = Modifier.weight(1f)) { onSend(Answers.plan(session, actions.pendingId, 1, null)) }
             CardButton("편집은 확인하며", enabled = enabled, modifier = Modifier.weight(1f)) { onSend(Answers.plan(session, actions.pendingId, 2, null)) }
         }
-        ButtonRow {
-            CardButton("고칠 점 말하기…", enabled = enabled, modifier = Modifier.weight(1f)) { changing = true }
+        val other: @Composable RowScope.() -> Unit = {
+            CardButton("고칠 점…", enabled = enabled, modifier = Modifier.weight(0.8f)) { changing = true }
             TerminalButton(onTerminal)
+        }
+        // One row where it fits: the closed fold is short, and the plan needs the height.
+        BoxWithConstraints {
+            if (maxWidth >= 420.dp) ButtonRow { approve(); other() }
+            else Column { ButtonRow { approve() }; ButtonRow { other() } }
         }
     } else {
         ButtonRow {
@@ -294,7 +230,7 @@ private fun ReplyRow(enabled: Boolean, onTerminal: () -> Unit, onSend: (String) 
 
 @Composable
 private fun ButtonRow(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
 @Composable
@@ -312,7 +248,7 @@ fun CardButton(label: String, primary: Boolean = false, enabled: Boolean = true,
     Box(
         modifier.height(McwSize.button).background(background, RoundedCornerShape(McwSize.buttonRadius))
             .border(1.dp, if (primary && enabled) Mcw.colors.accent else Mcw.colors.lineStrong, RoundedCornerShape(McwSize.buttonRadius))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick).padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Text(label, style = Mcw.type.uiStrong, color = content, maxLines = 1) }
 }
@@ -345,21 +281,4 @@ fun LineField(value: String, placeholder: String, enabled: Boolean, modifier: Mo
             }
         },
     )
-}
-
-/** A recently answered session that no longer waits, so the result stays in sight a while. */
-@Composable
-fun AnsweredRow(state: AnswerState) {
-    Row(
-        Modifier.fillMaxWidth().background(Mcw.colors.surface, RoundedCornerShape(McwSize.cardRadius))
-            .border(1.dp, Mcw.colors.line, RoundedCornerShape(McwSize.cardRadius)).padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(state.title, style = Mcw.type.uiStrong, color = Mcw.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        Tag(state.hostName)
-        Box(Modifier.width(4.dp))
-        Text(state.result?.let(::resultText) ?: "", style = Mcw.type.secondaryStrong,
-            color = if (state.result == AnswerResult.Sent) Mcw.colors.green else Mcw.colors.amber, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
 }

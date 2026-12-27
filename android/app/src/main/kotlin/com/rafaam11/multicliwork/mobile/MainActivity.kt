@@ -157,6 +157,12 @@ class MainActivity : ComponentActivity() {
                     MoreMenu(board.hosts, onPcs = { app.nav.open(Route.Pcs) }, onOldScreen = { startActivity(SessionActivity.intent(this, it)) })
                 }
                 val selected = (route as? Route.Read)?.let { it.hostId to it.sessionId }
+                // 대화는 화면에 보이는 동안만 받는다. 알림 서비스가 연결을 쥐고 있어도 앱을 나가면 끊는다.
+                val conversation by connections.conversations.view.collectAsState()
+                DisposableEffect(selected, uiStarted) {
+                    if (uiStarted) selected?.let { (hostId, sessionId) -> connections.conversations.open(hostId, sessionId) }
+                    onDispose { selected?.let { (hostId, sessionId) -> connections.conversations.close(hostId, sessionId) } }
+                }
                 AppScaffold(
                     nav = app.nav,
                     waitingCount = board.waiting().size,
@@ -167,12 +173,9 @@ class MainActivity : ComponentActivity() {
                                 hostFilter = filter,
                                 onFilter = { app.hostFilter.value = it },
                                 answers = answers,
-                                choiceDrafts = choiceDrafts,
-                                onChoiceDraft = app::updateChoiceDraft,
                                 nowMs = nowMs,
-                                onSend = { item, body -> app.answer(connections, item, body) },
+                                selected = selected,
                                 onOpen = { app.nav.open(Route.Read(it.host.hostId, it.session.id)) },
-                                onTerminal = { app.nav.open(Route.Terminal(it.host.hostId, it.session.id)) },
                                 menu = menu,
                             )
                             AppTab.SESSIONS -> SessionsScreen(
@@ -232,6 +235,8 @@ class MainActivity : ComponentActivity() {
                                 hostId = layer.hostId,
                                 sessionId = layer.sessionId,
                                 requests = connections.requests,
+                                conversation = conversation?.takeIf { it.hostId == layer.hostId && it.sessionId == layer.sessionId },
+                                nowMs = nowMs,
                                 answers = answers,
                                 choiceDrafts = choiceDrafts,
                                 onChoiceDraft = app::updateChoiceDraft,

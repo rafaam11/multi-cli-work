@@ -96,7 +96,7 @@ object SessionBoard {
                 waitingSinceMs = view.waitingSinceMs - message.sessionId,
             )
             is StatusMessage.Seen -> live.copy(sessions = view.sessions.map { if (it.id == message.sessionId) it.copy(attention = message.attention) else it })
-            is StatusMessage.TurnReply, is StatusMessage.Answered, is StatusMessage.Catalog, is StatusMessage.Started,
+            is StatusMessage.TurnReply, is StatusMessage.ConversationUpdate, is StatusMessage.Answered, is StatusMessage.Catalog, is StatusMessage.Started,
             is StatusMessage.Assistants, is StatusMessage.AssistantsSent, is StatusMessage.Error -> live
         }
     }

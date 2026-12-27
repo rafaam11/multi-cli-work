@@ -53,6 +53,7 @@ class Connections(
     private val state = MutableStateFlow(SessionBoard.withHosts(Board(emptyList()), hosts(), cache.load()))
     val board: StateFlow<Board> = state
     val requests = Requests({ hostId, message -> send(hostId, message) }, scheduler, newId)
+    val conversations = ConversationWatch({ state.value.host(it)?.capabilities ?: emptySet() }, { hostId, message -> send(hostId, message) })
     val assistants = AssistantFeed({ state.value.hosts }, { hostId, message -> send(hostId, message) }, scheduler, newId)
 
     private val listener = object : HostLink.Listener {
@@ -76,8 +77,10 @@ class Connections(
                 is StatusMessage.Welcome -> {
                     publishLinks()
                     requests.reconnected(host.hostId)
+                    conversations.onWelcome(host.hostId)
                     assistants.onWelcome(host.hostId, message.capabilities)
                 }
+                is StatusMessage.ConversationUpdate -> conversations.received(host.hostId, message)
                 is StatusMessage.Assistants -> assistants.onSnapshot(host.hostId, message.snapshot)
                 is StatusMessage.AssistantsSent -> assistants.onSentResult(host.hostId, message.requestId, message.result)
                 else -> Unit
