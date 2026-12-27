@@ -1314,6 +1314,11 @@ export class TerminalCoordinator {
     this.stopPollingIfIdle();
   }
 
+  /** Where the session's CLI said it keeps the current conversation, if its hook has reported it since launch. */
+  transcriptPath(sessionId: string): string | undefined {
+    return this.transcriptPaths.get(sessionId);
+  }
+
   /** The session's stored scrollback as plain text, for export: escapes stripped, lines kept. */
   async logText(sessionId: string): Promise<string> {
     if (!this.views.has(sessionId)) throw new Error(`Unknown terminal session: ${sessionId}`);

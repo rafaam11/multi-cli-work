@@ -1,8 +1,6 @@
 package com.rafaam11.multicliwork.mobile
 
 import android.Manifest
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -18,7 +16,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -27,17 +24,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
-import com.rafaam11.multicliwork.mobile.assistants.NEW_ROOM
 import com.rafaam11.multicliwork.mobile.data.Host
 import com.rafaam11.multicliwork.mobile.data.NotifySettings
 import com.rafaam11.multicliwork.mobile.notify.Notifications
 import com.rafaam11.multicliwork.mobile.notify.StatusService
 import com.rafaam11.multicliwork.mobile.ui.AppScaffold
 import com.rafaam11.multicliwork.mobile.ui.MoreMenu
-import com.rafaam11.multicliwork.mobile.ui.assistants.AssistantsScreen
-import com.rafaam11.multicliwork.mobile.ui.assistants.ComposeScreen
-import com.rafaam11.multicliwork.mobile.ui.assistants.MailDetailScreen
-import com.rafaam11.multicliwork.mobile.ui.assistants.RoomScreen
 import com.rafaam11.multicliwork.mobile.ui.flow.FlowScreen
 import com.rafaam11.multicliwork.mobile.ui.read.ReadScreen
 import com.rafaam11.multicliwork.mobile.ui.terminal.TerminalScreen
@@ -81,11 +73,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        connections.assistants.onSent = { draftKey, _ ->
-            if (draftKey == NEW_ROOM && app.nav.route.value is Route.AssistantCompose) {
-                app.nav.back()
-            }
-        }
         // 터미널 페이지가 화면을 돌려주면(세션이 사라짐) 탭으로, PC가 이 폰을 해제하면 그 PC를 지운다.
         // 화면에 없는 PC의 페이지가 알려 오면 무시한다 — 열려 있는 다른 화면을 닫지 않게.
         val showing = { hostId: String -> (app.nav.route.value as? Route.Terminal)?.hostId == hostId }
@@ -135,18 +122,6 @@ class MainActivity : ComponentActivity() {
                 val answers by app.answers.collectAsState()
                 val choiceDrafts by app.choiceDrafts.collectAsState()
                 val newSession by app.newSessionOpen.collectAsState()
-                val assistantFeed by connections.assistants.feed.collectAsState()
-                val assistantCompose by connections.assistants.compose.collectAsState()
-                val wantsAssistants = uiStarted && (
-                    app.nav.tab == AppTab.ASSISTANTS ||
-                        route is Route.AssistantRoom ||
-                        route is Route.AssistantMail ||
-                        route is Route.AssistantCompose
-                    )
-                DisposableEffect(wantsAssistants) {
-                    if (wantsAssistants) connections.assistants.acquire("ui")
-                    onDispose { if (wantsAssistants) connections.assistants.release("ui") }
-                }
                 val nowMs by produceState(System.currentTimeMillis()) {
                     while (true) {
                         delay(30_000)
@@ -157,6 +132,12 @@ class MainActivity : ComponentActivity() {
                     MoreMenu(board.hosts, onPcs = { app.nav.open(Route.Pcs) }, onOldScreen = { startActivity(SessionActivity.intent(this, it)) })
                 }
                 val selected = (route as? Route.Read)?.let { it.hostId to it.sessionId }
+                // 대화는 화면에 보이는 동안만 받는다. 알림 서비스가 연결을 쥐고 있어도 앱을 나가면 끊는다.
+                val conversation by connections.conversations.view.collectAsState()
+                DisposableEffect(selected, uiStarted) {
+                    if (uiStarted) selected?.let { (hostId, sessionId) -> connections.conversations.open(hostId, sessionId) }
+                    onDispose { selected?.let { (hostId, sessionId) -> connections.conversations.close(hostId, sessionId) } }
+                }
                 AppScaffold(
                     nav = app.nav,
                     waitingCount = board.waiting().size,
@@ -167,12 +148,9 @@ class MainActivity : ComponentActivity() {
                                 hostFilter = filter,
                                 onFilter = { app.hostFilter.value = it },
                                 answers = answers,
-                                choiceDrafts = choiceDrafts,
-                                onChoiceDraft = app::updateChoiceDraft,
                                 nowMs = nowMs,
-                                onSend = { item, body -> app.answer(connections, item, body) },
+                                selected = selected,
                                 onOpen = { app.nav.open(Route.Read(it.host.hostId, it.session.id)) },
-                                onTerminal = { app.nav.open(Route.Terminal(it.host.hostId, it.session.id)) },
                                 menu = menu,
                             )
                             AppTab.SESSIONS -> SessionsScreen(
@@ -184,19 +162,6 @@ class MainActivity : ComponentActivity() {
                                 selected = selected,
                                 onOpen = { hostId, sessionId -> app.nav.open(Route.Read(hostId, sessionId)) },
                                 onNew = { app.newSessionOpen.value = true },
-                                menu = menu,
-                            )
-                            AppTab.ASSISTANTS -> AssistantsScreen(
-                                feed = assistantFeed,
-                                compose = assistantCompose,
-                                nowMs = nowMs,
-                                selectedRoomId = (route as? Route.AssistantRoom)?.roomId,
-                                selectedMailFile = (route as? Route.AssistantMail)?.file,
-                                onCompose = { app.nav.open(Route.AssistantCompose) },
-                                onOpenRoom = { app.nav.open(Route.AssistantRoom(it)) },
-                                onOpenMail = { app.nav.open(Route.AssistantMail(it, fromRoomId = null)) },
-                                onToggleGroup = connections.assistants::toggleGroup,
-                                onCopy = ::copyToClipboard,
                                 menu = menu,
                             )
                             AppTab.FLOW -> FlowScreen(
@@ -232,6 +197,8 @@ class MainActivity : ComponentActivity() {
                                 hostId = layer.hostId,
                                 sessionId = layer.sessionId,
                                 requests = connections.requests,
+                                conversation = conversation?.takeIf { it.hostId == layer.hostId && it.sessionId == layer.sessionId },
+                                nowMs = nowMs,
                                 answers = answers,
                                 choiceDrafts = choiceDrafts,
                                 onChoiceDraft = app::updateChoiceDraft,
@@ -242,35 +209,6 @@ class MainActivity : ComponentActivity() {
                                 onSend = { item, body -> app.answer(connections, item, body) },
                             )
                             is Route.Terminal -> TerminalScreen(hosts.firstOrNull { it.hostId == layer.hostId }, layer.sessionId, terminals)
-                            is Route.AssistantRoom -> RoomScreen(
-                                roomId = layer.roomId,
-                                feed = assistantFeed,
-                                compose = assistantCompose,
-                                nowMs = nowMs,
-                                wide = wide,
-                                onBack = { app.nav.back() },
-                                onStartRoomDraft = connections.assistants::startRoomDraft,
-                                onEdit = { transform -> connections.assistants.editDraft(layer.roomId, transform) },
-                                onSend = { connections.assistants.sendDraft(layer.roomId) },
-                                onOpenMail = { file -> app.nav.open(Route.AssistantMail(file, fromRoomId = layer.roomId)) },
-                                onCopy = ::copyToClipboard,
-                            )
-                            is Route.AssistantMail -> MailDetailScreen(
-                                file = layer.file,
-                                fromRoomId = layer.fromRoomId,
-                                feed = assistantFeed,
-                                nowMs = nowMs,
-                                wide = wide,
-                                onBack = { app.nav.back() },
-                            )
-                            is Route.AssistantCompose -> ComposeScreen(
-                                feed = assistantFeed,
-                                compose = assistantCompose,
-                                wide = wide,
-                                onBack = { app.nav.back() },
-                                onEdit = { transform -> connections.assistants.editDraft(NEW_ROOM, transform) },
-                                onSend = { connections.assistants.sendDraft(NEW_ROOM) },
-                            )
                             is Route.Tab -> Unit
                         }
                     },
@@ -317,12 +255,6 @@ class MainActivity : ComponentActivity() {
         uiStarted = false
         connections.release("ui")
         super.onStop()
-    }
-
-    private fun copyToClipboard(text: String) {
-        val clipboard = getSystemService(ClipboardManager::class.java)
-        clipboard?.setPrimaryClip(ClipData.newPlainText("mcw-assistant", text))
-        Toast.makeText(this, "문구를 복사했습니다", Toast.LENGTH_SHORT).show()
     }
 
     override fun onResume() {

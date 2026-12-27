@@ -298,7 +298,6 @@ function createApi(options?: {
   const listeners = new Set<(event: TerminalEvent) => void>();
   const attentionListeners = new Set<(unread: Record<string, "input" | "approval">) => void>();
   const navigationListeners = new Set<(sessionId: string) => void>();
-  const assistantMailListeners = new Set<(file: string) => void>();
   const shelfMoveListeners = new Set<(sessionId: string, shelf: "active" | "hidden") => void>();
   const windowStateListeners = new Set<(state: WindowChromeState) => void>();
   const workspaceListeners = new Set<() => void>();
@@ -473,15 +472,11 @@ function createApi(options?: {
     },
     assistants: {
       snapshot: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
-      refresh: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
       prompt: vi.fn(async () => ""),
-      open: vi.fn(async () => undefined),
-      send: vi.fn(async () => ({ group: "20261216-153012", results: [] })),
       chooseFolder: vi.fn(async () => undefined),
       clearFolder: vi.fn(async () => undefined),
       onChanged: vi.fn(() => () => undefined),
     },
-    systemMap: { read: vi.fn(async () => ({ state: "missing" as const, nodes: [] })), open: vi.fn(async () => undefined) },
     remoteControl: {
       snapshot: vi.fn(async () => ({ servers: [] })),
       onChanged: vi.fn(() => () => undefined),
@@ -611,10 +606,6 @@ function createApi(options?: {
       }),
     },
     navigation: {
-      onAssistantMailRequested: vi.fn((listener) => {
-        assistantMailListeners.add(listener);
-        return () => assistantMailListeners.delete(listener);
-      }),
       onSessionRequested: vi.fn((listener) => {
         navigationListeners.add(listener);
         return () => navigationListeners.delete(listener);
@@ -740,9 +731,6 @@ function createApi(options?: {
     },
     requestSession(sessionId: string) {
       for (const listener of navigationListeners) listener(sessionId);
-    },
-    requestAssistantMail(file: string) {
-      for (const listener of assistantMailListeners) listener(file);
     },
     requestShelfMove(sessionId: string, shelf: "active" | "hidden") {
       for (const listener of shelfMoveListeners) listener(sessionId, shelf);
@@ -2008,7 +1996,7 @@ describe("folder workspace", () => {
       updatedAt: now,
       sections: [],
     };
-    harness.api.assistants.snapshot = vi.fn(async () => ({ state: "ready" as const, folder: "D:/mail", writable: true, checkedAt: now, mails: [stuck], broken: 0 }));
+    harness.api.assistants.snapshot = vi.fn(async () => ({ state: "ready" as const, folder: "D:/mail", checkedAt: now, mails: [stuck], broken: 0 }));
     window.multiCliWork = harness.api;
     render(<App />);
     fireEvent.click(await screen.findByRole("button", { name: "Atlas 폴더 선택" }));

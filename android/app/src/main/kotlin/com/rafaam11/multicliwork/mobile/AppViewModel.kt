@@ -50,7 +50,7 @@ class AppViewModel : ViewModel() {
     fun answer(connections: Connections, item: WaitingItem, body: JsonObject) {
         val key = answerKey(item.host.hostId, item.session.id, item.session.attention?.generation)
         if (answerStates.value[key]?.sending == true) return
-        val title = item.session.projectName ?: item.session.label
+        val title = item.session.label
         val hostId = item.host.hostId
         answerStates.update { it + (key to AnswerState(item.host.name, title, sending = true, result = null, atMs = System.currentTimeMillis(), hostId = hostId)) }
         viewModelScope.launch {

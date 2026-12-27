@@ -66,8 +66,8 @@ class StatusTracker(private val ledger: AttentionLedger = AttentionLedger(Memory
                 sessions = sessions.map { if (it.id == message.sessionId) it.copy(status = "exited") else it }
             }
             // 알림과 상관없는 메시지 — 화면이 쓴다.
-            is StatusMessage.Welcome, is StatusMessage.TurnReply, is StatusMessage.Answered, is StatusMessage.Catalog,
-            is StatusMessage.Started, is StatusMessage.Assistants, is StatusMessage.AssistantsSent, is StatusMessage.Error -> Unit
+            is StatusMessage.Welcome, is StatusMessage.TurnReply, is StatusMessage.ConversationUpdate, is StatusMessage.Answered, is StatusMessage.Catalog,
+            is StatusMessage.Started, is StatusMessage.Error -> Unit
         }
         return null
     }

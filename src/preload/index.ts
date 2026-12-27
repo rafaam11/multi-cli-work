@@ -248,11 +248,6 @@ const api: MultiCliWorkApi = {
       ipcRenderer.on("navigation:session-requested", handler);
       return () => ipcRenderer.removeListener("navigation:session-requested", handler);
     },
-    onAssistantMailRequested(listener) {
-      const handler = (_event: Electron.IpcRendererEvent, request: { file: string }) => listener(request.file);
-      ipcRenderer.on("navigation:assistant-mail-requested", handler);
-      return () => ipcRenderer.removeListener("navigation:assistant-mail-requested", handler);
-    },
     onShelfMoveRequested(listener) {
       const handler = (_event: Electron.IpcRendererEvent, request: { sessionId: string; shelf: RemoteShelf }) =>
         listener(request.sessionId, request.shelf);
@@ -325,10 +320,7 @@ const api: MultiCliWorkApi = {
   },
   assistants: {
     snapshot: () => ipcRenderer.invoke("assistants:snapshot"),
-    refresh: () => ipcRenderer.invoke("assistants:refresh"),
-    open: (file) => ipcRenderer.invoke("assistants:open", file),
     prompt: (file) => ipcRenderer.invoke("assistants:prompt", file),
-    send: (input) => ipcRenderer.invoke("assistants:send", input),
     chooseFolder: () => ipcRenderer.invoke("assistants:choose-folder"),
     clearFolder: () => ipcRenderer.invoke("assistants:clear-folder"),
     onChanged(listener) {
@@ -336,10 +328,6 @@ const api: MultiCliWorkApi = {
       ipcRenderer.on("assistants:changed", handler);
       return () => ipcRenderer.removeListener("assistants:changed", handler);
     },
-  },
-  systemMap: {
-    read: () => ipcRenderer.invoke("system-map:read"),
-    open: (id) => ipcRenderer.invoke("system-map:open", id),
   },
   remoteControl: {
     snapshot: () => ipcRenderer.invoke("remote-control:snapshot"),

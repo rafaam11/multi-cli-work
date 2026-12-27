@@ -18,7 +18,7 @@ import { ControlOverview } from "./ControlOverview";
 import { CrossPcCard } from "./CrossPcCard";
 import { claimBadge, latestClaim } from "./cross-pc-model";
 import { LiveFlowView } from "./flow/LiveFlowView";
-import { useAssistantSnapshot } from "./orchestra/use-assistants";
+import { useAssistantSnapshot } from "./use-assistants";
 import { recentProjects } from "./recent-folders";
 import { TagChips } from "./TagChips";
 import { useResumeClaims } from "./use-resume-claims";

@@ -108,8 +108,6 @@ import { duetNotificationText } from "./duet/duet-notify";
 import { duetFlowSummary } from "../shared/duet-types";
 import { resolveMailbox } from "./assistants/mailbox-path";
 import { MailboxReader } from "./assistants/mailbox-reader";
-import { MailboxWriter } from "./assistants/mailbox-writer";
-import { resolveSystemMap, SystemMapReader } from "./system-map/map-reader";
 import {
   addWorkspaceRoot,
   readWorkspaceRegistry,
@@ -164,6 +162,8 @@ import { RemoteDeviceStore } from "./remote/device-store";
 import { PairingCodes } from "./remote/pairing-codes";
 import { RemoteSessionHub, toRemoteTurn } from "./remote/remote-session-hub";
 import { PendingRequests } from "./remote/pending-requests";
+import { RemoteConversationFeed } from "./remote/remote-conversation-feed";
+import { ConversationReader } from "./providers/conversation-reader";
 import { FLOW_BOARD_LIMIT, RemoteFlowFeed } from "./remote/remote-flow-feed";
 import type { RemoteMirror } from "../shared/remote-types";
 import { readShellArtifact } from "./remote/shell-artifact";
@@ -1002,20 +1002,6 @@ export async function createDesktopRuntime(
     log: (message, error) => console.error(`[assistants] ${message}`, error ?? ""),
   });
   mailbox.start();
-  const mailboxWriter = new MailboxWriter({
-    snapshot: () => mailbox.snapshot(),
-    refresh: () => mailbox.refresh(),
-    log: (message) => console.error(`[assistants] ${message}`),
-  });
-  // 홈의 시스템 지도. 우편함처럼 이 창만 본다.
-  const systemMap = new SystemMapReader(() =>
-    resolveSystemMap({ env: process.env, isPackaged: app.isPackaged, driveRoot: pcRoots.info().effective.drive }),
-  );
-  const openWithOs = async (target: string | null, missing: string) => {
-    if (!target) throw new Error(missing);
-    const failure = await shell.openPath(target);
-    if (failure) throw new Error(failure);
-  };
   remoteFlow = new RemoteFlowFeed({
     source: {
       sessions: () => coordinator.list(),
@@ -1046,8 +1032,34 @@ export async function createDesktopRuntime(
     if (event.type !== "data") remoteFlow?.notify();
     if (event.type === "removed") pendingRequests.forget(event.sessionId);
   });
+  const conversations = new RemoteConversationFeed(
+    (sessionId) => {
+      const readers = { claude: new ConversationReader("claude"), codex: new ConversationReader("codex") };
+      return async () => {
+        const session = coordinator.list().find((candidate) => candidate.id === sessionId);
+        const titleSource = session && agentMap.get(session.kind)?.titleSource;
+        if (!session || (titleSource !== "claude-transcript" && titleSource !== "codex-transcript")) return null;
+        const reported = coordinator.transcriptPath(sessionId);
+        if (titleSource === "codex-transcript") return reported ? readers.codex.read(reported) : null;
+        // 앱을 다시 켠 뒤에는 훅이 아직 경로를 알리지 않았을 수 있다. Claude는 대화 id로 찾을 수 있다.
+        const transcript =
+          reported ??
+          (session.providerConversationId
+            ? await findClaudeTranscript(
+                defaultTranscriptIo,
+                claudeProjectsDirectory ?? path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects"),
+                session.cwd,
+                session.providerConversationId,
+              )
+            : null);
+        return transcript ? readers.claude.read(transcript) : null;
+      };
+    },
+    (message, error) => console.error(`[remote] ${message}`, error),
+  );
   const remoteHub = new RemoteSessionHub({
     flow: remoteFlow,
+    conversations,
     answers: {},
     attention: new MobileAttentionStore(path.join(userData, "mobile-attention.json")),
     gateway: {
@@ -1395,14 +1407,7 @@ export async function createDesktopRuntime(
     duet: { snapshot: () => duetWatcher.snapshot(), refresh: () => duetWatcher.runNow() },
     assistants: {
       snapshot: () => mailbox.snapshot(),
-      refresh: () => mailbox.refresh(),
-      open: (file) => openWithOs(mailbox.pathOf(file), "우편함에 없는 파일입니다"),
       prompt: (file) => mailbox.promptOf(file),
-      send: (input) => mailboxWriter.send(input),
-    },
-    systemMap: {
-      read: () => systemMap.read(),
-      open: (id) => openWithOs(systemMap.pathOf(id), "지도에 없는 노트입니다"),
     },
     remoteControl: { snapshot: () => remoteControl.snapshot() },
     harness,

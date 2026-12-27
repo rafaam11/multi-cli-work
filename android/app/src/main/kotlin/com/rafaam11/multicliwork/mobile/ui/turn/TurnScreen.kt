@@ -1,9 +1,7 @@
 package com.rafaam11.multicliwork.mobile.ui.turn
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,14 +19,12 @@ import com.rafaam11.multicliwork.mobile.remote.Board
 import com.rafaam11.multicliwork.mobile.remote.WaitingItem
 import com.rafaam11.multicliwork.mobile.ui.HostFilterChip
 import com.rafaam11.multicliwork.mobile.ui.ScreenHeader
-import com.rafaam11.multicliwork.mobile.ui.cards.ChoiceDraft
 import com.rafaam11.multicliwork.mobile.ui.linkText
 import com.rafaam11.multicliwork.mobile.ui.theme.Mcw
-import kotlinx.serialization.json.JsonObject
 
 /**
- * 내 차례: every PC's sessions waiting for approval or input, longest waiting first, each a card that can answer.
- * PCs that are not connected say so at the top; their last cards stay, with the buttons off.
+ * 내 차례: every PC's sessions waiting for approval or input, longest waiting first, two lines each.
+ * Answering happens in the conversation a row opens. PCs that are not connected say so at the top; their last rows stay.
  */
 @Composable
 fun TurnScreen(
@@ -36,12 +32,9 @@ fun TurnScreen(
     hostFilter: String?,
     onFilter: (String?) -> Unit,
     answers: Map<String, AnswerState>,
-    choiceDrafts: Map<String, ChoiceDraft> = emptyMap(),
-    onChoiceDraft: (String, ChoiceDraft) -> Unit = { _, _ -> },
     nowMs: Long,
-    onSend: (WaitingItem, JsonObject) -> Unit,
+    selected: Pair<String, String>?,
     onOpen: (WaitingItem) -> Unit,
-    onTerminal: (WaitingItem) -> Unit,
     menu: @Composable () -> Unit,
 ) {
     val waiting = board.waiting(hostFilter)
@@ -57,13 +50,13 @@ fun TurnScreen(
             Empty("PC가 없습니다 — ⋯ 메뉴의 PC 관리에서 추가하세요")
             return@Column
         }
-        LazyColumn(contentPadding = PaddingValues(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize()) {
             items(offline, key = { "offline/${it.hostId}" }) { host ->
-                Text("${host.name} · ${linkText(host)}", style = Mcw.type.secondary, color = Mcw.colors.quiet, modifier = Modifier.padding(horizontal = 4.dp))
+                Text("${host.name} · ${linkText(host)}", style = Mcw.type.secondary, color = Mcw.colors.quiet, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
             }
             items(waiting, key = { "${it.host.hostId}/${it.session.id}" }) { item ->
                 val key = answerKey(item.host.hostId, item.session.id, item.session.attention?.generation)
-                WaitingCard(item, nowMs, answers[key], choiceDrafts, onChoiceDraft, onSend = { onSend(item, it) }, onOpen = { onOpen(item) }, onTerminal = { onTerminal(item) })
+                WaitingRow(item, nowMs, answers[key], selected == item.host.hostId to item.session.id) { onOpen(item) }
             }
             items(answered, key = { it.key }) { AnsweredRow(it.state) }
             if (waiting.isEmpty() && answered.isEmpty()) item { Empty("지금 답할 일이 없습니다") }

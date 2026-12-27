@@ -5,8 +5,6 @@ import { App } from "./App";
 import { applyStoredTheme } from "./theme";
 import "./theme-colors.css";
 import "./index.css";
-import "./orchestra/orchestra.css";
-import "./system-map/system-map.css";
 
 applyStoredTheme();
 

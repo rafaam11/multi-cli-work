@@ -2,7 +2,7 @@ import type { AssistantMail, PromptState } from "@shared/assistant-types";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HomePcJobs } from "./HomePcJobs";
-import { mail } from "./orchestra/mail-fixture";
+import { mail } from "./mail-fixture";
 import { PC_JOBS_KEY, resetPcJobMarks } from "./use-pc-jobs";
 
 const prompt = vi.fn<(file: string) => Promise<string>>();
@@ -27,7 +27,7 @@ const click = async (name: string) => act(async () => void fireEvent.click(butto
 
 describe("HomePcJobs", () => {
   it("draws nothing without a job", () => {
-    render(<HomePcJobs mails={[mail("남의 일"), job("끝난 일", { status: "completed" }), job("보관", { archived: true })]} />);
+    render(<HomePcJobs mails={[mail("남의 일"), job("끝난 일", { status: "completed" })]} />);
     expect(section()).toBeNull();
   });
 

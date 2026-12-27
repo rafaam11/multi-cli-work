@@ -142,6 +142,7 @@ try {
         $clean = [regex]::Replace($text, $hidden, ' ')
         if ($clean.Length -le $limit) { return $clean }
         $cut = $limit; if ([char]::IsHighSurrogate($clean[$cut - 1])) { $cut-- }
+        $payload.pendingTruncated = $true
         return $clean.Substring(0, $cut)
       }
       $hidden = '[\x00-\x1f\x7f-\x9f\u2028\u2029\p{Cf}]'
@@ -153,12 +154,12 @@ try {
           $options = New-Object System.Collections.ArrayList
           foreach ($o in @($q.options | Select-Object -First 4)) {
             if (-not ($o -is [System.Management.Automation.PSCustomObject]) -or -not ($o.label -is [string])) { $valid = $false; break }
-            [void]$options.Add([ordered]@{ label = (Clip-Hidden $o.label 120 $hidden); description = (Clip-Hidden ([string]$o.description) 300 $hidden) })
+            [void]$options.Add([ordered]@{ label = (Clip-Hidden $o.label 300 $hidden); description = (Clip-Hidden ([string]$o.description) 1000 $hidden) })
           }
           if (-not $valid) { break }
           if ($q.options.Count -gt 4) { $payload.pendingTruncated = $true }
           $multiSelect = ($q.multiSelect -is [bool]) -and $q.multiSelect
-          [void]$questions.Add([ordered]@{ question = (Clip-Hidden $q.question 300 $hidden); header = (Clip-Hidden ([string]$q.header) 60 $hidden); multiSelect = $multiSelect; options = $options.ToArray() })
+          [void]$questions.Add([ordered]@{ question = (Clip-Hidden $q.question 2000 $hidden); header = (Clip-Hidden ([string]$q.header) 60 $hidden); multiSelect = $multiSelect; options = $options.ToArray() })
         }
         if ($valid) {
           $payload.pendingQuestions = $questions.ToArray()
@@ -362,6 +363,10 @@ try:
             # A question or plan dialog: what it asks, so a phone card can show it and answer it by number.
             def _hidden(text, keep=""):
                 return "".join(" " if c not in keep and (ord(c) < 0x20 or 0x7f <= ord(c) <= 0x9f or c in "\u2028\u2029" or unicodedata.category(c) == "Cf") else c for c in text)
+            def _shown(text, limit):
+                shown, was_cut = _cut(text, limit)
+                if was_cut: payload["pendingTruncated"] = True
+                return shown
             def _cut(text, limit):
                 units = text.encode("utf-16-le", "surrogatepass")
                 if len(units) <= limit * 2: return text, False
@@ -380,12 +385,12 @@ try:
                         if not isinstance(o, dict) or not isinstance(o.get("label"), str):
                             options = None
                             break
-                        options.append({"label": _cut(_hidden(o["label"]), 120)[0], "description": _cut(_hidden(str(o.get("description") or "")), 300)[0]})
+                        options.append({"label": _shown(_hidden(o["label"]), 300), "description": _shown(_hidden(str(o.get("description") or "")), 1000)})
                     if options is None:
                         kept = None
                         break
                     if len(q["options"]) > 4: payload["pendingTruncated"] = True
-                    kept.append({"question": _cut(_hidden(q["question"]), 300)[0], "header": _cut(_hidden(str(q.get("header") or "")), 60)[0], "multiSelect": q.get("multiSelect") is True, "options": options})
+                    kept.append({"question": _shown(_hidden(q["question"]), 2000), "header": _shown(_hidden(str(q.get("header") or "")), 60), "multiSelect": q.get("multiSelect") is True, "options": options})
                 if kept:
                     payload["pendingQuestions"] = kept
                     if len(questions) > 4: payload["pendingTruncated"] = True

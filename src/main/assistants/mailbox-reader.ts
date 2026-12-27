@@ -1,13 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { RELAY_RULES_FILE } from "../../shared/assistant-compose";
-import { keepsArchived, RECENT_DAYS, ROOM_DAYS } from "../../shared/assistant-rooms";
-import { EMPTY_ASSISTANT_SNAPSHOT, MCW, ME, type AssistantMail, type AssistantSnapshot } from "../../shared/assistant-types";
+import { EMPTY_ASSISTANT_SNAPSHOT, MCW, type AssistantMail, type AssistantSnapshot } from "../../shared/assistant-types";
 import { extractPrompt, PROMPT_PROBLEM } from "../../shared/pc-jobs";
 import { splitNote } from "../markdown-note";
 import { parseMail, parseMailName } from "./mail-parse";
 
-/** 끝난 우편이 옮겨지는 하위 폴더. */
+/** 끝난 우편이 옮겨지는 하위 폴더. 그 안의 우편은 읽지 않는다. */
 export const ARCHIVE_FOLDER = "아카이브";
 export const MAILBOX_INTERVAL_MS = 60_000;
 const MAX_FILE_BYTES = 256 * 1024;
@@ -18,7 +16,7 @@ export interface MailboxReaderOptions {
   enabled(): boolean;
   /** 지금의 우편함 폴더. 못 찾으면 null. */
   resolve(): Promise<string | null>;
-  onChange(snapshot: AssistantSnapshot, previous: AssistantSnapshot): void;
+  onChange(snapshot: AssistantSnapshot): void;
   intervalMs?: number;
   now?(): Date;
   readFile?(target: string): Promise<string>;
@@ -32,16 +30,10 @@ interface CachedMail {
 
 interface Listed {
   file: string;
-  archived: boolean;
   target: string;
 }
 
-/** 비서들의 우편함인지. Drive를 거친 한글 이름은 조합형일 수 있어 맞춰서 비교한다. */
-export function hasRelayRules(files: readonly string[]): boolean {
-  return files.some((file) => file.normalize("NFC") === RELAY_RULES_FILE);
-}
-
-/** 우편함을 주기적으로 읽어 스냅샷 하나로 들고 있는다. 리더는 읽기만 한다. 새 우편은 `MailboxWriter`가 쓴다. */
+/** 우편함을 주기적으로 읽어 스냅샷 하나로 들고 있는다. 폴더에는 아무것도 쓰지 않는다. */
 export class MailboxReader {
   private readonly now: () => Date;
   private readonly readFile: (target: string) => Promise<string>;
@@ -95,7 +87,7 @@ export class MailboxReader {
   pathOf(file: string): string | null {
     const mail = this.current.mails.find((candidate) => candidate.file === file);
     if (!mail || !this.current.folder) return null;
-    return path.join(this.current.folder, ...(mail.archived ? [ARCHIVE_FOLDER] : []), mail.file);
+    return path.join(this.current.folder, mail.file);
   }
 
   /**
@@ -115,7 +107,7 @@ export class MailboxReader {
     const stat = await fs.stat(target).catch(unreadable);
     if (stat.size > MAX_FILE_BYTES) throw new Error("우편이 너무 큽니다. 파일을 직접 여세요");
     const text = await this.readFile(target).catch(unreadable);
-    const mail = parseMail({ file, archived: known.archived, text, birthtime: stat.birthtime, mtime: stat.mtime });
+    const mail = parseMail({ file, text, birthtime: stat.birthtime, mtime: stat.mtime });
     if (mail?.to !== MCW) throw new Error(NOT_A_JOB);
     const prompt = extractPrompt(splitNote(text).body);
     if (prompt.state !== "ready") throw new Error(PROMPT_PROBLEM[prompt.state]);
@@ -137,9 +129,8 @@ export class MailboxReader {
       const changed =
         this.current.checkedAt === null ||
         JSON.stringify({ ...next, checkedAt: null }) !== JSON.stringify({ ...this.current, checkedAt: null });
-      const previous = this.current;
       this.current = next;
-      if (changed) this.options.onChange(next, previous);
+      if (changed) this.options.onChange(next);
     } catch (error) {
       this.log("reading the mailbox failed", error);
     } finally {
@@ -172,7 +163,7 @@ export class MailboxReader {
 
     const next = new Map<string, CachedMail>();
     let broken = 0;
-    for (const item of listed.items) {
+    for (const item of listed) {
       const previous = this.cache.get(item.target);
       const read = await this.readOne(item, previous);
       if (read) next.set(item.target, read);
@@ -180,32 +171,23 @@ export class MailboxReader {
     }
     this.cache = next;
     const mails = [...next.values()].map((cached) => cached.mail).sort((a, b) => a.file.localeCompare(b.file));
-    return { state: "ready", folder, writable: listed.writable, checkedAt, mails, broken };
+    return { state: "ready", folder, checkedAt, mails, broken };
   }
 
-  /** 우편 이름의 파일만. 폴더를 열 수 없으면 null. 같은 이름이 보관 폴더에도 있으면 옮겨진 것으로 본다. */
-  private async list(folder: string): Promise<{ items: Listed[]; writable: boolean } | null> {
-    const now = this.now().getTime();
+  /** 우편 이름의 파일만. 폴더를 열 수 없으면 null. 같은 이름이 보관 폴더에도 있으면 끝나서 옮겨진 것으로 본다. */
+  private async list(folder: string): Promise<Listed[] | null> {
     let inbox: string[];
     try {
       inbox = await fs.readdir(folder);
     } catch {
       return null;
     }
-    const archive = await fs.readdir(path.join(folder, ARCHIVE_FOLDER)).catch((): string[] => []);
-    const found = new Map<string, Listed>();
-    for (const file of inbox) {
-      if (parseMailName(file)) found.set(file, { file, archived: false, target: path.join(folder, file) });
-    }
-    for (const file of archive) {
-      const name = parseMailName(file);
-      if (!name) continue;
-      const mine = name.from === ME || name.to === ME;
-      if (!keepsArchived(file, mine ? ROOM_DAYS : RECENT_DAYS, now)) found.delete(file);
-      else found.set(file, { file, archived: true, target: path.join(folder, ARCHIVE_FOLDER, file) });
-    }
-    const items = [...found.values()].sort((a, b) => b.file.localeCompare(a.file)).slice(0, MAX_FILES);
-    return { items, writable: hasRelayRules(inbox) };
+    const archive = new Set(await fs.readdir(path.join(folder, ARCHIVE_FOLDER)).catch((): string[] => []));
+    return inbox
+      .filter((file) => parseMailName(file) && !archive.has(file))
+      .sort((a, b) => b.localeCompare(a))
+      .slice(0, MAX_FILES)
+      .map((file) => ({ file, target: path.join(folder, file) }));
   }
 
   private async readOne(item: Listed, previous: CachedMail | undefined): Promise<CachedMail | null> {
@@ -216,7 +198,6 @@ export class MailboxReader {
       if (!stat.isFile() || stat.size > MAX_FILE_BYTES) return previous ?? null;
       const mail = parseMail({
         file: item.file,
-        archived: item.archived,
         text: await this.readFile(item.target),
         birthtime: stat.birthtime,
         mtime: stat.mtime,

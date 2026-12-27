@@ -207,22 +207,8 @@ export interface WorktreeGateway {
 
 export interface AssistantsGateway {
   snapshot(): import("../shared/assistant-types").AssistantSnapshot;
-  refresh(): Promise<import("../shared/assistant-types").AssistantSnapshot>;
-  /** 마지막 스냅샷에 있는 우편 파일 하나를 OS 기본 앱으로 연다. */
-  open(file: string): Promise<void>;
   /** 마지막 스냅샷에 있는 "PC에서 할 일" 우편의 프롬프트 전문. */
   prompt(file: string): Promise<string>;
-  /** 받는 비서마다 새 우편 하나를 우편함에 만든다. */
-  send(
-    input: import("../shared/assistant-compose").SendMailInput,
-  ): Promise<import("../shared/assistant-compose").SendMailOutcome>;
-}
-
-export interface SystemMapGateway {
-  /** 노트를 지금 읽는다. */
-  read(): Promise<import("../shared/system-map-types").SystemMapSnapshot>;
-  /** 마지막으로 읽은 지도에 있는 노트 하나를 OS 기본 앱으로 연다. */
-  open(id: string): Promise<void>;
 }
 
 export interface UsageGateway {
@@ -405,8 +391,6 @@ export interface MainIpcDependencies {
   };
   /** 비서 우편함. 없으면 꺼진 빈 스냅샷. */
   assistants?: AssistantsGateway;
-  /** 시스템 지도. 없으면 찾지 못한 것으로 답한다. */
-  systemMap?: SystemMapGateway;
   /** `claude remote-control` 서버 상태. 없으면 빈 스냅샷. */
   remoteControl?: { snapshot(): import("../shared/remote-control-types").RemoteControlSnapshot };
   windowControls: WindowControlsGateway;

@@ -375,18 +375,6 @@ button:focus-visible {
   background: var(--surface-accent);
 }
 
-.title-bar-home-count {
-  min-width: 16px;
-  padding: 0 5px;
-  border-radius: 8px;
-  color: var(--on-warning);
-  background: var(--amber);
-  font: var(--type-caption-semibold);
-  font-variant-numeric: tabular-nums;
-  line-height: 16px;
-  text-align: center;
-}
-
 .title-bar-menu-anchor {
   position: relative;
   display: flex;

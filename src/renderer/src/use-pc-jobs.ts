@@ -1,5 +1,5 @@
-import { mailStamp } from "@shared/assistant-attention";
 import type { AssistantMail } from "@shared/assistant-types";
+import { mailStamp } from "@shared/pc-jobs";
 import { useSyncExternalStore } from "react";
 
 export const PC_JOBS_KEY = "mcw.pc-jobs";

@@ -8,8 +8,6 @@ interface TitleBarProps {
   /** 홈 대시보드가 열려 있다. */
   isHome: boolean;
   onOpenHome(): void;
-  /** 홈에서 내가 볼 비서 일감 수. 0이면 숫자를 달지 않는다. */
-  homeCount?: number;
   menus: TitleBarMenu[];
   onAction(id: string): void;
   /** The 업무 프로젝트 the command centre names, when the open folder belongs to one. */
@@ -32,7 +30,6 @@ const ATTENTION_MARK: Record<SessionAttention, { mark: string; label: string }> 
 export function TitleBar({
   isHome,
   onOpenHome,
-  homeCount = 0,
   menus,
   onAction,
   workProjectName,
@@ -195,11 +192,10 @@ export function TitleBar({
           className="title-bar-home"
           onClick={onOpenHome}
           aria-current={isHome ? "page" : undefined}
-          aria-label={homeCount > 0 ? `홈 대시보드 열기 (내가 볼 일감 ${homeCount}개)` : "홈 대시보드 열기"}
+          aria-label="홈 대시보드 열기"
         >
           <House size={14} aria-hidden="true" />
           홈
-          {homeCount > 0 ? <span className="title-bar-home-count">{homeCount}</span> : null}
         </button>
         <div className="title-bar-menus" role="menubar" ref={menuBar} onKeyDown={handleKeyDown}>
           {menus.map((menu) =>

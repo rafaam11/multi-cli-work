@@ -35,7 +35,7 @@ object Answers {
 fun resultText(result: AnswerResult): String = when (result) {
     AnswerResult.Sent -> "보냈습니다"
     AnswerResult.Stale -> "그사이 바뀌었습니다 — 터미널에서 확인하세요"
-    AnswerResult.Unsupported -> "카드로 답할 수 없는 창입니다"
+    AnswerResult.Unsupported -> "여기서 답할 수 없는 창입니다 — 터미널에서 확인하세요"
     is AnswerResult.Failed -> if (result.message.isNullOrBlank()) "넣지 못했습니다" else "넣지 못했습니다: ${result.message}"
     AnswerResult.Unknown -> "들어갔는지 확인하지 못했습니다 — 터미널에서 확인하세요"
 }

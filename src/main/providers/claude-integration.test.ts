@@ -384,13 +384,24 @@ ${options.marker === false ? "" : LINEAR_RECORD_MARKER}
     }, 20_000);
 
     it("keeps four questions, cuts long labels and says when it dropped some", async () => {
-      const question = (i: number) => ({ question: `Q${i}`, header: "H", multiSelect: true, options: [{ label: "x".repeat(130), description: "d" }, { label: "y", description: "" }] });
+      const question = (i: number) => ({ question: `Q${i}`, header: "H", multiSelect: true, options: [{ label: "x".repeat(310), description: "d" }, { label: "y", description: "" }] });
       const status = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: { questions: [1, 2, 3, 4, 5].map(question) } });
       expect(status.pendingQuestions).toHaveLength(4);
-      expect(status.pendingQuestions[0].options[0].label).toBe("x".repeat(120));
+      expect(status.pendingQuestions[0].options[0].label).toBe("x".repeat(300));
       expect(status.pendingQuestions[0].multiSelect).toBe(true);
       expect(status.pendingTruncated).toBe(true);
     }, 20_000);
+
+    it("keeps a long question whole, and says so when even that is cut", async () => {
+      const ask = (question: string, description = "") => ({ hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: { questions: [{ question, header: "H", multiSelect: false, options: [{ label: "a", description }] }] } });
+      const whole = await statusOf(ask("가".repeat(2000), "나".repeat(1000)));
+      expect(whole.pendingQuestions[0].question).toBe("가".repeat(2000));
+      expect(whole.pendingQuestions[0].options[0].description).toBe("나".repeat(1000));
+      expect(whole).not.toHaveProperty("pendingTruncated");
+      const cut = await statusOf(ask("가".repeat(2001)));
+      expect(cut.pendingQuestions[0].question).toHaveLength(2000);
+      expect(cut.pendingTruncated).toBe(true);
+    }, 40_000);
 
     it("leaves out a question dialog whose input is broken", async () => {
       const status = await statusOf({ hook_event_name: "PermissionRequest", tool_name: "AskUserQuestion", tool_input: { questions: "nope" } });

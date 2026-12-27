@@ -15,7 +15,6 @@ import {
   agentId,
   integer,
   followUpInput,
-  sendMailInput,
   slotViewsInput,
   validateBoardPostInput,
   validateCreateInput,
@@ -59,7 +58,6 @@ import type { WorkProjectRole } from "../shared/work-project-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
 import { emptyDriveStatus } from "../shared/cross-pc-types";
 import { EMPTY_ASSISTANT_SNAPSHOT } from "../shared/assistant-types";
-import { MISSING_SYSTEM_MAP } from "../shared/system-map-types";
 import { EMPTY_DUET_SNAPSHOT } from "../shared/duet-types";
 import { EMPTY_REMOTE_CONTROL_SNAPSHOT } from "../shared/remote-control-types";
 import {
@@ -806,22 +804,11 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("duet:snapshot", () => dependencies.duet?.snapshot() ?? EMPTY_DUET_SNAPSHOT);
   ipc.handle("duet:refresh", () => dependencies.duet?.refresh() ?? EMPTY_DUET_SNAPSHOT);
   ipc.handle("assistants:snapshot", () => dependencies.assistants?.snapshot() ?? EMPTY_ASSISTANT_SNAPSHOT);
-  ipc.handle("assistants:refresh", () => dependencies.assistants?.refresh() ?? EMPTY_ASSISTANT_SNAPSHOT);
-  // 렌더러는 파일 이름만 넘긴다. 게이트웨이가 마지막 스냅샷에 있는 우편만 연다.
-  ipc.handle("assistants:open", (_event, file: unknown) => {
-    const name = nonEmptyString(file, "Mail file");
-    return dependencies.assistants?.open(name);
-  });
-  // 이것도 이름만 받는다. 이 앱 앞으로 온 우편이 아니면 게이트웨이가 거절한다.
+  // 렌더러는 파일 이름만 넘긴다. 마지막 스냅샷에 없거나 이 앱 앞으로 온 우편이 아니면 게이트웨이가 거절한다.
   ipc.handle("assistants:prompt", (_event, file: unknown) => {
     const name = nonEmptyString(file, "Mail file");
     if (!dependencies.assistants) throw new Error("우편함이 연결되지 않았습니다.");
     return dependencies.assistants.prompt(name);
-  });
-  ipc.handle("assistants:send", (_event, input: unknown) => {
-    const mail = sendMailInput(input);
-    if (!dependencies.assistants) throw new Error("우편함이 연결되지 않았습니다.");
-    return dependencies.assistants.send(mail);
   });
   ipc.handle("assistants:choose-folder", async () => {
     const chosen = await dependencies.chooseDirectory(dependencies.pcRoots.info().effective.drive ?? undefined);
@@ -829,11 +816,6 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   });
   ipc.handle("assistants:clear-folder", async () => {
     await dependencies.settings.update({ general: { assistantMailboxDir: null } });
-  });
-  ipc.handle("system-map:read", () => dependencies.systemMap?.read() ?? MISSING_SYSTEM_MAP);
-  ipc.handle("system-map:open", (_event, id: unknown) => {
-    const name = nonEmptyString(id, "System note");
-    return dependencies.systemMap?.open(name);
   });
   ipc.handle("remote-control:snapshot", () => dependencies.remoteControl?.snapshot() ?? EMPTY_REMOTE_CONTROL_SNAPSHOT);
   ipc.handle("handoff:local", () => dependencies.handoff?.local() ?? emptyLocalHandoffSnapshot());

@@ -1,12 +1,10 @@
-import { mailStamp } from "@shared/assistant-attention";
 import type { AssistantMail } from "@shared/assistant-types";
-import { pcJobs, PROMPT_PROBLEM } from "@shared/pc-jobs";
+import { mailStamp, pcJobs, PROMPT_PROBLEM, senderLabel } from "@shared/pc-jobs";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useState } from "react";
 import { errorMessage } from "./ipc-error";
-import { personLabel } from "./orchestra/orchestra-model";
-import { useNow } from "./orchestra/use-assistants";
 import { relativeTime } from "./session-labels";
+import { useNow } from "./use-assistants";
 import { markOf, markPcJob, usePcJobMarks } from "./use-pc-jobs";
 
 const COPIED_MS = 3_000;
@@ -131,7 +129,7 @@ function PcJobRow({ mail, copied, now, onDone }: { mail: AssistantMail; copied: 
           {mail.title}
         </span>
         <span className="home-pc-job-meta">
-          {[personLabel(mail.from), mail.job?.repo, relativeTime(mail.sentAt, now)].filter(Boolean).join(" · ")}
+          {[senderLabel(mail.from), mail.job?.repo, relativeTime(mail.sentAt, now)].filter(Boolean).join(" · ")}
         </span>
       </button>
       {problem ? <span className="home-pc-job-problem">{problem}</span> : null}

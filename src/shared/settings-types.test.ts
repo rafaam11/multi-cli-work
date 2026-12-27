@@ -27,19 +27,6 @@ describe("parseSettings", () => {
     expect(parseSettings({ general: { assistantMailboxDir: 3 } }).general.assistantMailboxDir).toBeNull();
   });
 
-  it("비서에게 답할 때 여는 주소는 https만 받고, 비운 것은 비운 채로 둔다", () => {
-    const links = (assistantReplyLinks: unknown) => parseSettings({ general: { assistantReplyLinks } }).general.assistantReplyLinks;
-    expect(links({ pickle: "https://example.com/room", duet: null })).toEqual({
-      pickle: "https://example.com/room",
-      muse: null,
-      duet: null,
-      dots: "https://chatgpt.com/dots",
-    });
-    for (const unsafe of ["javascript:alert(1)", "http://example.com", "file:///C:/x", "https://id:pw@example.com", 3]) {
-      expect(links({ duet: unsafe }).duet).toBeNull();
-    }
-  });
-
   it("빈 입력을 기본값으로 채운다 — settings.json 없는 기동은 오늘의 앱과 같다", () => {
     expect(parseSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings({})).toEqual(DEFAULT_SETTINGS);
@@ -72,11 +59,9 @@ describe("parseSettings", () => {
       duetWatchMinutes: 5,
       assistantMailbox: true,
       assistantMailboxDir: null,
-      assistantReplyLinks: { pickle: null, muse: null, duet: "https://claude.ai/duet", dots: "https://chatgpt.com/dots" },
     });
     expect(DEFAULT_SETTINGS.notifications).toEqual({
       desktop: true,
-      assistantMail: true,
       statuses: { "awaiting-input": true, "awaiting-approval": true, exited: false, error: false },
       quietHours: { enabled: false, start: "22:00", end: "08:00" },
       snoozedUntil: null,
