@@ -11,7 +11,7 @@ import {
   type LocalSessionRecord,
 } from "../../shared/handoff-types";
 import type { TerminalEvent } from "../../shared/terminal-types";
-import { writeFileAtomic } from "./atomic-write";
+import { writeFileAtomic } from "../storage/atomic-write";
 import { readGitContext } from "./git-context";
 import { buildSessionRecord, hasTurns } from "./session-snapshot";
 import { TURN_FILE_PATTERN, cleanupTurns, readTurns } from "./turn-store";

@@ -1,8 +1,6 @@
 import type { BoardMessage } from "@shared/board-types";
-import { emptyDriveStatus, type DriveStatus } from "@shared/cross-pc-types";
 import type { LocalSessionRecord } from "@shared/handoff-types";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage } from "../ipc-error";
 import { latestJkMessageBySession } from "./flow-model";
 
 /**
@@ -91,39 +89,6 @@ export function useFlowBoard(
   }, [projectKey]);
 
   return latest;
-}
-
-/** 이 PC의 Drive 발행 상태. 발행 시각이 앞으로 나아가면 `onPublished`를 부른다(처음 읽은 값은 제외). */
-export function useFlowDriveStatus(onPublished: () => void): DriveStatus {
-  const [status, setStatus] = useState<DriveStatus>(emptyDriveStatus);
-  const onPublishedRef = useRef(onPublished);
-  onPublishedRef.current = onPublished;
-  useEffect(() => {
-    const handoff = window.multiCliWork?.handoff;
-    if (!handoff?.driveStatus) return undefined;
-    let active = true;
-    let previous: string | null | undefined;
-    const load = (): void => {
-      void handoff
-        .driveStatus()
-        .then((next) => {
-          if (!active) return;
-          if (previous !== undefined && next.lastPublishedAt && next.lastPublishedAt !== previous) {
-            onPublishedRef.current();
-          }
-          previous = next.lastPublishedAt;
-          setStatus(next);
-        })
-        .catch(() => undefined);
-    };
-    load();
-    const unsubscribe = handoff.onDriveStatusChanged(load);
-    return () => {
-      active = false;
-      unsubscribe();
-    };
-  }, []);
-  return status;
 }
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";

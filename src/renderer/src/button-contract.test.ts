@@ -33,7 +33,6 @@ const STYLING_PARENTS = [
   "tree-controls",
   // List rows.
   "activity-timeline",
-  "cross-pc-panel-others",
   "flow-detail-sessions",
   "new-session-row-actions",
   "prompt-library-list",

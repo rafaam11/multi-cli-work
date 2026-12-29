@@ -29,7 +29,6 @@ import { notificationsMuted, type AppSettings, type AppSettingsPatch, type Notif
 import { agentsById, readAgentRegistry } from "./agents/agent-registry";
 import { openAgentRegistryForEditing } from "./agents/agent-registry-file";
 import { createRetryableDisposer, createShutdownStage } from "./runtime-disposal";
-import { CrossPcService } from "./handoff/cross-pc-service";
 import { APP_STATE_DIR } from "./harness/config";
 import { HarnessService } from "./harness/harness-service";
 import { QmdService } from "./harness/services/qmd-service";
@@ -37,7 +36,6 @@ import type { HarnessEvent } from "../shared/harness/harness-view-types";
 import { installProgress } from "./harness/install/session";
 import { harnessResourcesDir } from "./harness/paths";
 import { pcInstallContext } from "./harness/pc-context";
-import { ResumeService } from "./handoff/resume-service";
 import { createSettingsService, type SettingsService } from "./settings/settings-store";
 import {
   CONTROL_ENDPOINT_ENV,
@@ -172,7 +170,7 @@ import { readCodexUsage } from "./usage/codex-usage";
 import { readAgyUsage } from "./usage/agy-usage";
 import { USAGE_PROVIDER_NAMES } from "../shared/usage-types";
 import { HandoffService } from "./handoff/handoff-service";
-import { emptyDriveStatus } from "../shared/cross-pc-types";
+import { DriveBase } from "./harness/drive-base";
 import { parseUsageSnapshot, UsageService, type ClaudeReading } from "./usage/usage-service";
 import { aggregateTaskbarProgress, type TaskbarProgress } from "./window-progress";
 import { PcRootsProvider } from "./settings/pc-roots";
@@ -591,12 +589,10 @@ export async function createDesktopRuntime(
   if (controlServer) sessionEnvironment[CONTROL_ENDPOINT_ENV] = controlServer.endpoint;
   await coordinator.initialize();
 
-  // Created after remoteDevices; HandoffService changes and the shutdown stage reach it through this binding.
-  let crossPc: CrossPcService | null = null;
   // Set once the remote hub exists: a turn record or a permission request changed, so paired phones get a new list.
   let remoteTurnsChanged: (() => void) | null = null;
   const pendingRequests = new PendingRequests();
-  const logCrossPc = (message: string, error?: unknown) => console.error(`[cross-pc] ${message}`, error);
+  const logHandoff = (message: string, error?: unknown) => console.error(`[handoff] ${message}`, error);
   const handoff = new HandoffService({
     turnDir: sessionTurnDir,
     storePath: path.join(userData, "handoff", "local.json"),
@@ -604,7 +600,6 @@ export async function createDesktopRuntime(
     onCoordinatorEvent: (listener) => coordinator.onEvent(listener),
     onChange: () => {
       sendToMainWindow(host.getMainWindow(), "handoff:local-changed");
-      crossPc?.notify();
       remoteFlow?.notify();
       remoteTurnsChanged?.();
     },
@@ -732,31 +727,17 @@ export async function createDesktopRuntime(
   });
   remoteControl.onChange((snapshot) => sendToMainWindow(host.getMainWindow(), "remote-control:changed", snapshot));
   const remoteDevices = new RemoteDeviceStore(path.join(userData, "remote-devices.json"));
-  crossPc = new CrossPcService({
+  // 하네스가 PC 사이에 나누는 파일이 사는 Drive 폴더. PC 간 인계는 뺐고(2026-12-30), 그 기능이 발행해 둔
+  // 해시 캐시는 쓸 곳이 없으니 지운다. Drive에 올라간 `pcs\` 폴더는 사용자의 것이라 건드리지 않는다.
+  void fs.rm(path.join(userData, "handoff", "published.json"), { force: true }).catch(() => undefined);
+  const driveBase = new DriveBase({
     env: process.env,
     isPackaged: app.isPackaged,
-    pcRoots,
-    hostId: () => remoteDevices.hostId(),
-    settings: () => settingsService.current().handoff,
-    local: () => handoff.local(),
-    lookups: async () => ({
-      projects: (await readProjectRegistry({ registryPath })).registry.projects,
-      workProjects: (
-        await readWorkProjectRegistry({
-          ...(workProjectRegistryPath ? { registryPath: workProjectRegistryPath } : {}),
-        })
-      ).workProjects,
-    }),
-    appVersion: app.getVersion(),
-    userDataDir: userData,
-    hostname: os.hostname,
-    send: (channel) => {
-      sendToMainWindow(host.getMainWindow(), channel);
-      remoteFlow?.notify();
-    },
-    log: logCrossPc,
+    driveRoot: () => pcRoots.info().effective.drive,
+    redetect: () => void pcRoots.redetect(),
+    log: (message, error) => console.error(`[drive-base] ${message}`, error),
   });
-  void crossPc.start().catch((error) => logCrossPc("start failed", error));
+  void driveBase.refresh();
   const trackInstall = installProgress();
   const harnessResources = app.isPackaged ? path.join(process.resourcesPath, "harness") : harnessResourcesDir();
   const emitHarness = (event: HarnessEvent) => {
@@ -770,7 +751,7 @@ export async function createDesktopRuntime(
     resourcesDir: harnessResources,
     stateFile: path.join(userData, "harness.json"),
     cacheDir: path.join(APP_STATE_DIR, "pc-cache"),
-    base: () => crossPc?.baseDir() ?? null,
+    base: () => driveBase.current(),
     hostId: () => remoteDevices.hostId(),
     pcName: () => settingsService.current().handoff.pcName ?? os.hostname(),
     appVersion: app.getVersion(),
@@ -784,7 +765,7 @@ export async function createDesktopRuntime(
     // 재정의는 시험이 이 PC의 실제 설치를 건드리지 않게 하려는 것이다.
     dir: process.env.MULTI_CLI_WORK_QMD_DIR || path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "qmd-kb"),
     pcClass: () => settingsService.current().pcClass,
-    base: () => crossPc?.baseDir() ?? null,
+    base: () => driveBase.current(),
     roots: () => pcRoots.logicalRoots(),
     context: () => pcInstallContext(harnessResources),
     session: harness.session,
@@ -799,23 +780,6 @@ export async function createDesktopRuntime(
     const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     return result.canceled ? null : result.filePaths[0] ?? null;
   };
-  // 다른 PC 세션을 이 PC에서 이어받는다. 세션은 UI에서 연 것처럼 선택되고, 보드에는 사용자가 보낸 첫 프롬프트로 남는다.
-  const resume = new ResumeService({
-    crossPc,
-    worktrees,
-    projects: async () => Object.values((await readProjectRegistry({ registryPath })).registry.projects),
-    registerManualFolder: (rootPath, displayName) => projectService.registerManualFolder(rootPath, displayName),
-    repoSync,
-    agents: async () =>
-      (await listAgents()).agents.map((agent) => ({ id: agent.id, label: agent.label, available: agent.available })),
-    spawn: {
-      create: (input) => coordinator.create(input, { updateSelection: true }),
-      delivery,
-      board: { recordDirect: (record, note) => board.recordDirect(record, note, { kind: "user" }) },
-    },
-    chooseDirectory: () => chooseDirectoryDialog(pcRoots.info().effective.dev ?? undefined),
-    log: logCrossPc,
-  });
   const remoteDeviceName = async (deviceId: string) =>
     (await remoteDevices.list()).find((device) => device.deviceId === deviceId)?.name ?? null;
   // 호스트 PC의 패인 머리줄이 "원격에서 크기 사용 중"을 보이게 한다.
@@ -853,13 +817,8 @@ export async function createDesktopRuntime(
           ).workProjects,
         ),
       agents: async () => (await listAgents()).agents,
-      excludedWorkProjects: () => settingsService.current().handoff.excludedWorkProjects,
       records: () => handoff.local().sessions,
       board: (projectId) => board.list(projectId, { limit: FLOW_BOARD_LIMIT }),
-      drive: () => crossPc?.status() ?? emptyDriveStatus(),
-      pcs: () => crossPc?.listPcs() ?? [],
-      // 다른 PC로의 연결 상태만 싣는다. 주소·토큰은 폰에 가지 않는다.
-      hostLinks: async () => Object.fromEntries((await remoteHosts.list()).map((remote) => [remote.hostId, remote.link])),
       appVersion: app.getVersion(),
     },
     log: (message, error) => console.error(`[remote-flow] ${message}`, error),
@@ -1105,14 +1064,7 @@ export async function createDesktopRuntime(
       if (next.handoff.turnRecord) sessionEnvironment.MULTI_CLI_WORK_TURN_DIR = sessionTurnDir;
       else delete sessionEnvironment.MULTI_CLI_WORK_TURN_DIR;
     }
-    if (patch.handoff?.publish !== undefined) {
-      void crossPc?.setPublish(next.handoff.publish).catch((error) => logCrossPc("publish change failed", error));
-    }
-    if (patch.handoff?.pcName !== undefined) crossPc?.pcNameChanged();
-    if (patch.handoff?.excludedWorkProjects !== undefined) remoteFlow?.notify();
-    // 제외를 켜면 다음 발행이 그 프로젝트 세션을 pc.json에서 빼고 Drive의 handoff 파일을 지운다.
-    if (patch.handoff?.excludedWorkProjects !== undefined) crossPc?.notify();
-    if (patch.pcRoots) void crossPc?.rootsChanged().catch((error) => logCrossPc("roots change failed", error));
+    if (patch.pcRoots) void driveBase.refresh();
     sendToMainWindow(host.getMainWindow(), "settings:changed", next);
     return next;
   };
@@ -1200,14 +1152,6 @@ export async function createDesktopRuntime(
     qmd,
     handoff: {
       local: () => handoff.local(),
-      driveStatus: () => crossPc?.status() ?? emptyDriveStatus(),
-      listPcs: () => crossPc?.listPcs() ?? [],
-      read: async (hostId, sessionId) => crossPc?.read(hostId, sessionId) ?? null,
-      clearOwn: () => crossPc?.clearOwn() ?? Promise.reject(new Error("Cross-PC handoff is unavailable")),
-      claims: () => crossPc?.claims() ?? [],
-      resumePlan: (hostId, sessionId) => resume.plan(hostId, sessionId),
-      chooseFolder: (hostId, sessionId) => resume.chooseFolder(hostId, sessionId),
-      resume: (token, agentKind) => resume.resume(token, agentKind),
     },
     sizes: {
       desktopResize: (sessionId, cols, rows) => sizes.desktopResize(sessionId, cols, rows),
@@ -1229,7 +1173,7 @@ export async function createDesktopRuntime(
       info: () => pcRoots.info(),
       redetect: () => {
         const info = pcRoots.redetect();
-        void crossPc?.rootsChanged().catch((error) => logCrossPc("roots change failed", error));
+        void driveBase.refresh();
         return info;
       },
     },
@@ -1542,8 +1486,7 @@ export async function createDesktopRuntime(
       beginShutdown: () => handoff.beginShutdown(),
       shutdownCoordinator: () => coordinator.shutdown(),
       stopHandoff: () => handoff.stop(),
-      stopCrossPc: () => crossPc?.stop({ timeoutMs: 3000 }) ?? Promise.resolve(),
-      log: logCrossPc,
+      log: logHandoff,
     }),
     () => worker.dispose(),
   ]);

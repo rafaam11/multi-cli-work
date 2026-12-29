@@ -6,7 +6,6 @@ import { MCW_NODE_ID, USER_NODE_ID, type FlowGraph } from "./flow-model";
  *
  * - 넓음: 나 | MCW | 세션 | 자원 4열. 자원은 이어진 세션들의 가운데 높이 근처에 둔다(선 교차를 줄인다).
  * - 좁음: 왼쪽 좁은 열에 나와 MCW를 위아래로 쌓고, 세션 | 자원 2열을 둔다.
- * 타 PC는 자원 열 맨 아래, 세션들보다 아래에 둔다 — MCW에서 내려와 세션 밑을 지나가는 선이 노드를 가르지 않게.
  */
 
 export const FLOW_NARROW_BREAKPOINT = 720;
@@ -61,20 +60,6 @@ function verticalCurve(from: Point, to: Point): string {
   return `C ${fmt(from.x)} ${fmt(from.y + direction * reach)} ${fmt(to.x)} ${fmt(to.y - direction * reach)} ${fmt(to.x)} ${fmt(to.y)}`;
 }
 
-/** MCW 밑에서 곧장 내려가 모서리를 돌아 가로로 타 PC에 닿는 길. */
-function dropPath(from: Point, to: Point): string {
-  const turn = Math.max(8, Math.min(40, (to.x - from.x) / 2));
-  const corner = `${fmt(from.x)} ${fmt(to.y)}`;
-  return `${move(from)} C ${corner} ${corner} ${fmt(from.x + turn)} ${fmt(to.y)} ${line(to)}`;
-}
-
-/** dropPath를 거꾸로 — 타 PC에서 MCW로 올라오는 신호용. */
-function risePath(from: Point, to: Point): string {
-  const turn = Math.max(8, Math.min(40, (from.x - to.x) / 2));
-  const corner = `${fmt(to.x)} ${fmt(from.y)}`;
-  return `${move(from)} ${line({ x: to.x + turn, y: from.y })} C ${corner} ${corner} ${fmt(to.x)} ${fmt(to.y)}`;
-}
-
 function average(values: readonly number[]): number {
   return values.reduce((sum, value) => sum + value, 0) / values.length;
 }
@@ -85,7 +70,6 @@ export function layoutFlow(graph: FlowGraph, width: number): FlowLayout {
   const rects: Record<string, FlowRect> = {};
   const sessions = graph.nodes.filter((node) => node.kind === "session");
   const resources = graph.nodes.filter((node) => node.kind === "folder");
-  const pcs = graph.nodes.filter((node) => node.kind === "pc");
 
   let hubWidth: number;
   let hubHeight: number;
@@ -158,13 +142,6 @@ export function layoutFlow(graph: FlowGraph, width: number): FlowLayout {
     cursor = y + RESOURCE_H + ROW_GAP;
   }
 
-  const hubBottom = Math.max(rects[USER_NODE_ID].y + hubHeight, rects[MCW_NODE_ID].y + hubHeight);
-  let pcY = Math.max(cursor, sessionsBottom + ROW_GAP * 2, hubBottom + ROW_GAP * 2);
-  for (const node of pcs) {
-    rects[node.id] = { x: resourceX, y: pcY, width: resourceWidth, height: RESOURCE_H };
-    pcY += RESOURCE_H + ROW_GAP;
-  }
-
   // 정수 픽셀로 맞춘다 — CSS 위치가 흐려지지 않고, 경로 숫자에 부동소수점 찌꺼기가 남지 않는다.
   for (const rect of Object.values(rects)) {
     rect.x = Math.round(rect.x);
@@ -180,8 +157,6 @@ export function layoutFlow(graph: FlowGraph, width: number): FlowLayout {
     if (!from || !to) continue;
     if (edge.kind === "user-mcw" && narrow) {
       paths[edge.id] = `${move(bottomOf(from))} ${verticalCurve(bottomOf(from), topOf(to))}`;
-    } else if (edge.kind === "mcw-pc") {
-      paths[edge.id] = dropPath(bottomOf(from), leftOf(to));
     } else {
       paths[edge.id] = `${move(rightOf(from))} ${horizontalCurve(rightOf(from), leftOf(to))}`;
     }
@@ -192,12 +167,10 @@ export function layoutFlow(graph: FlowGraph, width: number): FlowLayout {
 }
 
 const isSession = (id: string): boolean => id.startsWith("session:");
-/** MCW 밑에서 내려가는 길로 잇는 노드: 타 PC. */
-const isPc = (id: string): boolean => id.startsWith("pc:");
 
 /**
  * 신호 하나가 지나갈 길(SVG path `d`). 세션끼리는 세션 열 왼쪽으로 부푼 호, 나 → 세션은 MCW를 거쳐 가는 길,
- * 세션 → MCW는 MCW 엣지를 거꾸로, 타 PC와 MCW 사이는 아래로 도는 길이다. 노드가 화면에 없으면 null.
+ * 세션 → MCW는 MCW 엣지를 거꾸로 간다. 노드가 화면에 없으면 null.
  */
 export function signalPath(layout: FlowLayout, from: string, to: string): string | null {
   const source = layout.rects[from];
@@ -227,7 +200,5 @@ export function signalPath(layout: FlowLayout, from: string, to: string): string
   if (isSession(from) && to === MCW_NODE_ID) {
     return `${move(leftOf(source))} ${horizontalCurve(leftOf(source), rightOf(target))}`;
   }
-  if (from === MCW_NODE_ID && isPc(to)) return dropPath(bottomOf(source), leftOf(target));
-  if (isPc(from) && to === MCW_NODE_ID) return risePath(leftOf(source), bottomOf(target));
   return `${move(centerOf(source))} ${line(centerOf(target))}`;
 }

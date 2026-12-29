@@ -19,8 +19,6 @@ import {
   MAX_FAN_OUT_TEMPLATE_NAME_LENGTH,
   MAX_FAN_OUT_TEMPLATE_TEXT_LENGTH,
   REMOTE_PORT_RANGE,
-  MAX_EXCLUDED_WORK_PROJECT_ID_LENGTH,
-  MAX_EXCLUDED_WORK_PROJECTS,
   MAX_PC_NAME_LENGTH,
   TERMINAL_FONT_SIZE_RANGE,
   TERMINAL_LINE_HEIGHT_RANGE,
@@ -53,7 +51,7 @@ import type { ProjectRegistryV1, SharedProject } from "../shared/project-types";
 import type { WorkProjectRole } from "../shared/work-project-types";
 import type { ToolCommand } from "../shared/terminal-types";
 import { AGENT_ID_PATTERN } from "../shared/agent-types";
-import { CROSS_PC_ID_PATTERN } from "../shared/cross-pc-types";
+import { PC_ID_PATTERN } from "../shared/harness/pc-id";
 import { BOARD_MESSAGE_MAX, type BoardPostInput } from "../shared/board-types";
 import type { WorkProjectMetadataUpdate } from "./projects/work-project-service";
 
@@ -91,17 +89,9 @@ export function followUpInput(value: unknown): SetFollowUpInput {
 }
 
 
-/** A cross-PC host or session id as it names a Drive path segment — never anything outside the pattern. */
-export function crossPcId(value: unknown, label: string): string {
-  if (typeof value !== "string" || !CROSS_PC_ID_PATTERN.test(value)) throw new Error(`${label} is invalid`);
-  return value;
-}
-
-const RESUME_TOKEN_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-/** The one-time token of a resume plan — a UUID, so a path or anything else is refused here. */
-export function resumeToken(value: unknown, label: string): string {
-  if (typeof value !== "string" || !RESUME_TOKEN_PATTERN.test(value)) throw new Error(`${label} is invalid`);
+/** A PC id as it names a Drive path segment — never anything outside the pattern. */
+export function pcId(value: unknown, label: string): string {
+  if (typeof value !== "string" || !PC_ID_PATTERN.test(value)) throw new Error(`${label} is invalid`);
   return value;
 }
 
@@ -728,12 +718,11 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
     patch.pcClass = raw.pcClass;
   }
   if (raw.handoff !== undefined) {
-    const handoff = exactObject(raw.handoff, ["turnRecord", "publish", "pcName", "excludedWorkProjects"], "Settings handoff");
+    const handoff = exactObject(raw.handoff, ["turnRecord", "pcName"], "Settings handoff");
     patch.handoff = {};
-    for (const key of ["turnRecord", "publish"] as const) {
-      if (handoff[key] === undefined) continue;
-      if (typeof handoff[key] !== "boolean") throw new Error(`Settings handoff.${key} must be a boolean`);
-      patch.handoff[key] = handoff[key];
+    if (handoff.turnRecord !== undefined) {
+      if (typeof handoff.turnRecord !== "boolean") throw new Error("Settings handoff.turnRecord must be a boolean");
+      patch.handoff.turnRecord = handoff.turnRecord;
     }
     const pcName = handoff.pcName;
     if (pcName !== undefined) {
@@ -745,21 +734,6 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
         throw new Error(`Settings handoff.pcName must be null or a string of at most ${MAX_PC_NAME_LENGTH} characters without control characters`);
       }
       patch.handoff.pcName = pcName;
-    }
-    const excluded = handoff.excludedWorkProjects;
-    if (excluded !== undefined) {
-      if (
-        !Array.isArray(excluded) ||
-        excluded.length > MAX_EXCLUDED_WORK_PROJECTS ||
-        excluded.some(
-          (id) => typeof id !== "string" || id.length === 0 || id.length > MAX_EXCLUDED_WORK_PROJECT_ID_LENGTH,
-        )
-      ) {
-        throw new Error(
-          `Settings handoff.excludedWorkProjects must be at most ${MAX_EXCLUDED_WORK_PROJECTS} work project ids`,
-        );
-      }
-      patch.handoff.excludedWorkProjects = [...excluded];
     }
   }
   return patch;

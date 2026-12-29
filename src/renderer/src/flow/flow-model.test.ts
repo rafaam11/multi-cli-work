@@ -5,7 +5,6 @@ import {
   buildFlowGraph,
   folderNodeId,
   latestJkMessageBySession,
-  pcNodeId,
   replyExcerpt,
   sessionNodeId,
   signalsFromBoardMessage,
@@ -16,7 +15,6 @@ import {
   docsFolder,
   graphInput,
   mcwRepo,
-  pcFixture,
   sessionFixture,
   workProject,
 } from "./flow-test-fixtures";
@@ -93,24 +91,15 @@ describe("buildFlowGraph", () => {
     expect(tones(["working"])).toBe("idle");
   });
 
-  it("draws a docs member as a Drive folder and marks a work project kept off Drive", () => {
+  it("draws a docs member as a Drive folder", () => {
     const graph = buildFlowGraph(
       graphInput({
         sessions: [sessionFixture({ id: "d", projectId: docsFolder.id })],
-        excludedWorkProjects: [workProject.id],
       }),
     );
     const folder = node(graph, folderNodeId(docsFolder.id));
     expect(folder?.folderRole).toBe("docs");
     expect(folder?.sublabel).toBe("Drive 과제폴더 · 바이브코딩");
-    expect(folder?.excluded).toBe(true);
-    expect(node(graph, sessionNodeId("d"))?.excluded).toBe(true);
-  });
-
-  it("adds other PCs as dashed peers of MCW", () => {
-    const graph = buildFlowGraph(graphInput({ pcs: [pcFixture("home"), pcFixture("lab", "off")] }));
-    expect(node(graph, pcNodeId("home"))).toMatchObject({ kind: "pc", tone: "idle", label: "PC-home" });
-    expect(edge(graph, `mcw-${pcNodeId("lab")}`)?.tone).toBe("off");
   });
 
   it("puts the progress suffix in the session sublabel", () => {

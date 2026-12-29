@@ -1,8 +1,6 @@
 import type { ReactNode } from "react";
-import { ArrowRight, Lock, X } from "lucide-react";
-import type { DriveState } from "@shared/cross-pc-types";
+import { ArrowRight, X } from "lucide-react";
 import type { RemoteFlowJk, RemoteFlowSession, RemoteFlowSnapshot } from "@shared/remote-flow-types";
-import type { CrossPcPcView } from "../../cross-pc-model";
 import type { FlowNode } from "../../flow/flow-model";
 import { projectName, sessionLabel, statusLabels } from "../../session-labels";
 import { relativeTime } from "../list/relative-time";
@@ -15,7 +13,6 @@ import { relativeTime } from "../list/relative-time";
 export interface MobileFlowDetailProps {
   node: FlowNode;
   flow: RemoteFlowSnapshot;
-  pcs: readonly CrossPcPcView[];
   now: number;
   mode: "side" | "sheet";
   onOpenSession(sessionId: string): void;
@@ -27,14 +24,6 @@ const KIND_TITLES: Record<FlowNode["kind"], string> = {
   mcw: "멀티 터미널 작업기",
   session: "세션",
   folder: "작업 대상",
-  pc: "다른 PC",
-};
-
-const DRIVE_STATE_LABELS: Record<DriveState, string> = {
-  ok: "발행 중",
-  off: "꺼짐",
-  "drive-missing": "Drive를 찾을 수 없음",
-  "write-failed": "쓰기 실패",
 };
 
 function cut(text: string, limit: number): string {
@@ -66,15 +55,6 @@ function Block({ title, meta, children }: { title: string; meta?: string | null;
       </h4>
       {children}
     </section>
-  );
-}
-
-function ExcludedNote() {
-  return (
-    <p className="mf-excluded">
-      <Lock size={11} aria-hidden="true" />
-      <span>이 프로젝트 세션은 Drive에 발행하지 않습니다</span>
-    </p>
   );
 }
 
@@ -144,7 +124,6 @@ function SessionDetail({ node, flow, now, onOpenSession }: { node: FlowNode; flo
         <Row label="브랜치">{record?.branch ?? "—"}</Row>
         <Row label="변경 파일">{record?.changedCount == null ? "—" : `${record.changedCount}개${sync}`}</Row>
       </dl>
-      {node.excluded ? <ExcludedNote /> : null}
       <Block title="마지막 요청" meta={ago(record?.lastPrompt?.at, now)}>
         {record?.lastPrompt ? <p className="mf-quote">{record.lastPrompt.text}</p> : <p className="mf-empty">기록된 요청이 없습니다</p>}
       </Block>
@@ -174,7 +153,6 @@ function FolderDetail({ node, flow, onOpenSession }: { node: FlowNode; flow: Rem
           <span className="mf-path">{project?.rootPath ?? "—"}</span>
         </Row>
       </dl>
-      {node.excluded ? <ExcludedNote /> : null}
       <Block title="이 폴더의 세션">
         <SessionLinks
           sessions={flow.sessions.filter((session) => session.projectId === node.projectId)}
@@ -186,40 +164,8 @@ function FolderDetail({ node, flow, onOpenSession }: { node: FlowNode; flow: Rem
   );
 }
 
-function PcDetail({ node, pcs, now }: { node: FlowNode; pcs: readonly CrossPcPcView[]; now: number }) {
-  const pc = pcs.find((candidate) => candidate.hostId === node.hostId);
-  if (!pc) return <p className="mf-empty">이 PC의 기록이 더 이상 보이지 않습니다</p>;
-  return (
-    <>
-      <dl className="mf-list">
-        <Row label="상태">{pc.statusLabel}</Row>
-        <Row label="원격 연결">{pc.remoteConnected ? "열려 있음" : pc.remoteRegistered ? "등록됨" : "등록 안 됨"}</Row>
-      </dl>
-      <Block title="최근 프로젝트">
-        {pc.projects.length === 0 ? (
-          <p className="mf-empty">최근 7일 기록이 없습니다</p>
-        ) : (
-          <ul className="mf-pc-rows">
-            {pc.projects.map((row) => (
-              <li key={row.key}>
-                <span className="mf-pc-project">
-                  {row.summary.project.name} · {row.summary.label}
-                </span>
-                <time>{ago(row.summary.lastActivityAt, now)}</time>
-              </li>
-            ))}
-          </ul>
-        )}
-        {pc.hiddenCount > 0 ? <p className="mf-empty">외 {pc.hiddenCount}개 프로젝트</p> : null}
-      </Block>
-      <p className="mf-note">다른 PC 기록은 Drive의 pcs 폴더로 오갑니다. 발행 제외 프로젝트의 세션은 이 길에 실리지 않습니다.</p>
-    </>
-  );
-}
-
-function McwDetail({ flow, now }: { flow: RemoteFlowSnapshot; now: number }) {
+function McwDetail({ flow }: { flow: RemoteFlowSnapshot }) {
   const count = (status: RemoteFlowSession["status"]) => flow.sessions.filter((session) => session.status === status).length;
-  const published = ago(flow.drive.lastPublishedAt, now);
   return (
     <>
       <dl className="mf-list">
@@ -227,18 +173,12 @@ function McwDetail({ flow, now }: { flow: RemoteFlowSnapshot; now: number }) {
         <Row label="세션">
           {`전체 ${flow.sessions.length} · 작업 ${count("working")} · 입력 대기 ${count("awaiting-input")} · 승인 대기 ${count("awaiting-approval")} · 오류 ${count("error")}`}
         </Row>
-        <Row label="Drive 발행">
-          {DRIVE_STATE_LABELS[flow.drive.state]}
-          {published ? ` · ${published}` : ""}
-        </Row>
-        {flow.excludedWorkProjects.length > 0 ? <Row label="발행 제외">{`업무 프로젝트 ${flow.excludedWorkProjects.length}개`}</Row> : null}
       </dl>
-      {flow.drive.lastError ? <p className="mf-error">{flow.drive.lastError}</p> : null}
     </>
   );
 }
 
-export function MobileFlowDetail({ node, flow, pcs, now, mode, onOpenSession, onClose }: MobileFlowDetailProps) {
+export function MobileFlowDetail({ node, flow, now, mode, onOpenSession, onClose }: MobileFlowDetailProps) {
   const waiting = flow.sessions.filter(
     (session) => session.status === "awaiting-approval" || session.status === "awaiting-input" || session.status === "error",
   );
@@ -254,8 +194,7 @@ export function MobileFlowDetail({ node, flow, pcs, now, mode, onOpenSession, on
       <div className="mf-detail-body">
         {node.kind === "session" ? <SessionDetail node={node} flow={flow} now={now} onOpenSession={onOpenSession} /> : null}
         {node.kind === "folder" ? <FolderDetail node={node} flow={flow} onOpenSession={onOpenSession} /> : null}
-        {node.kind === "pc" ? <PcDetail node={node} pcs={pcs} now={now} /> : null}
-        {node.kind === "mcw" ? <McwDetail flow={flow} now={now} /> : null}
+        {node.kind === "mcw" ? <McwDetail flow={flow} /> : null}
         {node.kind === "user" ? (
           <Block title="나를 기다리는 세션">
             <SessionLinks sessions={waiting} flow={flow} onOpenSession={onOpenSession} />

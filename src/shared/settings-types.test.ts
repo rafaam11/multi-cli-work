@@ -429,8 +429,8 @@ describe("PC 루트", () => {
 });
 
 describe("handoff 설정", () => {
-  it("defaults handoff to record, publish and no PC name", () => {
-    const defaults = { turnRecord: true, publish: true, pcName: null, excludedWorkProjects: [] };
+  it("defaults handoff to record and no PC name", () => {
+    const defaults = { turnRecord: true, pcName: null };
     expect(DEFAULT_SETTINGS.handoff).toEqual(defaults);
     expect(parseSettings({}).handoff).toEqual(defaults);
     expect(parseSettings({ handoff: "x" }).handoff).toEqual(defaults);
@@ -444,32 +444,19 @@ describe("handoff 설정", () => {
     expect(parseSettings({ handoff: { pcName: "a".repeat(40) } }).handoff.pcName).toBe("a".repeat(40));
   });
 
-  it("keeps a non-boolean toggle at its default", () => {
-    const parsed = parseSettings({ handoff: { turnRecord: "no", publish: false } });
-    expect(parsed.handoff.turnRecord).toBe(true);
-    expect(parsed.handoff.publish).toBe(false);
+  it("keeps a non-boolean toggle at its default and drops the removed cross-PC keys", () => {
+    const parsed = parseSettings({ handoff: { turnRecord: "no", publish: false, excludedWorkProjects: ["w1"] } });
+    expect(parsed.handoff).toEqual({ turnRecord: true, pcName: null });
   });
 
   it("merges a handoff patch key by key", () => {
     const current = parseSettings({ handoff: { pcName: "집" } });
-    const merged = mergeSettingsPatch(current, { handoff: { publish: false } });
-    expect(merged.handoff).toEqual({ turnRecord: true, publish: false, pcName: "집", excludedWorkProjects: [] });
+    const merged = mergeSettingsPatch(current, { handoff: { turnRecord: false } });
+    expect(merged.handoff).toEqual({ turnRecord: false, pcName: "집" });
     expect(mergeSettingsPatch(merged, { handoff: { pcName: "" } }).handoff.pcName).toBeNull();
     expect(mergeSettingsPatch(merged, { handoff: { pcName: "  회사  " } }).handoff.pcName).toBe("회사");
   });
 
-  it("reads excluded work projects as a deduplicated list of ids", () => {
-    const parsed = parseSettings({ handoff: { excludedWorkProjects: ["w1", "", 3, "w2", "w1", "x".repeat(200)] } });
-    expect(parsed.handoff.excludedWorkProjects).toEqual(["w1", "w2"]);
-    expect(parseSettings({ handoff: { excludedWorkProjects: "w1" } }).handoff.excludedWorkProjects).toEqual([]);
-  });
-
-  it("replaces the excluded list as a whole on patch and keeps it otherwise", () => {
-    const current = parseSettings({ handoff: { excludedWorkProjects: ["w1"] } });
-    expect(mergeSettingsPatch(current, { handoff: { publish: false } }).handoff.excludedWorkProjects).toEqual(["w1"]);
-    expect(mergeSettingsPatch(current, { handoff: { excludedWorkProjects: ["w2"] } }).handoff.excludedWorkProjects).toEqual(["w2"]);
-    expect(mergeSettingsPatch(current, { handoff: { excludedWorkProjects: [] } }).handoff.excludedWorkProjects).toEqual([]);
-  });
 });
 
 describe("files.compactFolders & notifications.mutedProjectIds", () => {

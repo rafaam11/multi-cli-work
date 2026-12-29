@@ -24,14 +24,6 @@ import type { SessionFollowUp } from "../shared/follow-up";
 import type { SessionIndicatorsUpdate } from "../shared/terminal-types";
 import type { UsageRefreshResult, UsageSnapshot } from "../shared/usage-types";
 import type { LocalHandoffSnapshot } from "../shared/handoff-types";
-import type {
-  CrossPcClaim,
-  CrossPcEntry,
-  CrossPcReadResult,
-  DriveStatus,
-  ResumePlan,
-  ResumeResult,
-} from "../shared/cross-pc-types";
 import { type AppSettings, type AppSettingsPatch } from "../shared/settings-types";
 import type { PcRootsInfo } from "../shared/pc-roots-types";
 import type { ProfileGateway } from "./profile/profile-gateway";
@@ -328,14 +320,6 @@ export interface MainIpcDependencies {
   usage: UsageGateway;
   handoff?: {
     local(): LocalHandoffSnapshot;
-    driveStatus(): DriveStatus;
-    listPcs(): CrossPcEntry[];
-    read(hostId: string, sessionId: string): Promise<CrossPcReadResult | null>;
-    clearOwn(): Promise<DriveStatus>;
-    claims(): CrossPcClaim[];
-    resumePlan(hostId: string, sessionId: string): Promise<ResumePlan>;
-    chooseFolder(hostId: string, sessionId: string): Promise<ResumePlan | null>;
-    resume(token: string, agentKind: string): Promise<ResumeResult>;
   };
   /** 하네스 비교·설치. 없으면(테스트) 요청을 거절한다. */
   harness?: {

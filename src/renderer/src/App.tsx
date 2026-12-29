@@ -2053,25 +2053,6 @@ export function App() {
     requestAnimationFrame(() => terminalCommands.current.get(session.id)?.focus());
   };
 
-  /**
-   * A session opened here from another PC's handoff. Its `created` event may land after the resume
-   * reply, so a miss is tried once more 300 ms later. The resume may also have registered its folder,
-   * and nothing else tells the renderer about that, so the folder list is read again.
-   */
-  const showResumedSession = (sessionId: string) => {
-    void Promise.resolve()
-      .then(() => window.multiCliWork.projects.list())
-      .then(setSnapshot, () => undefined);
-    const reveal = () => {
-      const session = sessionsRef.current.find((candidate) => candidate.id === sessionId);
-      if (!session) return false;
-      revealSessionRef.current(session);
-      requestAnimationFrame(() => terminalCommands.current.get(sessionId)?.focus());
-      return true;
-    };
-    if (!reveal()) window.setTimeout(reveal, 300);
-  };
-
   const titleBarAttention: SessionAttention | null = useMemo(() => {
     const waits = Object.values(unread);
     return waits.includes("approval") ? "approval" : waits.length > 0 ? "input" : null;
@@ -2587,15 +2568,6 @@ export function App() {
               onSelectProject={selectProject}
               onRegistryChanged={setWorkProjectRegistry}
               onTagsChanged={setProjectTags}
-              handoffExcluded={appSettings.handoff.excludedWorkProjects.includes(selectedWorkProject.id)}
-              onHandoffExcludedChange={(excluded) => {
-                const id = selectedWorkProject.id;
-                const others = appSettings.handoff.excludedWorkProjects.filter((candidate) => candidate !== id);
-                void window.multiCliWork.settings
-                  .update({ handoff: { excludedWorkProjects: excluded ? [...others, id] : others } })
-                  .then(setAppSettings)
-                  .catch((error) => setActionError(errorMessage(error)));
-              }}
               onMemberFolderAdded={handleMemberFolderAdded}
               onProjectRelinked={applyRelinkedProject}
               onOpenPcSettings={() => {
@@ -2670,12 +2642,10 @@ export function App() {
               agents={agents}
               pendingAction={pendingAction}
               disabledReasonFor={newSessionDisabledReason}
-              excludedWorkProjects={appSettings.handoff.excludedWorkProjects}
               reduceMotion={appSettings.general.reduceMotion}
               onSelectSession={selectSession}
               onSelectWorkProject={selectWorkProject}
               onStartSession={(project, kind) => void startSession(project, kind)}
-              onResumed={showResumedSession}
             />
           )}
         </div>

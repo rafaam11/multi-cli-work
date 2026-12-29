@@ -2,8 +2,7 @@ import type { TerminalSessionView } from "@shared/api-types";
 import type { SharedProject } from "@shared/project-types";
 import type { TerminalStatus } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
-import { MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId } from "@shared/flow-signals";
-import type { CrossPcPcView } from "../cross-pc-model";
+import { MCW_NODE_ID, USER_NODE_ID, folderNodeId, sessionNodeId } from "@shared/flow-signals";
 import { projectName, sessionLabel, statusLabels, type LabelAgent, type LabelSession } from "../session-labels";
 
 /**
@@ -11,10 +10,10 @@ import { projectName, sessionLabel, statusLabels, type LabelAgent, type LabelSes
  * 정한다 — 렌더러가 이미 받는 세션·폴더·인계 요약만 쓰는 순수 함수다.
  */
 
-export { MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId };
+export { MCW_NODE_ID, USER_NODE_ID, folderNodeId, sessionNodeId };
 export { latestJkMessageBySession, replyExcerpt, signalsFromBoardMessage, type FlowSignal } from "@shared/flow-signals";
 
-export type FlowNodeKind = "user" | "mcw" | "session" | "folder" | "pc";
+export type FlowNodeKind = "user" | "mcw" | "session" | "folder";
 
 /**
  * 노드·엣지가 그려지는 상태. 세션 상태를 그대로 따르되 starting·idle은 정지(`idle`), exited는 흐림(`off`)이다.
@@ -35,15 +34,11 @@ export interface FlowNode {
   /** folder 노드: 업무 프로젝트에서 맡은 역할. `docs`는 Drive 과제폴더로 그린다. */
   folderRole?: WorkProjectRole;
   workProjectId?: string | null;
-  /** 이 노드가 Drive 발행에서 빠진 업무 프로젝트에 속한다. */
-  excluded?: boolean;
-  /** pc 노드의 host id. */
-  hostId?: string;
   /** session 노드의 에이전트 id. */
   agentId?: string;
 }
 
-export type FlowEdgeKind = "user-mcw" | "mcw-session" | "session-folder" | "mcw-pc";
+export type FlowEdgeKind = "user-mcw" | "mcw-session" | "session-folder";
 
 export interface FlowEdge {
   id: string;
@@ -69,8 +64,6 @@ export interface FlowGraphInput {
   workProjects: readonly FlowWorkProjectInput[];
   projectMembership: Readonly<Record<string, { workProjectId: string; role: WorkProjectRole }>>;
   agents: readonly LabelAgent[];
-  excludedWorkProjects: readonly string[];
-  pcs: readonly CrossPcPcView[];
   /** 세션 id → " · 40%" 같은 진행률 꼬리. 없으면 빈 문자열. */
   progressSuffix?(sessionId: string): string;
 }
@@ -110,7 +103,6 @@ function compareSessions(left: FlowSessionInput, right: FlowSessionInput): numbe
 export function buildFlowGraph(input: FlowGraphInput): FlowGraph {
   const projectsById = new Map(input.projects.map((project) => [project.id, project]));
   const workProjectsById = new Map(input.workProjects.map((workProject) => [workProject.id, workProject]));
-  const excluded = new Set(input.excludedWorkProjects);
   const nodes: FlowNode[] = [];
   const edges: FlowEdge[] = [];
 
@@ -172,7 +164,6 @@ export function buildFlowGraph(input: FlowGraphInput): FlowGraph {
       sessionId: session.id,
       projectId: session.projectId,
       workProjectId: membership?.workProjectId ?? null,
-      excluded: membership ? excluded.has(membership.workProjectId) : false,
       agentId: session.kind,
     });
     edges.push({ id: `mcw-${id}`, kind: "mcw-session", from: MCW_NODE_ID, to: id, tone });
@@ -203,22 +194,7 @@ export function buildFlowGraph(input: FlowGraphInput): FlowGraph {
       projectId,
       folderRole: role,
       workProjectId: membership?.workProjectId ?? null,
-      excluded: membership ? excluded.has(membership.workProjectId) : false,
     });
-  }
-
-  for (const pc of input.pcs) {
-    const id = pcNodeId(pc.hostId);
-    const sessionCount = pc.projects.length + pc.hiddenCount;
-    nodes.push({
-      id,
-      kind: "pc",
-      label: pc.pcName,
-      sublabel: `${pc.statusLabel}${sessionCount > 0 ? ` · 프로젝트 ${sessionCount}` : ""}`,
-      tone: pc.status === "on" ? "idle" : "off",
-      hostId: pc.hostId,
-    });
-    edges.push({ id: `mcw-${id}`, kind: "mcw-pc", from: MCW_NODE_ID, to: id, tone: pc.status === "on" ? "idle" : "off" });
   }
 
   return { nodes, edges };

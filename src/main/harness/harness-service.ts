@@ -9,7 +9,7 @@ import {
 } from "@shared/harness/harness-view-types";
 import type { InstallRunResult } from "@shared/harness/install-types";
 import type { PackageEntry, ToolEntry } from "@shared/harness/manifest-types";
-import { writeFileAtomic } from "../handoff/atomic-write.js";
+import { writeFileAtomic } from "../storage/atomic-write.js";
 import { DefinitionStore, STALE_AFTER_MS, unpackDefinition, type StoredDefinition } from "./definition-store.js";
 import { planInstallWith, runInstallWith, type InstallContext } from "./install/engine.js";
 import { InstallSession } from "./install/session.js";

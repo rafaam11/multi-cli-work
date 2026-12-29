@@ -111,7 +111,6 @@
   transition: stroke 180ms, opacity 180ms;
 }
 
-.mf-edge.kind-mcw-pc,
 .mf-edge.tone-off { opacity: 0.35; }
 
 .mf-edge.tone-working {
@@ -176,8 +175,6 @@
 .mf-node.kind-user .mf-node-copy,
 .mf-node.kind-mcw .mf-node-copy { align-items: center; max-width: 100%; }
 .mf-node.kind-mcw { background: linear-gradient(160deg, color-mix(in srgb, var(--flow-teal) 18%, var(--flow-node)), var(--flow-node)); }
-.mf-node.kind-pc,
-
 .mf-node-icon { display: inline-flex; flex: 0 0 auto; color: var(--flow-muted); }
 .mf-node-copy { display: flex; flex-direction: column; min-width: 0; }
 
@@ -191,20 +188,6 @@
 
 .mf-node-label { font-size: 12.5px; font-weight: 600; line-height: 1.3; }
 .mf-node-sub { color: var(--flow-muted); font-size: 11px; line-height: 1.3; }
-
-.mf-node-lock {
-  position: absolute;
-  top: -7px;
-  right: -7px;
-  display: grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  border: 1px solid var(--flow-node-line);
-  border-radius: 50%;
-  background: var(--flow-node);
-  color: var(--flow-amber);
-}
 
 .mf-node.tone-working { --ring: var(--flow-teal); border-color: color-mix(in srgb, var(--flow-teal) 55%, var(--flow-node-line)); }
 .mf-node.tone-working .mf-node-icon { color: var(--flow-teal); }
@@ -254,9 +237,6 @@
 }
 
 .mf-signal.tone-handoff { --sig: var(--flow-amber); }
-.mf-signal.tone-publish,
-.mf-signal.tone-arrive { --sig: var(--flow-green); }
-
 @keyframes mf-travel {
   0% { offset-distance: 0%; opacity: 0; }
   12% { opacity: 1; }
@@ -385,17 +365,7 @@
 .mf-note { margin: 0; color: var(--flow-muted); font-size: 11.5px; }
 .mf-error { margin: 0; color: var(--flow-red); font-size: 11.5px; }
 
-.mf-excluded {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0;
-  color: var(--flow-amber);
-  font-size: 11px;
-}
-
 .mf-sessions,
-.mf-pc-rows,
 .mf-issues,
 .mf-counts {
   margin: 0;
@@ -421,7 +391,6 @@
 .mf-session-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mf-session-status { flex: 0 0 auto; color: var(--flow-muted); font-size: 11px; }
 
-.mf-pc-rows li,
 .mf-issues li {
   display: flex;
   align-items: baseline;
@@ -430,11 +399,8 @@
   border-bottom: 1px solid var(--flow-frame);
 }
 
-.mf-pc-rows li:last-child,
 .mf-issues li:last-child { border-bottom: 0; }
-.mf-pc-project,
 .mf-issue-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.mf-pc-rows time,
 .mf-issue-state { flex: 0 0 auto; color: var(--flow-muted); font-size: 11px; }
 .mf-issue-id { flex: 0 0 auto; color: var(--flow-muted); font-family: var(--m-mono); font-size: 11px; }
 

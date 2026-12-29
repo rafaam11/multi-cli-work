@@ -1,15 +1,13 @@
 import type { AgentView } from "@shared/agent-types";
 import type { GitStatusResult, TerminalSessionView } from "@shared/api-types";
 import type { BoardMessage } from "@shared/board-types";
-import type { DriveStatus } from "@shared/cross-pc-types";
 import type { LocalSessionRecord } from "@shared/handoff-types";
 import type { SharedProject } from "@shared/project-types";
 import type { SessionIndicators } from "@shared/terminal-types";
 import type { WorkProject } from "@shared/work-project-types";
-import { ArrowRight, ExternalLink, FolderOpen, Lock, RefreshCw, X } from "lucide-react";
+import { ArrowRight, FolderOpen, X } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { boardRelativeTime } from "../board-model";
-import type { CrossPcPcView } from "../cross-pc-model";
 import { projectName, relativeTime, sessionLabel, statusLabels } from "../session-labels";
 import { replyExcerpt, type FlowNode } from "./flow-model";
 
@@ -21,9 +19,6 @@ export interface FlowDetailContext {
   records: Readonly<Record<string, LocalSessionRecord>>;
   latestJk: Readonly<Record<string, BoardMessage>>;
   indicators?: Readonly<Record<string, SessionIndicators>>;
-  pcs: readonly CrossPcPcView[];
-  drive: DriveStatus;
-  excludedWorkProjects: readonly string[];
   appVersion: string;
 }
 
@@ -34,19 +29,11 @@ interface FlowDetailPanelProps extends FlowDetailContext {
   onClose(): void;
 }
 
-const DRIVE_STATE_LABELS: Record<DriveStatus["state"], string> = {
-  ok: "발행 중",
-  off: "꺼짐",
-  "drive-missing": "Drive를 찾을 수 없음",
-  "write-failed": "쓰기 실패",
-};
-
 const KIND_TITLES: Record<FlowNode["kind"], string> = {
   user: "나",
   mcw: "멀티 터미널 작업기",
   session: "세션",
   folder: "작업 대상",
-  pc: "다른 PC",
 };
 
 function cut(text: string, limit: number): string {
@@ -72,15 +59,6 @@ function Block({ title, meta, children }: { title: string; meta?: string | null;
       </h4>
       {children}
     </section>
-  );
-}
-
-function ExcludedNote() {
-  return (
-    <p className="flow-detail-excluded">
-      <Lock size={12} aria-hidden="true" />
-      <span>이 프로젝트 세션은 Drive에 발행하지 않습니다</span>
-    </p>
   );
 }
 
@@ -174,7 +152,6 @@ function SessionDetail({ node, context, onSelectSession }: { node: FlowNode; con
           <Row label="칩">{indicators.chips.map((chip) => chip.text).join(" · ")}</Row>
         ) : null}
       </dl>
-      {node.excluded ? <ExcludedNote /> : null}
       <Block title="마지막 요청" meta={record?.lastPrompt ? relativeTime(record.lastPrompt.at) : null}>
         {record?.lastPrompt ? (
           <p className="flow-detail-quote">{cut(record.lastPrompt.text, 300)}</p>
@@ -240,7 +217,6 @@ function FolderDetail({ node, context, onSelectSession }: { node: FlowNode; cont
         </Row>
         {git && git !== "loading" && git.isRepo ? <Row label="변경 파일">{`${git.changedFileCount}개`}</Row> : null}
       </dl>
-      {node.excluded ? <ExcludedNote /> : null}
       <Block title="이 폴더의 세션">
         <SessionLinks sessions={members} context={context} onSelectSession={onSelectSession} />
       </Block>
@@ -258,38 +234,6 @@ function FolderDetail({ node, context, onSelectSession }: { node: FlowNode; cont
   );
 }
 
-function PcDetail({ node, context }: { node: FlowNode; context: FlowDetailContext }) {
-  const pc = context.pcs.find((candidate) => candidate.hostId === node.hostId);
-  if (!pc) return <p className="flow-detail-empty">이 PC의 기록이 더 이상 보이지 않습니다</p>;
-  return (
-    <>
-      <dl className="flow-detail-list">
-        <Row label="상태">{pc.statusLabel}</Row>
-        <Row label="원격 연결">{pc.remoteConnected ? "열려 있음" : pc.remoteRegistered ? "등록됨" : "등록 안 됨"}</Row>
-      </dl>
-      <Block title="최근 프로젝트">
-        {pc.projects.length === 0 ? (
-          <p className="flow-detail-empty">최근 7일 기록이 없습니다</p>
-        ) : (
-          <ul className="flow-detail-pc-rows">
-            {pc.projects.map((row) => (
-              <li key={row.key}>
-                <span className="flow-detail-pc-project">
-                  {row.summary.project.name} · {row.summary.label}
-                </span>
-                <time>{relativeTime(row.summary.lastActivityAt)}</time>
-                {row.summary.lastPrompt ? <span className="flow-detail-quote">{cut(row.summary.lastPrompt.text, 120)}</span> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-        {pc.hiddenCount > 0 ? <p className="flow-detail-empty">외 {pc.hiddenCount}개 프로젝트</p> : null}
-      </Block>
-      <p className="flow-detail-note">다른 PC 기록은 Drive의 pcs 폴더로 오갑니다. 발행 제외 프로젝트의 세션은 이 길에 실리지 않습니다.</p>
-    </>
-  );
-}
-
 function McwDetail({ context }: { context: FlowDetailContext }) {
   const count = (status: TerminalSessionView["status"]) => context.sessions.filter((session) => session.status === status).length;
   return (
@@ -299,15 +243,7 @@ function McwDetail({ context }: { context: FlowDetailContext }) {
         <Row label="세션">
           {`전체 ${context.sessions.length} · 작업 ${count("working")} · 입력 대기 ${count("awaiting-input")} · 승인 대기 ${count("awaiting-approval")} · 오류 ${count("error")}`}
         </Row>
-        <Row label="Drive 발행">
-          {DRIVE_STATE_LABELS[context.drive.state]}
-          {context.drive.lastPublishedAt ? ` · ${relativeTime(context.drive.lastPublishedAt)}` : ""}
-        </Row>
-        {context.excludedWorkProjects.length > 0 ? (
-          <Row label="발행 제외">{`업무 프로젝트 ${context.excludedWorkProjects.length}개`}</Row>
-        ) : null}
       </dl>
-      {context.drive.lastError ? <p className="flow-detail-error">{context.drive.lastError}</p> : null}
     </>
   );
 }
@@ -336,7 +272,6 @@ export function FlowDetailPanel({ node, mode, onSelectSession, onClose, ...conte
       <div className="flow-detail-body">
         {node.kind === "session" ? <SessionDetail node={node} context={context} onSelectSession={onSelectSession} /> : null}
         {node.kind === "folder" ? <FolderDetail node={node} context={context} onSelectSession={onSelectSession} /> : null}
-        {node.kind === "pc" ? <PcDetail node={node} context={context} /> : null}
         {node.kind === "mcw" ? <McwDetail context={context} /> : null}
         {node.kind === "user" ? <UserDetail context={context} onSelectSession={onSelectSession} /> : null}
       </div>

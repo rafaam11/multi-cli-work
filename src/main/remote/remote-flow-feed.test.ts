@@ -3,10 +3,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TerminalSessionView } from "../../shared/api-types";
 import type { BoardMessage } from "../../shared/board-types";
-import type { CrossPcEntry, DriveStatus } from "../../shared/cross-pc-types";
 import type { LocalSessionRecord } from "../../shared/handoff-types";
 import type { RemoteFlowSignal, RemoteFlowSnapshot } from "../../shared/remote-flow-types";
-import { flowJk, flowPcs, flowRecord, FLOW_PROMPT_MAX, RemoteFlowFeed, type RemoteFlowFeedSource } from "./remote-flow-feed";
+import { flowJk, flowRecord, FLOW_PROMPT_MAX, RemoteFlowFeed, type RemoteFlowFeedSource } from "./remote-flow-feed";
 
 const session = (id: string, projectId: string | null, overrides: Partial<TerminalSessionView> = {}): TerminalSessionView => ({
   id,
@@ -55,34 +54,6 @@ const message = (overrides: Partial<BoardMessage> = {}): BoardMessage => ({
   ...overrides,
 });
 
-const pcEntry = (overrides: Partial<CrossPcEntry> = {}): CrossPcEntry => ({
-  hostId: "pc-b",
-  pcName: "노트북",
-  appVersion: "1.71.0",
-  online: true,
-  writtenAt: "2026-12-11T01:00:00.000Z",
-  sessions: [
-    {
-      sessionId: "r1",
-      kind: "claude",
-      provider: null,
-      label: "Claude",
-      status: "idle",
-      lastActivityAt: "2026-12-11T00:50:00.000Z",
-      closedAt: null,
-      project: { name: "mcw", path: "multi-cli-work", pathKind: "logical" },
-      workProject: null,
-      git: null,
-      lastPrompt: { text: "비밀 요청 문구", at: "2026-12-11T00:50:00.000Z" },
-      lastReplyAt: null,
-    },
-  ],
-  ...overrides,
-});
-
-const drive: DriveStatus = { state: "ok", base: "G:/", hostId: "pc-a", pcName: "데스크톱", lastPublishedAt: "2026-12-11T01:00:00.000Z", lastError: null };
-
-
 function source(overrides: Partial<RemoteFlowFeedSource> = {}): RemoteFlowFeedSource {
   return {
     sessions: () => [session("s1", "p1"), session("s2", "p1", { kind: "codex" }), session("t1", null)],
@@ -95,12 +66,8 @@ function source(overrides: Partial<RemoteFlowFeedSource> = {}): RemoteFlowFeedSo
       { id: "wp-unused", name: "다른 업무", members: [{ projectId: "p-unused", role: "repo" }] },
     ],
     agents: async () => [{ id: "claude", label: "Claude Code" }],
-    excludedWorkProjects: () => ["wp"],
     records: () => [record("s1"), record("gone")],
     board: async () => [message()],
-    drive: () => drive,
-    pcs: () => [pcEntry()],
-    hostLinks: async () => ({ "pc-b": "off" as const }),
     appVersion: "1.71.0",
     ...overrides,
   };
@@ -154,11 +121,6 @@ describe("remote flow helpers", () => {
     expect(flowJk(message({ author: { kind: "user" } })).author).toEqual({ kind: "user" });
   });
 
-  it("strips the last prompt from other PCs", () => {
-    const [entry] = flowPcs([pcEntry()]);
-    expect(entry!.sessions[0]).not.toHaveProperty("lastPrompt");
-    expect(entry!.sessions[0]!.label).toBe("Claude");
-  });
 });
 
 describe("RemoteFlowFeed", () => {
@@ -184,13 +146,9 @@ describe("RemoteFlowFeed", () => {
     expect(flow.projects).toEqual([{ id: "p1", rootPath: "C:/work/mcw", displayName: "mcw" }]);
     expect(flow.workProjects).toEqual([{ id: "wp", name: "바이브코딩" }]);
     expect(flow.projectMembership).toEqual({ p1: { workProjectId: "wp", role: "repo" } });
-    expect(flow.excludedWorkProjects).toEqual(["wp"]);
     expect(Object.keys(flow.records)).toEqual(["s1"]);
     expect(Object.keys(flow.latestJk).sort()).toEqual(["s1", "s2"]);
-    expect(flow.drive).toEqual({ state: "ok", lastPublishedAt: "2026-12-11T01:00:00.000Z", lastError: null });
-    expect(flow.pcs[0]!.sessions[0]).not.toHaveProperty("lastPrompt");
     expect(JSON.stringify(flow)).not.toContain("C:/secret/other");
-    expect(JSON.stringify(flow)).not.toContain("비밀 요청 문구");
     feed.dispose();
   });
 
@@ -256,9 +214,6 @@ describe("RemoteFlowFeed", () => {
         projects: async () => {
           throw new Error("registry");
         },
-        drive: () => {
-          throw new Error("drive");
-        },
       }),
       log,
     });
@@ -266,7 +221,6 @@ describe("RemoteFlowFeed", () => {
     feed.subscribe(first.value);
     await settle();
     expect(first.snapshots[0]!.projects).toEqual([]);
-    expect(first.snapshots[0]!.drive).toEqual({ state: "off", lastPublishedAt: null, lastError: null });
     expect(log).toHaveBeenCalled();
     feed.dispose();
   });

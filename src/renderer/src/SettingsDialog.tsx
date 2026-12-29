@@ -45,8 +45,6 @@ import { SettingsSearch } from "./SettingsSearch";
 import { toolAvailable, toolDetails } from "./session-labels";
 import { UsageHistoryPanel } from "./UsageHistoryPanel";
 import { errorMessage } from "./ipc-error";
-import { useConfirmDialog } from "./confirm-dialog";
-import type { DriveStatus } from "@shared/cross-pc-types";
 
 export type SettingsTab =
   | "general"
@@ -806,7 +804,7 @@ function PcSettings({
           {error}
         </p>
       ) : null}
-      <HandoffSettingsSection settings={settings} onUpdate={onUpdate} />
+      <PcIdentitySection settings={settings} onUpdate={onUpdate} />
       {profileSection}
       {onOpenHarness ? (
         <>
@@ -823,33 +821,8 @@ function PcSettings({
   );
 }
 
-function pad2(value: number): string {
-  return String(value).padStart(2, "0");
-}
-
-function formatLocalTime(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? "" : `${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
-}
-
-function driveStatusLine(status: DriveStatus | null): string {
-  if (!status) return "";
-  const time = status.lastPublishedAt ? formatLocalTime(status.lastPublishedAt) : "";
-  const published = time ? ` · 마지막 발행 ${time}` : "";
-  switch (status.state) {
-    case "ok":
-      return `${status.base ?? ""} · ${time ? `마지막 발행 ${time}` : "발행 대기 중"}`;
-    case "off":
-      return "발행 꺼짐";
-    case "drive-missing":
-      return "Drive를 찾지 못했습니다. 위에서 Drive 루트를 지정하거나 '다시 찾기'를 누르세요.";
-    case "write-failed":
-      return `쓰기 실패: ${status.lastError ?? ""}${published}`;
-  }
-}
-
-/** "다른 PC와 이어 가기" — 턴 기록·Drive 발행 토글, PC 이름, 발행 상태, 이 PC 기록 지우기. */
-function HandoffSettingsSection({
+/** 이 PC를 부르는 이름과 턴 기록. 이름은 하네스의 PC 목록에, 턴 기록은 같은 PC 안의 세션 인계와 폰의 Turn 탭에 쓰인다. */
+function PcIdentitySection({
   settings,
   onUpdate,
 }: {
@@ -857,34 +830,11 @@ function HandoffSettingsSection({
   onUpdate: (patch: AppSettingsPatch) => void;
 }) {
   const { handoff } = settings;
-  const [status, setStatus] = useState<DriveStatus | null>(null);
   const [nameDraft, setNameDraft] = useState(handoff.pcName ?? "");
-  const [clearError, setClearError] = useState<string | null>(null);
-  const { confirm, dialog } = useConfirmDialog();
 
   useEffect(() => {
     setNameDraft(handoff.pcName ?? "");
   }, [handoff.pcName]);
-
-  useEffect(() => {
-    const api = window.multiCliWork.handoff;
-    if (!api) return;
-    let alive = true;
-    const load = () => {
-      api
-        .driveStatus()
-        .then((next) => {
-          if (alive) setStatus(next);
-        })
-        .catch(() => undefined);
-    };
-    load();
-    const off = api.onDriveStatusChanged(load);
-    return () => {
-      alive = false;
-      off();
-    };
-  }, []);
 
   const commitName = () => {
     const trimmed = nameDraft.trim();
@@ -892,27 +842,9 @@ function HandoffSettingsSection({
     onUpdate({ handoff: { pcName: trimmed === "" ? null : trimmed } });
   };
 
-  const clearOwn = async () => {
-    const api = window.multiCliWork.handoff;
-    if (!api || !status?.hostId) return;
-    setClearError(null);
-    const ok = await confirm({
-      title: "이 PC 기록 지우기",
-      message: `Drive에서 이 PC 폴더(pcs\\${status.hostId})를 지웁니다. 다른 PC 기록은 그대로입니다.`,
-      confirmLabel: "지우기",
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      setStatus(await api.clearOwn());
-    } catch (cause) {
-      setClearError(`지우지 못했습니다: ${errorMessage(cause)}`);
-    }
-  };
-
   return (
     <>
-      <h2>다른 PC와 이어 가기</h2>
+      <h2>이 PC의 이름과 기록</h2>
       <div className="settings-row">
         <label htmlFor="settings-handoff-pc-name">PC 이름</label>
         <input
@@ -920,7 +852,7 @@ function HandoffSettingsSection({
           type="text"
           maxLength={MAX_PC_NAME_LENGTH}
           value={nameDraft}
-          placeholder={status?.pcName ?? ""}
+          placeholder="비우면 컴퓨터 이름"
           onChange={(event) => setNameDraft(event.target.value)}
           onBlur={commitName}
           onKeyDown={(event) => {
@@ -928,6 +860,7 @@ function HandoffSettingsSection({
           }}
         />
       </div>
+      <p className="settings-hint">하네스에서 다른 PC와 비교할 때 이 이름으로 보입니다.</p>
       <div className="settings-row">
         <label htmlFor="settings-handoff-turn-record">턴 기록</label>
         <input
@@ -938,38 +871,9 @@ function HandoffSettingsSection({
         />
       </div>
       <p className="settings-hint">
-        끄면 새로 여는 세션부터 기록하지 않습니다. 이미 열린 세션은 닫을 때까지 기록합니다.
+        세션의 마지막 요청과 답변을 이 PC에만 적어 둡니다. 세션 인계, 홈의 미리보기, 폰의 Turn 탭이 이 기록을 씁니다.
+        끄면 새로 여는 세션부터 기록하지 않습니다.
       </p>
-      <div className="settings-row">
-        <label htmlFor="settings-handoff-publish">Drive 발행</label>
-        <input
-          id="settings-handoff-publish"
-          type="checkbox"
-          checked={handoff.publish}
-          onChange={(event) => onUpdate({ handoff: { publish: event.target.checked } })}
-        />
-      </div>
-      <p className="settings-hint">
-        마지막 요청·답변 발췌와 브랜치·변경 파일 경로가 Drive에 올라갑니다. 답변에 회사 코드가 섞일 수 있습니다.
-        업무 프로젝트 상세에서 프로젝트마다 발행에서 뺄 수 있습니다(지금 {handoff.excludedWorkProjects.length}개).
-      </p>
-      {status ? <p className="settings-hint handoff-status" title={driveStatusLine(status)}>
-          {driveStatusLine(status)}
-</p> : null}
-      <div className="settings-row">
-        <span />
-        <span className="settings-key-controls">
-          <button type="button" className="text-button compact" disabled={handoff.publish || !status?.hostId} onClick={() => void clearOwn()}>
-            이 PC 기록 지우기
-          </button>
-        </span>
-      </div>
-      {clearError ? (
-        <p className="settings-error" role="alert">
-          {clearError}
-        </p>
-      ) : null}
-      {dialog}
     </>
   );
 }

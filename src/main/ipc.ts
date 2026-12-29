@@ -7,10 +7,9 @@ import {
   WINDOW_ZOOM_ACTIONS,
   exactObject,
   nonEmptyString,
-  crossPcId,
+  pcId,
   harnessStepIds,
   harnessToken,
-  resumeToken,
   agentId,
   integer,
   followUpInput,
@@ -54,7 +53,6 @@ import type { DriveAlignChoices } from "../shared/drive-types";
 import { PC_ROOT_KEYS, type PcRootKey } from "../shared/settings-types";
 import type { WorkProjectRole } from "../shared/work-project-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
-import { emptyDriveStatus } from "../shared/cross-pc-types";
 import { EMPTY_REMOTE_CONTROL_SNAPSHOT } from "../shared/remote-control-types";
 import {
   createDriveProjectFolder,
@@ -773,40 +771,8 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("usage:refresh", (_event, options?: { force?: unknown }) => dependencies.usage.refresh(options?.force === true));
   ipc.handle("remote-control:snapshot", () => dependencies.remoteControl?.snapshot() ?? EMPTY_REMOTE_CONTROL_SNAPSHOT);
   ipc.handle("handoff:local", () => dependencies.handoff?.local() ?? emptyLocalHandoffSnapshot());
-  ipc.handle("handoff:drive-status", () => dependencies.handoff?.driveStatus() ?? emptyDriveStatus());
-  ipc.handle("handoff:list-pcs", () => dependencies.handoff?.listPcs() ?? []);
-  ipc.handle("handoff:read", (_event, hostId, sessionId) => {
-    const validHostId = crossPcId(hostId, "Cross-PC host id");
-    const validSessionId = crossPcId(sessionId, "Cross-PC session id");
-    return dependencies.handoff?.read(validHostId, validSessionId) ?? Promise.resolve(null);
-  });
-  // An explicit user action: a missing gateway or the service's refusal (publishing on) surfaces as a rejection.
-  ipc.handle("handoff:clear-own", () =>
-    dependencies.handoff ? dependencies.handoff.clearOwn() : Promise.reject(new Error("Cross-PC handoff is unavailable")),
-  );
-  ipc.handle("handoff:claims", () => dependencies.handoff?.claims() ?? []);
-  ipc.handle("handoff:resume-plan", (_event, hostId, sessionId) => {
-    const validHostId = crossPcId(hostId, "Cross-PC host id");
-    const validSessionId = crossPcId(sessionId, "Cross-PC session id");
-    return dependencies.handoff?.resumePlan(validHostId, validSessionId) ?? Promise.resolve({ state: "not-arrived" });
-  });
-  // Ids only: the main process opens the dialog and keeps the folder; the renderer never sends a path.
-  ipc.handle("handoff:choose-folder", (_event, hostId, sessionId) => {
-    const validHostId = crossPcId(hostId, "Cross-PC host id");
-    const validSessionId = crossPcId(sessionId, "Cross-PC session id");
-    return dependencies.handoff
-      ? dependencies.handoff.chooseFolder(validHostId, validSessionId)
-      : Promise.reject(new Error("Cross-PC handoff is unavailable"));
-  });
-  // The token names everything the plan resolved; the agent is the only other choice the user makes.
-  ipc.handle("handoff:resume", (_event, token, agentKind) => {
-    const validToken = resumeToken(token, "Resume token");
-    const validAgent = agentId(agentKind, "Resume agent");
-    return dependencies.handoff
-      ? dependencies.handoff.resume(validToken, validAgent)
-      : Promise.reject(new Error("Cross-PC handoff is unavailable"));
-  });
   const harness = () => {
+
     if (!dependencies.harness) throw new Error("Harness is unavailable");
     return dependencies.harness;
   };
@@ -816,7 +782,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     if (typeof enabled !== "boolean" || typeof removeFile !== "boolean") throw new Error("Harness publish options must be booleans");
     return harness().setPublish(enabled, removeFile);
   });
-  ipc.handle("harness:compare", (_event, source) => harness().compare(crossPcId(source, "Harness source")));
+  ipc.handle("harness:compare", (_event, source) => harness().compare(pcId(source, "Harness source")));
   // 지문과 항목 id만 받는다. 실행할 명령과 쓸 내용은 main이 다시 계산한다.
   ipc.handle("harness:apply", (_event, token, stepIds) => harness().apply(harnessToken(token), harnessStepIds(stepIds)));
   ipc.handle("harness:cancel", () => harness().cancel());

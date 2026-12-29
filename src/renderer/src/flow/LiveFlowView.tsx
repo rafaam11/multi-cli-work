@@ -4,14 +4,12 @@ import type { BoardMessage } from "@shared/board-types";
 import type { SharedProject } from "@shared/project-types";
 import type { SessionIndicators } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
-import { GitBranch, LayoutGrid, ListTodo, Lock, Monitor, User, Waypoints, Zap, ZapOff } from "lucide-react";
+import { GitBranch, LayoutGrid, User, Waypoints, Zap, ZapOff } from "lucide-react";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { AgentIcon, GoogleDriveIcon } from "../brand-icons";
-import { buildCrossPcView } from "../cross-pc-model";
 import { motionDuration } from "../motion-tokens";
 import { findAgent } from "../session-labels";
 import { SessionSignalsContext, signalClassOf } from "../session-signals";
-import { useCrossPcHandoff } from "../use-cross-pc-handoff";
 import { useElementWidth } from "../use-element-width";
 import { useTransientSet } from "../use-transient-set";
 import { FlowDetailPanel } from "./FlowDetailPanel";
@@ -19,14 +17,12 @@ import { layoutFlow, signalPath } from "./flow-layout";
 import {
   MCW_NODE_ID,
   buildFlowGraph,
-  pcNodeId,
   signalsFromBoardMessage,
   type FlowNode,
   type FlowSignal,
 } from "./flow-model";
 import {
   useFlowBoard,
-  useFlowDriveStatus,
   useFlowSessionRecords,
   usePrefersReducedMotion,
   useStoredFlag,
@@ -51,7 +47,6 @@ interface LiveFlowViewProps {
   projectMembership: Record<string, { workProjectId: string; role: WorkProjectRole }>;
   agents: AgentView[];
   sessionIndicators?: Readonly<Record<string, SessionIndicators>>;
-  excludedWorkProjects: readonly string[];
   /** 앱 설정의 "애니메이션 줄이기". */
   reduceMotion: boolean;
   appVersion: string;
@@ -77,9 +72,6 @@ function NodeIcon({ node, agents }: { node: FlowNode; agents: readonly AgentView
       return <AgentIcon agent={node.agentId ? findAgent(agents, node.agentId) : undefined} size={16} />;
     case "folder":
       return node.folderRole === "docs" ? <GoogleDriveIcon size={15} /> : <GitBranch size={15} aria-hidden="true" />;
-      return <ListTodo size={15} aria-hidden="true" />;
-    case "pc":
-      return <Monitor size={15} aria-hidden="true" />;
   }
 }
 
@@ -97,7 +89,6 @@ export function LiveFlowView({
   projectMembership,
   agents,
   sessionIndicators,
-  excludedWorkProjects,
   reduceMotion,
   appVersion,
   onSelectSession,
@@ -130,29 +121,6 @@ export function LiveFlowView({
   );
 
   const records = useFlowSessionRecords();
-  const { pcs: pcEntries, hosts } = useCrossPcHandoff();
-  const pcs = useMemo(() => buildCrossPcView(pcEntries, hosts, Date.now()), [pcEntries, hosts]);
-  const onlinePcs = useRef<string[]>([]);
-  onlinePcs.current = pcs.filter((pc) => pc.status === "on").map((pc) => pc.hostId);
-
-  // 다른 PC의 기록이 새로 쓰였으면 그 PC에서 MCW로 신호가 들어온다. 처음 읽은 목록은 신호가 아니다.
-  const lastWritten = useRef<Map<string, string> | null>(null);
-  useEffect(() => {
-    const previous = lastWritten.current;
-    const next = new Map(pcEntries.map((entry) => [entry.hostId, entry.writtenAt]));
-    if (previous) {
-      for (const [hostId, writtenAt] of next) {
-        const before = previous.get(hostId);
-        if (before !== undefined && before !== writtenAt) emit({ from: pcNodeId(hostId), to: MCW_NODE_ID, tone: "arrive" });
-      }
-    }
-    lastWritten.current = next;
-  }, [pcEntries, emit]);
-
-  const drive = useFlowDriveStatus(() => {
-    for (const hostId of onlinePcs.current) emit({ from: MCW_NODE_ID, to: pcNodeId(hostId), tone: "publish" });
-  });
-
   const folderIds = useMemo(
     () => [...new Set(sessions.flatMap((session) => (session.projectId ? [session.projectId] : [])))],
     [sessions],
@@ -173,11 +141,9 @@ export function LiveFlowView({
         workProjects,
         projectMembership,
         agents,
-        excludedWorkProjects,
-        pcs,
         progressSuffix: progressSuffixFor(sessionIndicators),
       }),
-    [sessions, projects, workProjects, projectMembership, agents, excludedWorkProjects, pcs, sessionIndicators],
+    [sessions, projects, workProjects, projectMembership, agents, sessionIndicators],
   );
 
   const selected = graph.nodes.find((node) => node.id === selectedId) ?? null;
@@ -268,7 +234,7 @@ export function LiveFlowView({
                   className={classes}
                   style={style}
                   aria-pressed={node.id === selectedId}
-                  aria-label={`${node.label}, ${node.sublabel}${node.excluded ? ", Drive 발행 제외" : ""}`}
+                  aria-label={`${node.label}, ${node.sublabel}`}
                   onClick={() => setSelectedId(node.id === selectedId ? null : node.id)}
                 >
                   <span className="flow-node-icon">
@@ -278,11 +244,6 @@ export function LiveFlowView({
                     <span className="flow-node-label">{node.label}</span>
                     <span className="flow-node-sub">{node.sublabel}</span>
                   </span>
-                  {node.excluded ? (
-                    <span className="flow-node-lock" title="Drive 발행 제외">
-                      <Lock size={11} aria-hidden="true" />
-                    </span>
-                  ) : null}
                 </button>
               );
             })}
@@ -314,9 +275,6 @@ export function LiveFlowView({
             records={records}
             latestJk={latestJk}
             indicators={sessionIndicators}
-            pcs={pcs}
-            drive={drive}
-            excludedWorkProjects={excludedWorkProjects}
             appVersion={appVersion}
             onSelectSession={onSelectSession}
             onClose={() => setSelectedId(null)}

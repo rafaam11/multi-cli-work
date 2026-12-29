@@ -10,14 +10,6 @@ import type { PcRootsInfo } from "../shared/pc-roots-types";
 import { registerMainIpc, type IpcRegistrar } from "./ipc";
 import type { DeliveryRecord } from "../shared/delivery-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
-import {
-  emptyDriveStatus,
-  type CrossPcClaim,
-  type CrossPcEntry,
-  type CrossPcReadResult,
-  type ResumePlan,
-  type ResumeResult,
-} from "../shared/cross-pc-types";
 
 function setup(
   options: {
@@ -264,22 +256,8 @@ function setup(
   };
   const repoSync = { sync: vi.fn(async () => null), syncPaths: vi.fn(async () => null), last: vi.fn(async () => null) };
   const handoffSnapshot = { ...emptyLocalHandoffSnapshot(), writtenAt: "2026-12-01T00:00:00.000Z" };
-  const driveStatusValue = { ...emptyDriveStatus(), state: "ok" as const };
-  const crossPcEntries: CrossPcEntry[] = [];
-  const crossPcRead = { sessionId: "s-1" } as unknown as CrossPcReadResult;
-  const crossPcClaims: CrossPcClaim[] = [];
-  const resumePlanValue: ResumePlan = { state: "missing", cloneCommand: null, claims: [] };
-  const resumeResultValue: ResumeResult = { sessionId: "session-new", sync: { state: "up-to-date" } };
   const handoffGateway = {
     local: vi.fn(() => handoffSnapshot),
-    driveStatus: vi.fn(() => driveStatusValue),
-    listPcs: vi.fn(() => crossPcEntries),
-    read: vi.fn(async (_hostId: string, _sessionId: string) => crossPcRead as CrossPcReadResult | null),
-    clearOwn: vi.fn(async () => driveStatusValue),
-    claims: vi.fn(() => crossPcClaims),
-    resumePlan: vi.fn(async (_hostId: string, _sessionId: string) => resumePlanValue),
-    chooseFolder: vi.fn(async (_hostId: string, _sessionId: string) => resumePlanValue as ResumePlan | null),
-    resume: vi.fn(async (_token: string, _agentKind: string) => resumeResultValue),
   };
   const sentRecord: DeliveryRecord = { id: "d1", projectId: "project-1", from: null, to: "session-1", text: "request", state: "held", reason: "working", createdAt: 1, settledAt: null };
   const deliveries = { enqueue: vi.fn(async () => sentRecord), list: vi.fn(() => [sentRecord]), edit: vi.fn(), drop: vi.fn(), sendNow: vi.fn(), sendAllNow: vi.fn(async () => [sentRecord]), move: vi.fn() };
@@ -367,12 +345,6 @@ function setup(
     calls,
     handoffSnapshot,
     handoffGateway,
-    driveStatusValue,
-    crossPcEntries,
-    crossPcRead,
-    crossPcClaims,
-    resumePlanValue,
-    resumeResultValue,
     onSessionSelected: options.onSessionSelected,
   };
 }
@@ -382,20 +354,6 @@ describe("main IPC boundary", () => {
     const { handlers, handoffSnapshot } = setup();
 
     await expect(Promise.resolve(handlers.get("handoff:local")!({}))).resolves.toEqual(handoffSnapshot);
-  });
-
-  it("serves drive status, PC list and handoff reads", async () => {
-    const { handlers, handoffGateway, driveStatusValue, crossPcEntries, crossPcRead } = setup();
-
-    await expect(Promise.resolve(handlers.get("handoff:drive-status")!({}))).resolves.toBe(driveStatusValue);
-    await expect(Promise.resolve(handlers.get("handoff:list-pcs")!({}))).resolves.toBe(crossPcEntries);
-    await expect(handlers.get("handoff:read")!({}, "pc-1", "sess-9")).resolves.toBe(crossPcRead);
-    expect(handoffGateway.read).toHaveBeenCalledWith("pc-1", "sess-9");
-    await expect(handlers.get("handoff:clear-own")!({})).resolves.toBe(driveStatusValue);
-    expect(handoffGateway.clearOwn).toHaveBeenCalledTimes(1);
-
-    handoffGateway.clearOwn.mockRejectedValueOnce(new Error("publishing is on"));
-    await expect(handlers.get("handoff:clear-own")!({})).rejects.toThrow("publishing is on");
   });
 
   it("serves the remote-control snapshot, and an empty one without a monitor", async () => {
@@ -421,79 +379,6 @@ describe("main IPC boundary", () => {
     expect(gitGateway.pullBase).toHaveBeenCalledWith(worktree.path);
     await expect(handlers.get("git:pull-base")!({}, "C:\\Windows")).rejects.toThrow();
     expect(gitGateway.pullBase).toHaveBeenCalledTimes(1);
-  });
-
-  it("falls back when the handoff gateway is missing", async () => {
-    const { handlers, handoffGateway } = setup({ noHandoff: true });
-
-    await expect(Promise.resolve(handlers.get("handoff:drive-status")!({}))).resolves.toEqual(emptyDriveStatus());
-    await expect(Promise.resolve(handlers.get("handoff:list-pcs")!({}))).resolves.toEqual([]);
-    await expect(handlers.get("handoff:read")!({}, "pc-1", "sess-9")).resolves.toBeNull();
-    await expect(handlers.get("handoff:clear-own")!({})).rejects.toThrow();
-    expect(handoffGateway.read).not.toHaveBeenCalled();
-  });
-
-  it("rejects bad cross-PC ids", async () => {
-    const { handlers, handoffGateway } = setup();
-    const read = (hostId: unknown, sessionId: unknown) => () => handlers.get("handoff:read")!({}, hostId, sessionId);
-
-    for (const bad of ["a b", "../x", "a".repeat(65), 42, ""]) {
-      expect(read(bad, "ok-1")).toThrow(/id/i);
-      expect(read("ok-1", bad)).toThrow(/id/i);
-    }
-    expect(handoffGateway.read).not.toHaveBeenCalled();
-  });
-
-  it("serves claims, resume plans, folder choices and resumes", async () => {
-    const { handlers, handoffGateway, crossPcClaims, resumePlanValue, resumeResultValue } = setup();
-    const token = "0f8fad5b-d9cb-469f-a165-70867728950e";
-
-    await expect(Promise.resolve(handlers.get("handoff:claims")!({}))).resolves.toBe(crossPcClaims);
-    await expect(handlers.get("handoff:resume-plan")!({}, "pc-1", "sess-9")).resolves.toBe(resumePlanValue);
-    expect(handoffGateway.resumePlan).toHaveBeenCalledWith("pc-1", "sess-9");
-    await expect(handlers.get("handoff:choose-folder")!({}, "pc-1", "sess-9")).resolves.toBe(resumePlanValue);
-    expect(handoffGateway.chooseFolder).toHaveBeenCalledWith("pc-1", "sess-9");
-    await expect(handlers.get("handoff:resume")!({}, token, "codex")).resolves.toBe(resumeResultValue);
-    expect(handoffGateway.resume).toHaveBeenCalledWith(token, "codex");
-
-    handoffGateway.resume.mockRejectedValueOnce(new Error("PTY를 열지 못했습니다"));
-    await expect(handlers.get("handoff:resume")!({}, token, "codex")).rejects.toThrow("PTY를 열지 못했습니다");
-  });
-
-  it("falls back for resume when the handoff gateway is missing", async () => {
-    const { handlers, handoffGateway } = setup({ noHandoff: true });
-    const token = "0f8fad5b-d9cb-469f-a165-70867728950e";
-
-    await expect(Promise.resolve(handlers.get("handoff:claims")!({}))).resolves.toEqual([]);
-    await expect(handlers.get("handoff:resume-plan")!({}, "pc-1", "sess-9")).resolves.toEqual({ state: "not-arrived" });
-    await expect(handlers.get("handoff:choose-folder")!({}, "pc-1", "sess-9")).rejects.toThrow();
-    await expect(handlers.get("handoff:resume")!({}, token, "claude")).rejects.toThrow();
-    expect(handoffGateway.resume).not.toHaveBeenCalled();
-  });
-
-  it("rejects bad resume input before it reaches the service", async () => {
-    const { handlers, handoffGateway } = setup();
-    const token = "0f8fad5b-d9cb-469f-a165-70867728950e";
-    const plan = (hostId: unknown, sessionId: unknown) => () => handlers.get("handoff:resume-plan")!({}, hostId, sessionId);
-    const choose = (hostId: unknown, sessionId: unknown) => () =>
-      handlers.get("handoff:choose-folder")!({}, hostId, sessionId);
-    const resume = (value: unknown, agentKind: unknown) => () => handlers.get("handoff:resume")!({}, value, agentKind);
-
-    for (const bad of ["a b", "../x", "a".repeat(65), 42, ""]) {
-      expect(plan(bad, "ok-1")).toThrow(/id/i);
-      expect(plan("ok-1", bad)).toThrow(/id/i);
-      expect(choose(bad, "ok-1")).toThrow(/id/i);
-      expect(choose("ok-1", bad)).toThrow(/id/i);
-    }
-    for (const bad of ["", "not-a-token", `${token}x`, ` ${token}`, "C:\\work\\app", 42, null]) {
-      expect(resume(bad, "claude")).toThrow(/token/i);
-    }
-    for (const bad of ["", "Claude", "../claude", "a b", 42, null, "x".repeat(33)]) {
-      expect(resume(token, bad)).toThrow(/agent/i);
-    }
-    expect(handoffGateway.resumePlan).not.toHaveBeenCalled();
-    expect(handoffGateway.chooseFolder).not.toHaveBeenCalled();
-    expect(handoffGateway.resume).not.toHaveBeenCalled();
   });
 
   it("reads and writes the native clipboard, rejecting non-string writes", async () => {
@@ -989,26 +874,19 @@ describe("main IPC boundary", () => {
     expect(send({ pcName: "a\u0007b" })).toThrow(/handoff.pcName/);
     expect(send({ pcName: 3 })).toThrow(/handoff.pcName/);
     expect(send({ turnRecord: "yes" })).toThrow(/handoff.turnRecord/);
-    expect(send({ publish: 1 })).toThrow(/handoff.publish/);
     expect(send({ extra: true })).toThrow(/unknown/);
     expect(send("x")).toThrow(/Settings handoff/);
 
     await handlers.get("settings:update")!({}, { handoff: { pcName: null } });
-    await handlers.get("settings:update")!({}, { handoff: { pcName: "집", turnRecord: false, publish: true } });
+    await handlers.get("settings:update")!({}, { handoff: { pcName: "집", turnRecord: false } });
     await handlers.get("settings:update")!({}, { handoff: { pcName: "  " } });
     expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: null } });
-    expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: "집", turnRecord: false, publish: true } });
+    expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: "집", turnRecord: false } });
     expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { pcName: "  " } });
 
-    expect(send({ excludedWorkProjects: "w1" })).toThrow(/handoff.excludedWorkProjects/);
-    expect(send({ excludedWorkProjects: [3] })).toThrow(/handoff.excludedWorkProjects/);
-    expect(send({ excludedWorkProjects: [""] })).toThrow(/handoff.excludedWorkProjects/);
-    expect(send({ excludedWorkProjects: ["x".repeat(65)] })).toThrow(/handoff.excludedWorkProjects/);
-    expect(send({ excludedWorkProjects: Array.from({ length: 501 }, (_, i) => `w${i}`) })).toThrow(
-      /handoff.excludedWorkProjects/,
-    );
-    await handlers.get("settings:update")!({}, { handoff: { excludedWorkProjects: ["w1", "w2"] } });
-    expect(settingsGateway.update).toHaveBeenCalledWith({ handoff: { excludedWorkProjects: ["w1", "w2"] } });
+    // 없앤 PC 간 인계의 키는 더 받지 않는다.
+    expect(send({ publish: true })).toThrow(/unknown/);
+    expect(send({ excludedWorkProjects: ["w1"] })).toThrow(/unknown/);
   });
 
   it("폴더 템플릿 패치는 id·이름·경로가 맞을 때만 통과한다", async () => {

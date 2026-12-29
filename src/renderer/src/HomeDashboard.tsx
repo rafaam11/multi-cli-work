@@ -11,12 +11,9 @@ import { AgentIcon, agentAccentClass } from "./brand-icons";
 import { FollowUpMark } from "./FollowUpMark";
 import { SessionChips } from "./SessionChips";
 import { ControlOverview } from "./ControlOverview";
-import { CrossPcCard } from "./CrossPcCard";
-import { claimBadge, latestClaim } from "./cross-pc-model";
 import { LiveFlowView } from "./flow/LiveFlowView";
 import { recentProjects } from "./recent-folders";
 import { TagChips } from "./TagChips";
-import { useResumeClaims } from "./use-resume-claims";
 import {
   newSessionLabel,
   projectName,
@@ -107,15 +104,11 @@ interface HomeDashboardProps {
   lastPrompts?: Readonly<Record<string, string>>;
   /** 이 폴더에서 아무것도 시작할 수 없는 이유(사라진 폴더 등). 없으면 null — 빈 슬롯 메뉴와 같은 판정이다. */
   disabledReasonFor?(projectId: string): string | null;
-  /** Drive 발행에서 뺀 업무 프로젝트 id. 흐름 보기가 자물쇠 표식을 단다. */
-  excludedWorkProjects?: readonly string[];
   /** 앱 설정의 "애니메이션 줄이기". 켜져 있으면 흐름 보기가 움직이지 않는다. */
   reduceMotion?: boolean;
   onSelectSession(session: TerminalSessionView): void;
   onSelectWorkProject(workProjectId: string): void;
   onStartSession(project: SharedProject, kind: TerminalKind): void;
-  /** 다른 PC 세션을 이 PC에서 이어받아 새 세션이 열렸다. */
-  onResumed?(sessionId: string): void;
 }
 
 export function HomeDashboard({
@@ -131,14 +124,11 @@ export function HomeDashboard({
   sessionIndicators,
   lastPrompts,
   disabledReasonFor = () => null,
-  excludedWorkProjects = [],
   reduceMotion = false,
   onSelectSession,
   onSelectWorkProject,
   onStartSession,
-  onResumed,
 }: HomeDashboardProps) {
-  const resumeClaims = useResumeClaims();
   const [appVersion, setAppVersion] = useState("");
   const [showFlow, setShowFlow] = useState(readShowFlow);
   const toggleFlow = () => {
@@ -174,7 +164,6 @@ export function HomeDashboard({
           projectMembership={projectMembership}
           agents={agents}
           sessionIndicators={sessionIndicators}
-          excludedWorkProjects={excludedWorkProjects}
           reduceMotion={reduceMotion}
           appVersion={appVersion}
           onSelectSession={onSelectSession}
@@ -193,11 +182,6 @@ export function HomeDashboard({
                   const project = projects.find((candidate) => candidate.id === session.projectId) ?? null;
                   const branch = session.worktreeId ? worktrees.find((worktree) => worktree.id === session.worktreeId)?.branch : undefined;
                   const preview = promptPreview(lastPrompts?.[session.id] ?? "");
-                  const claim =
-                    resumeClaims.ownHostId === null
-                      ? null
-                      : latestClaim(resumeClaims.claims, resumeClaims.ownHostId, session.id);
-                  const badge = claim ? claimBadge(claim, resumeClaims.ownActivity[session.id] ?? null) : null;
                   return (
                     <li key={session.id}>
                       <button
@@ -219,11 +203,6 @@ export function HomeDashboard({
                           {preview ? (
                             <span className="monitor-last-prompt" title={preview.title}>
                               {preview.line}
-                            </span>
-                          ) : null}
-                          {badge ? (
-                            <span className="monitor-claim" title={badge}>
-                              {badge}
                             </span>
                           ) : null}
                         </span>
@@ -289,7 +268,6 @@ export function HomeDashboard({
               </ul>
             </section>
           ) : null}
-          <CrossPcCard claims={resumeClaims.claims} onResumed={onResumed} />
           <section className="home-card" aria-label="새 세션">
             <h2>새 세션</h2>
             {launchTargets.length === 0 ? (

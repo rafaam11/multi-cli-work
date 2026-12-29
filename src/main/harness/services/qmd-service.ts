@@ -6,7 +6,7 @@ import type { HarnessEvent } from "@shared/harness/harness-view-types";
 import type { InstallStepResult } from "@shared/harness/install-types";
 import type { PcClass, QmdConfirmable, QmdControl, QmdPreview, QmdReview, QmdState } from "@shared/harness/qmd-types";
 import type { LogicalRoots } from "@shared/logical-path";
-import { writeFileAtomic } from "../../handoff/atomic-write.js";
+import { writeFileAtomic } from "../../storage/atomic-write.js";
 import { writeFileChecked } from "../capture/capture.js";
 import { BACKUP_DIR } from "../config.js";
 import type { InstallContext } from "../install/engine.js";

@@ -1,9 +1,8 @@
-import { ArrowLeft, GitBranch, LayoutGrid, ListTodo, Lock, Monitor, User, Waypoints, Zap, ZapOff } from "lucide-react";
+import { ArrowLeft, GitBranch, LayoutGrid, User, Waypoints, Zap, ZapOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
-import { MCW_NODE_ID, pcNodeId, type FlowSignal } from "@shared/flow-signals";
+import type { FlowSignal } from "@shared/flow-signals";
 import type { RemoteFlowSignal, RemoteFlowSnapshot } from "@shared/remote-flow-types";
 import { AgentIcon, GoogleDriveIcon } from "../../brand-icons";
-import { buildCrossPcView, type CrossPcPcView } from "../../cross-pc-model";
 import { layoutFlow, signalPath } from "../../flow/flow-layout";
 import { buildFlowGraph, type FlowNode } from "../../flow/flow-model";
 import { usePrefersReducedMotion, useStoredFlag } from "../../flow/use-flow-data";
@@ -65,9 +64,6 @@ function NodeIcon({ node }: { node: FlowNode }): ReactNode {
       return <AgentIcon agent={remoteAgent({ kind: node.agentId ?? "shell" })} size={15} />;
     case "folder":
       return node.folderRole === "docs" ? <GoogleDriveIcon size={14} /> : <GitBranch size={14} aria-hidden="true" />;
-      return <ListTodo size={14} aria-hidden="true" />;
-    case "pc":
-      return <Monitor size={14} aria-hidden="true" />;
   }
 }
 
@@ -77,16 +73,6 @@ const LEGEND: { tone: string; label: string }[] = [
   { tone: "awaiting-approval", label: "승인" },
   { tone: "error", label: "오류" },
 ];
-
-/** 원격 흐름의 다른 PC 기록을 데스크톱 모델에 넣을 모양으로. 요청 문구는 호스트가 이미 뺐다. */
-export function remotePcView(flow: RemoteFlowSnapshot, now: number): CrossPcPcView[] {
-  const entries = flow.pcs.map((entry) => ({
-    ...entry,
-    sessions: entry.sessions.map((session) => ({ ...session, lastPrompt: null })),
-  }));
-  const hosts = Object.entries(flow.hostLinks).map(([hostId, link]) => ({ hostId, link }));
-  return buildCrossPcView(entries, hosts, now);
-}
 
 export function MobileFlowView({ client, embedded = false, onClose, onOpenSession }: MobileFlowViewProps) {
   const [viewRef, viewWidth] = useElementWidth<HTMLDivElement>();
@@ -114,25 +100,6 @@ export function MobileFlowView({ client, embedded = false, onClose, onOpenSessio
 
   const flow = useRemoteFlow(client, emit);
   const now = useMemo(() => Date.now(), [flow]);
-  const pcs = useMemo(() => (flow ? remotePcView(flow, now) : []), [flow, now]);
-
-  // 앞 장과 비교한 신호: 다른 PC의 기록이 새로 쓰였으면 도착, Drive 발행 시각이 나아갔으면 켜진 PC로 발행.
-  const previous = useRef<RemoteFlowSnapshot | null>(null);
-  useEffect(() => {
-    if (!flow) return;
-    const before = previous.current;
-    previous.current = flow;
-    if (!before) return;
-    const written = new Map(before.pcs.map((entry) => [entry.hostId, entry.writtenAt]));
-    for (const entry of flow.pcs) {
-      const was = written.get(entry.hostId);
-      if (was !== undefined && was !== entry.writtenAt) emit({ from: pcNodeId(entry.hostId), to: MCW_NODE_ID, tone: "arrive" });
-    }
-    const published = flow.drive.lastPublishedAt;
-    if (published && before.drive.lastPublishedAt && published > before.drive.lastPublishedAt) {
-      for (const pc of pcs) if (pc.status === "on") emit({ from: MCW_NODE_ID, to: pcNodeId(pc.hostId), tone: "publish" });
-    }
-  }, [flow, pcs, emit]);
 
   const graph = useMemo(
     () =>
@@ -143,11 +110,9 @@ export function MobileFlowView({ client, embedded = false, onClose, onOpenSessio
             workProjects: flow.workProjects,
             projectMembership: flow.projectMembership,
             agents: flow.agents,
-            excludedWorkProjects: flow.excludedWorkProjects,
-            pcs,
           })
         : null,
-    [flow, pcs],
+    [flow],
   );
 
   const selected = graph?.nodes.find((node) => node.id === selectedId) ?? null;
@@ -245,7 +210,7 @@ export function MobileFlowView({ client, embedded = false, onClose, onOpenSessio
                     className={classes}
                     style={style}
                     aria-pressed={node.id === selectedId}
-                    aria-label={`${node.label}, ${node.sublabel}${node.excluded ? ", Drive 발행 제외" : ""}`}
+                    aria-label={`${node.label}, ${node.sublabel}`}
                     onClick={() => setSelectedId(node.id === selectedId ? null : node.id)}
                   >
                     <span className="mf-node-icon">
@@ -255,11 +220,6 @@ export function MobileFlowView({ client, embedded = false, onClose, onOpenSessio
                       <span className="mf-node-label">{node.label}</span>
                       <span className="mf-node-sub">{node.sublabel}</span>
                     </span>
-                    {node.excluded ? (
-                      <span className="mf-node-lock" title="Drive 발행 제외">
-                        <Lock size={10} aria-hidden="true" />
-                      </span>
-                    ) : null}
                   </button>
                 );
               })}
@@ -282,7 +242,6 @@ export function MobileFlowView({ client, embedded = false, onClose, onOpenSessio
           <MobileFlowDetail
             node={selected}
             flow={flow}
-            pcs={pcs}
             now={now}
             mode={panelMode}
             onOpenSession={onOpenSession}

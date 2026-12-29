@@ -1,5 +1,3 @@
-import type { CrossPcEntry, DriveStatus, PcSessionSummary } from "./cross-pc-types";
-import type { RemoteHostLink } from "./remote-types";
 import type { TerminalKind, TerminalStatus, ToolCommand } from "./terminal-types";
 import type { WorkProjectRole } from "./work-project-types";
 
@@ -41,10 +39,6 @@ export interface RemoteFlowJk {
   createdAt: string;
 }
 
-/** 다른 PC의 세션 요약에서 마지막 요청 문구는 빼고 보낸다. */
-export type RemoteFlowPcSession = Omit<PcSessionSummary, "lastPrompt">;
-export type RemoteFlowPcEntry = Omit<CrossPcEntry, "sessions"> & { sessions: RemoteFlowPcSession[] };
-
 /**
  * 흐름 보기 한 장. 원격 화면은 데스크톱 흐름 보기와 같은 그래프 모델(buildFlowGraph)에 이것을 넣어 그린다.
  * 바뀔 때마다 통째로 다시 온다(약 1초 간격으로 묶음).
@@ -57,12 +51,6 @@ export interface RemoteFlowSnapshot {
   workProjects: Array<{ id: string; name: string }>;
   projectMembership: Record<string, { workProjectId: string; role: WorkProjectRole }>;
   agents: Array<{ id: string; label: string }>;
-  /** Drive 발행에서 빠진 업무 프로젝트 id. 그 노드는 자물쇠로 그린다. */
-  excludedWorkProjects: string[];
-  pcs: RemoteFlowPcEntry[];
-  /** 다른 PC host id → 이 호스트의 원격 연결 상태. 주소는 싣지 않는다. */
-  hostLinks: Record<string, RemoteHostLink>;
-  drive: Pick<DriveStatus, "state" | "lastPublishedAt" | "lastError">;
   /** 세션 id → 인계 기록 요약. */
   records: Record<string, RemoteFlowRecord>;
   /** 세션 id → 마지막 jk 메시지. */
@@ -73,6 +61,6 @@ export interface RemoteFlowSnapshot {
 export interface RemoteFlowSignal {
   from: string;
   to: string;
-  tone: "message" | "handoff" | "publish" | "arrive";
+  tone: "message" | "handoff";
   key?: string;
 }

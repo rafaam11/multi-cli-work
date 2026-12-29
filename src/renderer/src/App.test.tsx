@@ -9,7 +9,6 @@ import type { ProjectTagsV1 } from "@shared/project-tags-types";
 import type { SharedWorktree } from "@shared/worktree-types";
 import type { TerminalEvent } from "@shared/terminal-types";
 import { emptyLocalHandoffSnapshot } from "@shared/handoff-types";
-import { emptyDriveStatus } from "@shared/cross-pc-types";
 import { DEFAULT_SETTINGS, mergeSettingsPatch, type AppSettings, type AppSettingsPatch } from "@shared/settings-types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -412,16 +411,6 @@ function createApi(options?: {
     handoff: {
       local: vi.fn(async () => emptyLocalHandoffSnapshot()),
       onChanged: vi.fn(() => () => undefined),
-      driveStatus: vi.fn(async () => emptyDriveStatus()),
-      onDriveStatusChanged: vi.fn(() => () => undefined),
-      listPcs: vi.fn(async () => []),
-      onPcsChanged: vi.fn(() => () => undefined),
-      read: vi.fn(async () => null),
-      clearOwn: vi.fn(async () => emptyDriveStatus()),
-      claims: vi.fn(async () => []),
-      resumePlan: vi.fn(async () => ({ state: "not-arrived" as const })),
-      chooseFolder: vi.fn(async () => null),
-      resume: vi.fn(async () => ({ sessionId: "resumed", sync: { state: "unknown" as const } })),
     },
     board: {
       list: vi.fn().mockResolvedValue([]),

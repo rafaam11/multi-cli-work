@@ -10,13 +10,12 @@ export const MCW_NODE_ID = "mcw";
 
 export const sessionNodeId = (sessionId: string): string => `session:${sessionId}`;
 export const folderNodeId = (projectId: string): string => `folder:${projectId}`;
-export const pcNodeId = (hostId: string): string => `pc:${hostId}`;
 
 /** 한 번 지나가는 신호 하나: 어디서 어디로, 무슨 일로. */
 export interface FlowSignal {
   from: string;
   to: string;
-  tone: "message" | "handoff" | "publish" | "arrive";
+  tone: "message" | "handoff";
   /**
    * 같은 일을 한 번만 보이게 하는 열쇠. 폴더 둘을 건넌 `jk send`는 두 보드에 따로 기록되지만(메시지 id가 다르다)
    * 전달 id는 같다 — 그 전달 id로 묶는다.

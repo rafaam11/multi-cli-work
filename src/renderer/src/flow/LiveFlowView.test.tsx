@@ -1,6 +1,5 @@
 import type { MultiCliWorkApi } from "@shared/api-types";
 import type { BoardMessage } from "@shared/board-types";
-import { emptyDriveStatus } from "@shared/cross-pc-types";
 import { LOCAL_HANDOFF_FORMAT, LOCAL_HANDOFF_VERSION, type LocalSessionRecord } from "@shared/handoff-types";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -40,10 +39,6 @@ function installApi() {
         sessions: [record],
       }),
       onChanged: vi.fn(() => () => undefined),
-      driveStatus: vi.fn().mockResolvedValue({ ...emptyDriveStatus(), state: "ok" }),
-      onDriveStatusChanged: vi.fn(() => () => undefined),
-      listPcs: vi.fn().mockResolvedValue([]),
-      onPcsChanged: vi.fn(() => () => undefined),
     },
     board: {
       list: vi.fn(async (projectId: string) => (projectId === mcwRepo.id ? [boardMessage({ text: "리뷰 부탁해" })] : [])),
@@ -87,7 +82,6 @@ function renderView(overrides: Partial<Parameters<typeof LiveFlowView>[0]> = {})
       workProjects={[workProject]}
       projectMembership={membership}
       agents={agents}
-      excludedWorkProjects={[]}
       reduceMotion={false}
       appVersion="1.66.0"
       onSelectSession={onSelectSession}
@@ -192,12 +186,6 @@ describe("LiveFlowView", () => {
     const panel = screen.getByRole("complementary", { name: "Codex 상세" });
     expect(await within(panel).findByText("Git 저장소 아님")).toBeInTheDocument();
     expect(within(panel).queryByText("0개")).not.toBeInTheDocument();
-  });
-
-  it("marks sessions of a work project kept off Drive", () => {
-    installApi();
-    renderView({ excludedWorkProjects: [workProject.id] });
-    expect(screen.getByRole("button", { name: "Claude Code, 작업 중, Drive 발행 제외" })).toBeInTheDocument();
   });
 
   it("still draws without any preload API", () => {

@@ -1,11 +1,9 @@
 import type { TerminalSessionView } from "../../shared/api-types";
 import type { BoardMessage } from "../../shared/board-types";
-import type { CrossPcEntry, DriveStatus } from "../../shared/cross-pc-types";
 import { latestJkMessageBySession, replyExcerpt, signalsFromBoardMessage } from "../../shared/flow-signals";
 import type { LocalSessionRecord } from "../../shared/handoff-types";
 import type {
   RemoteFlowJk,
-  RemoteFlowPcEntry,
   RemoteFlowRecord,
   RemoteFlowSignal,
   RemoteFlowSnapshot,
@@ -15,7 +13,7 @@ import type { WorkProjectRole } from "../../shared/work-project-types";
 
 /**
  * 폰 원격의 흐름 보기에 보낼 것을 모으는 곳. 데스크톱 흐름 보기가 렌더러에서 따로 받는 세션·폴더·업무 프로젝트·
- * 인계 기록·jk 보드·Drive 상태·다른 PC를 한 장(RemoteFlowSnapshot)으로 묶는다.
+ * 인계 기록·jk 보드를 한 장(RemoteFlowSnapshot)으로 묶는다.
  *
  * - 구독자가 있을 때만 일한다. 마지막 구독자가 떠나면 타이머와 캐시를 놓는다.
  * - 바뀜 알림(notify)은 throttleMs 간격으로 묶어 한 장씩 보낸다. 알림이 빠지는 원천(레지스트리 파일 등)을 위해
@@ -28,12 +26,8 @@ export interface RemoteFlowFeedSource {
   projects(): Promise<Array<{ id: string; rootPath: string; displayName: string | null }>>;
   workProjects(): Promise<Array<{ id: string; name: string; members: Array<{ projectId: string; role: WorkProjectRole }> }>>;
   agents(): Promise<Array<{ id: string; label: string }>>;
-  excludedWorkProjects(): readonly string[];
   records(): readonly LocalSessionRecord[];
   board(projectId: string): Promise<BoardMessage[]>;
-  drive(): DriveStatus;
-  pcs(): CrossPcEntry[];
-  hostLinks(): Promise<Record<string, RemoteHostLink>>;
   appVersion: string;
 }
 
@@ -86,14 +80,6 @@ export function flowJk(message: BoardMessage): RemoteFlowJk {
     text: cut(message.text, FLOW_JK_MAX),
     createdAt: message.createdAt,
   };
-}
-
-/** 다른 PC 요약에서 마지막 요청 문구를 뺀다 — 흐름 그래프와 시트는 이름·상태·시각만 쓴다. */
-export function flowPcs(entries: readonly CrossPcEntry[]): RemoteFlowPcEntry[] {
-  return entries.map((entry) => ({
-    ...entry,
-    sessions: entry.sessions.map(({ lastPrompt: _lastPrompt, ...session }) => session),
-  }));
 }
 
 export class RemoteFlowFeed {
@@ -210,11 +196,10 @@ export class RemoteFlowFeed {
     const folderIds = [...new Set(sessions.flatMap((session) => (session.projectId ? [session.projectId] : [])))].sort();
     const sessionIds = new Set(sessions.map((session) => session.id));
 
-    const [projects, workProjects, agents, hostLinks, boards] = await Promise.all([
+    const [projects, workProjects, agents, boards] = await Promise.all([
       source.projects().catch((error) => (log("projects")(error), [])),
       source.workProjects().catch((error) => (log("work projects")(error), [])),
       source.agents().catch((error) => (log("agents")(error), [])),
-      source.hostLinks().catch((error) => (log("host links")(error), {})),
       Promise.all(
         folderIds.map((projectId) => source.board(projectId).catch((error) => (log("board")(error), [] as BoardMessage[]))),
       ),
@@ -238,8 +223,6 @@ export class RemoteFlowFeed {
     for (const [sessionId, message] of Object.entries(latestJkMessageBySession(boards.flat()))) {
       if (sessionIds.has(sessionId)) latestJk[sessionId] = flowJk(message);
     }
-    const drive = safely(() => source.drive(), null, log("drive"));
-
     return {
       generatedAt: new Date(this.now()).toISOString(),
       appVersion: source.appVersion,
@@ -261,12 +244,6 @@ export class RemoteFlowFeed {
         .map((workProject) => ({ id: workProject.id, name: workProject.name })),
       projectMembership,
       agents: agents.map((agent) => ({ id: agent.id, label: agent.label })),
-      excludedWorkProjects: [...safely(() => source.excludedWorkProjects(), [], log("settings"))],
-      pcs: flowPcs(safely(() => source.pcs(), [], log("pcs"))),
-      hostLinks,
-      drive: drive
-        ? { state: drive.state, lastPublishedAt: drive.lastPublishedAt, lastError: drive.lastError }
-        : { state: "off", lastPublishedAt: null, lastError: null },
       records,
       latestJk,
     };

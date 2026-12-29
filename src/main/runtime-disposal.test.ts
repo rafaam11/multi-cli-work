@@ -8,22 +8,20 @@ function shutdownSteps(order: string[] = []) {
     beginShutdown: vi.fn(() => { order.push("begin"); }),
     shutdownCoordinator: vi.fn(async () => { order.push("coordinator"); }),
     stopHandoff: vi.fn(async () => { order.push("handoff"); }),
-    stopCrossPc: vi.fn(async () => { order.push("crossPc"); }),
     log: vi.fn()
   };
 }
 
 describe("shutdown stage", () => {
-  it("stops handoff and Drive once even when the coordinator throws", async () => {
+  it("stops handoff once even when the coordinator throws", async () => {
     const order: string[] = [];
     const steps = shutdownSteps(order);
     steps.shutdownCoordinator.mockRejectedValueOnce(new Error("coordinator failed"));
 
     await expect(createShutdownStage(steps)()).rejects.toThrow("coordinator failed");
 
-    expect(order).toEqual(["begin", "handoff", "crossPc"]);
+    expect(order).toEqual(["begin", "handoff"]);
     expect(steps.stopHandoff).toHaveBeenCalledOnce();
-    expect(steps.stopCrossPc).toHaveBeenCalledOnce();
   });
 
   it("does not rerun the stops on retry", async () => {
@@ -39,17 +37,15 @@ describe("shutdown stage", () => {
     expect(steps.shutdownCoordinator).toHaveBeenCalledTimes(2);
     expect(steps.beginShutdown).toHaveBeenCalledOnce();
     expect(steps.stopHandoff).toHaveBeenCalledOnce();
-    expect(steps.stopCrossPc).toHaveBeenCalledOnce();
   });
 
-  it("stops Drive when the handoff stop throws", async () => {
+  it("logs a handoff stop failure instead of throwing", async () => {
     const steps = shutdownSteps();
     const failure = new Error("handoff stop failed");
     steps.stopHandoff.mockRejectedValueOnce(failure);
 
     await expect(createShutdownStage(steps)()).resolves.toBeUndefined();
 
-    expect(steps.stopCrossPc).toHaveBeenCalledOnce();
     expect(steps.log).toHaveBeenCalledWith(expect.stringContaining("handoff"), failure);
   });
 
@@ -60,7 +56,6 @@ describe("shutdown stage", () => {
     await expect(createShutdownStage(steps)()).rejects.toThrow("begin failed");
 
     expect(steps.stopHandoff).toHaveBeenCalledOnce();
-    expect(steps.stopCrossPc).toHaveBeenCalledOnce();
   });
 });
 

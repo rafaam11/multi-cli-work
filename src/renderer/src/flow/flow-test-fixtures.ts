@@ -3,7 +3,6 @@ import type { TerminalSessionView } from "@shared/api-types";
 import type { BoardMessage } from "@shared/board-types";
 import type { SharedProject } from "@shared/project-types";
 import type { WorkProject } from "@shared/work-project-types";
-import type { CrossPcPcView } from "../cross-pc-model";
 import type { FlowGraphInput } from "./flow-model";
 
 /** 흐름 보기 테스트들이 같이 쓰는 고정 데이터. 앱 코드는 이 파일을 쓰지 않는다. */
@@ -91,20 +90,6 @@ export const membership = {
 };
 
 
-export function pcFixture(hostId: string, status: CrossPcPcView["status"] = "on"): CrossPcPcView {
-  return {
-    hostId,
-    pcName: `PC-${hostId}`,
-    status,
-    statusLabel: status === "on" ? "켜져 있음" : "꺼짐",
-    remoteRegistered: false,
-    remoteConnected: false,
-    projects: [],
-    hiddenProjects: [],
-    hiddenCount: 0,
-  };
-}
-
 export function graphInput(overrides: Partial<FlowGraphInput> = {}): FlowGraphInput {
   return {
     sessions: [],
@@ -112,8 +97,6 @@ export function graphInput(overrides: Partial<FlowGraphInput> = {}): FlowGraphIn
     workProjects: [workProject],
     projectMembership: membership,
     agents,
-    excludedWorkProjects: [],
-    pcs: [],
     ...overrides,
   };
 }

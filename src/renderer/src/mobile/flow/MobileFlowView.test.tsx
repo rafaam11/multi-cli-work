@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RemoteFlowSnapshot } from "@shared/remote-flow-types";
 import { fakeClient } from "../core/test-fakes";
-import { MOBILE_FLOW_ANIMATIONS_KEY, MobileFlowView, remotePcView } from "./MobileFlowView";
+import { MOBILE_FLOW_ANIMATIONS_KEY, MobileFlowView } from "./MobileFlowView";
 
 afterEach(() => {
   cleanup();
@@ -24,10 +24,6 @@ function snapshot(overrides: Partial<RemoteFlowSnapshot> = {}): RemoteFlowSnapsh
       { id: "claude", label: "Claude Code" },
       { id: "codex", label: "Codex" },
     ],
-    excludedWorkProjects: ["wp"],
-    pcs: [],
-    hostLinks: {},
-    drive: { state: "ok", lastPublishedAt: "2026-12-11T00:59:00.000Z", lastError: null },
     records: {
       s1: {
         branch: "feat/flow",
@@ -79,7 +75,6 @@ describe("MobileFlowView", () => {
     const node = screen.getByRole("button", { name: /^Claude Code, 승인 대기/ });
     expect(node.classList.contains("tone-awaiting-approval")).toBe(true);
     expect(screen.getByRole("button", { name: /^리뷰어,/ }).classList.contains("tone-working")).toBe(true);
-    expect(screen.getByRole("button", { name: /^multi-cli-work,.*Drive 발행 제외$/ })).toBeTruthy();
 
     fireEvent.click(node);
     const detail = screen.getByRole("complementary", { name: "Claude Code 상세" });
@@ -90,7 +85,6 @@ describe("MobileFlowView", () => {
     expect(within(detail).getByText("타입체크 통과")).toBeTruthy();
     expect(within(detail).getByText("Claude Code → 리뷰어")).toBeTruthy();
     expect(within(detail).getByText("리뷰 부탁해")).toBeTruthy();
-    expect(within(detail).getByText("이 프로젝트 세션은 Drive에 발행하지 않습니다")).toBeTruthy();
     fireEvent.click(within(detail).getByRole("button", { name: "세션 열기" }));
     expect(onOpenSession).toHaveBeenCalledWith("s1");
 
@@ -108,8 +102,6 @@ describe("MobileFlowView", () => {
     fireEvent.click(screen.getByRole("button", { name: /^MCW,|^멀티/ }));
     const host = screen.getByRole("complementary", { name: /상세$/ });
     expect(within(host).getByText("v1.72.0")).toBeTruthy();
-    expect(within(host).getByText(/^발행 중/)).toBeTruthy();
-    expect(within(host).getByText("업무 프로젝트 1개")).toBeTruthy();
   });
 
   it("plays board signals once per key and pauses them with the toggle", () => {
@@ -127,46 +119,6 @@ describe("MobileFlowView", () => {
     expect(view.container.querySelectorAll(".mf-signal")).toHaveLength(0);
     // 멈춘 동안에는 신호를 지난 노드에 테두리만 남긴다.
     expect(view.container.querySelectorAll(".mf-node.signal-hit")).toHaveLength(2);
-  });
-
-  it("raises arrive and publish signals by comparing snapshots", () => {
-    const { deliver, view } = setup();
-    const pc = {
-      hostId: "pc-b",
-      pcName: "노트북",
-      appVersion: "1.71.0",
-      online: true,
-      writtenAt: new Date().toISOString(),
-      sessions: [
-        {
-          sessionId: "r1",
-          kind: "claude",
-          provider: null,
-          label: "Claude",
-          status: "idle" as const,
-          lastActivityAt: new Date().toISOString(),
-          closedAt: null,
-          project: { name: "mcw", path: "multi-cli-work", pathKind: "logical" as const },
-          workProject: null,
-          git: null,
-          lastReplyAt: null,
-        },
-      ],
-    };
-    act(() => deliver({ type: "flow", flow: snapshot({ pcs: [pc] }) }));
-    expect(view.container.querySelectorAll(".mf-signal")).toHaveLength(0);
-    const later = new Date(Date.now() + 1000).toISOString();
-    act(() =>
-      deliver({
-        type: "flow",
-        flow: snapshot({
-          pcs: [{ ...pc, writtenAt: later }],
-          drive: { state: "ok", lastPublishedAt: "2026-12-11T01:00:30.000Z", lastError: null },
-        }),
-      }),
-    );
-    expect(view.container.querySelectorAll(".mf-signal.tone-arrive")).toHaveLength(1);
-    expect(view.container.querySelectorAll(".mf-signal.tone-publish")).toHaveLength(1);
   });
 
   it("closes the detail first, then the screen, on Escape", () => {
@@ -193,43 +145,5 @@ describe("MobileFlowView", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).not.toHaveBeenCalled();
-  });
-});
-
-describe("remotePcView", () => {
-  it("feeds the desktop cross-PC model without prompt text", () => {
-    const now = Date.parse("2026-12-11T01:00:00.000Z");
-    const [pc] = remotePcView(
-      snapshot({
-        hostLinks: { "pc-b": "open" },
-        pcs: [
-          {
-            hostId: "pc-b",
-            pcName: "노트북",
-            appVersion: "1.71.0",
-            online: false,
-            writtenAt: "2026-12-10T01:00:00.000Z",
-            sessions: [
-              {
-                sessionId: "r1",
-                kind: "claude",
-                provider: null,
-                label: "Claude",
-                status: "idle",
-                lastActivityAt: "2026-12-10T01:00:00.000Z",
-                closedAt: null,
-                project: { name: "mcw", path: "multi-cli-work", pathKind: "logical" },
-                workProject: null,
-                git: null,
-                lastReplyAt: null,
-              },
-            ],
-          },
-        ],
-      }),
-      now,
-    );
-    expect(pc).toMatchObject({ hostId: "pc-b", status: "on", remoteConnected: true });
-    expect(pc!.projects[0]!.summary.lastPrompt).toBeNull();
   });
 });

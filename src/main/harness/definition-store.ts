@@ -3,8 +3,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { HarnessSkippedItem } from "@shared/harness/harness-view-types";
 import type { PackageEntry, ToolEntry } from "@shared/harness/manifest-types";
-import { CROSS_PC_ID_PATTERN } from "@shared/cross-pc-types";
-import { writeFileAtomic } from "../handoff/atomic-write.js";
+import { PC_ID_PATTERN } from "@shared/harness/pc-id";
+import { writeFileAtomic } from "../storage/atomic-write.js";
 import { stableJson } from "./capture/text.js";
 import { definitionProblem, type PcDefinition } from "./pc-definition.js";
 
@@ -24,7 +24,7 @@ export interface StoredDefinition extends PcDefinition {
 
 export type StoredEntry = { hostId: string; definition: StoredDefinition } | { hostId: string; error: string };
 
-/** 이 Drive 폴더의 표시. 이름에 `_`가 있어 PC 목록(`CROSS_PC_ID_PATTERN`)에 섞이지 않는다. */
+/** 이 Drive 폴더의 표시. 이름에 `_`가 있어 PC 목록(`PC_ID_PATTERN`)에 섞이지 않는다. */
 const SPACE_FILE = "_space.json";
 
 /** PC마다 파일 하나(`<Drive>/_config/multi-cli-work/harness/<hostId>.json`). 자기 파일만 쓴다. */
@@ -68,12 +68,12 @@ export class DefinitionStore {
       throw error;
     });
     // Drive가 만드는 충돌 사본(`이름 (1).json`)과 쓰다 만 임시 파일은 이름에서 걸러진다.
-    const ids = names.filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -5)).filter((id) => CROSS_PC_ID_PATTERN.test(id));
+    const ids = names.filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -5)).filter((id) => PC_ID_PATTERN.test(id));
     return Promise.all(ids.map((hostId) => this.read(hostId)));
   }
 
   async read(hostId: string): Promise<StoredEntry> {
-    if (!CROSS_PC_ID_PATTERN.test(hostId)) return { hostId, error: "잘못된 PC id입니다" };
+    if (!PC_ID_PATTERN.test(hostId)) return { hostId, error: "잘못된 PC id입니다" };
     try {
       const file = path.join(this.dir, `${hostId}.json`);
       const stat = await fs.lstat(file);
@@ -97,7 +97,7 @@ export class DefinitionStore {
   }
 
   async remove(hostId: string): Promise<void> {
-    if (!CROSS_PC_ID_PATTERN.test(hostId)) throw new Error("잘못된 PC id입니다");
+    if (!PC_ID_PATTERN.test(hostId)) throw new Error("잘못된 PC id입니다");
     await fs.rm(path.join(this.dir, `${hostId}.json`), { force: true });
   }
 }

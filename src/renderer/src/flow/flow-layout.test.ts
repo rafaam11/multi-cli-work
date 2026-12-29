@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FLOW_NARROW_BREAKPOINT, layoutFlow, signalPath } from "./flow-layout";
-import { MCW_NODE_ID, USER_NODE_ID, buildFlowGraph, folderNodeId, pcNodeId, sessionNodeId } from "./flow-model";
-import { docsFolder, graphInput, mcwRepo, pcFixture, sessionFixture } from "./flow-test-fixtures";
+import { MCW_NODE_ID, USER_NODE_ID, buildFlowGraph, folderNodeId, sessionNodeId } from "./flow-model";
+import { docsFolder, graphInput, mcwRepo, sessionFixture } from "./flow-test-fixtures";
 
 function sampleGraph() {
   return buildFlowGraph(
@@ -11,7 +11,6 @@ function sampleGraph() {
         sessionFixture({ id: "b", projectId: mcwRepo.id, createdAt: "2026-12-06T01:00:00.000Z" }),
         sessionFixture({ id: "c", projectId: docsFolder.id }),
       ],
-      pcs: [pcFixture("home")],
     }),
   );
 }
@@ -46,12 +45,6 @@ describe("layoutFlow", () => {
     const layout = layoutFlow(graph, 1200);
     for (const entry of graph.edges) expect(layout.paths[entry.id]).toMatch(/^M /);
     for (const rect of Object.values(layout.rects)) expect(bottomOf(rect)).toBeLessThanOrEqual(layout.height);
-  });
-
-  it("puts other PCs below every session so their wire runs under the sessions", () => {
-    const { rects } = layoutFlow(sampleGraph(), 1200);
-    const lowestSession = Math.max(...["a", "b", "c"].map((id) => bottomOf(rects[sessionNodeId(id)])));
-    expect(rects[pcNodeId("home")].y).toBeGreaterThan(lowestSession);
   });
 
   it("keeps a resource near the sessions that use it", () => {
@@ -92,11 +85,6 @@ describe("signalPath", () => {
   it("routes your handoff through MCW", () => {
     const path = signalPath(layout, USER_NODE_ID, sessionNodeId("b"));
     expect(path).toContain(" L ");
-  });
-
-  it("brings another PC's record up into MCW and sends a publish down", () => {
-    expect(signalPath(layout, pcNodeId("home"), MCW_NODE_ID)).toMatch(/^M .* L .* C /);
-    expect(signalPath(layout, MCW_NODE_ID, pcNodeId("home"))).toMatch(/^M .* C .* L /);
   });
 
   it("returns null for a node that is not on screen", () => {
