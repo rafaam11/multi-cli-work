@@ -11,7 +11,6 @@ import type { RemoteHostView, RemoteShelf } from "../shared/remote-types";
 import type { SessionIndicatorsUpdate, TerminalEvent } from "../shared/terminal-types";
 import type { UsageSnapshot } from "../shared/usage-types";
 import type { RepoSyncSessionNotice } from "../shared/repo-sync-types";
-import type { DuetSnapshot } from "../shared/duet-types";
 import type { RemoteControlSnapshot } from "../shared/remote-control-types";
 import type { BoardMessage } from "../shared/board-types";
 
@@ -303,15 +302,6 @@ const api: MultiCliWorkApi = {
       const handler = (_event: Electron.IpcRendererEvent, snapshot: UsageSnapshot) => listener(snapshot);
       ipcRenderer.on("usage:changed", handler);
       return () => ipcRenderer.removeListener("usage:changed", handler);
-    },
-  },
-  duet: {
-    snapshot: () => ipcRenderer.invoke("duet:snapshot"),
-    refresh: () => ipcRenderer.invoke("duet:refresh"),
-    onChanged(listener) {
-      const handler = (_event: Electron.IpcRendererEvent, snapshot: DuetSnapshot) => listener(snapshot);
-      ipcRenderer.on("duet:changed", handler);
-      return () => ipcRenderer.removeListener("duet:changed", handler);
     },
   },
   remoteControl: {

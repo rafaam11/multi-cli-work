@@ -100,12 +100,7 @@ import { createNoticeGate, sessionNotice } from "./repo-sync/repo-sync-notice";
 import { resolveWorkProjectRepoPaths } from "./repo-sync/work-project-repos";
 import { readCloudRoots } from "./repo-sync/engine/cloud";
 import { readRepoSyncSettings } from "./repo-sync/engine/settings";
-import { DuetWatcher } from "./duet/duet-watcher";
-import { DuetStateStore } from "./duet/duet-state";
-import { createDuetLock } from "./duet/duet-lock";
-import { listDuetTargets } from "./duet/duet-targets";
-import { duetNotificationText } from "./duet/duet-notify";
-import { duetFlowSummary } from "../shared/duet-types";
+import { createRepoLock } from "./repo-sync/repo-lock";
 import {
   addWorkspaceRoot,
   readWorkspaceRegistry,
@@ -251,6 +246,8 @@ export async function createDesktopRuntime(
   );
   // 노션 연동은 v1.67에서 뺐다. 예전 버전이 남긴 암호화 토큰 파일은 쓸 곳이 없으니 지운다.
   void fs.rm(path.join(userData, "notion-credentials.json"), { force: true }).catch(() => undefined);
+  // Duet 커밋 수신도 뺐다(2026-12-30). 이미 알린 커밋을 적어 두던 파일은 쓸 곳이 없다.
+  void fs.rm(path.join(userData, "duet-watch.json"), { force: true }).catch(() => undefined);
   const linearService = createLinearService(
     createLinearKeyStore(path.join(userData, "linear-credentials.json"), safeStorage),
   );
@@ -936,54 +933,9 @@ export async function createDesktopRuntime(
     return window && !window.isDestroyed() ? window : null;
   };
   let mobileExposedSessions = new Set<string>();
-  // Duet(클라우드 Claude) 커밋 수신. 레포에 git fetch만 하고 merge는 하지 않는다 — 원격에 도착한 커밋과
-  // 지금 고치는 파일의 겹침을 미리 알리는 읽기 위주 감시다. 레포 잠금은 최신화(repo-sync)와 같은 것을 쓴다.
   const repoSyncStateDir = path.join(harnessManagerRoot(), "repo-sync");
-  // 사용자가 누르고 기다리는 pull 버튼용. 세션 시작 최신화나 Duet fetch가 끝날 때까지 감시기보다 오래 기다린다.
-  const withRepoLock = createDuetLock(repoSyncStateDir, process.platform, 30_000);
-  let duetCloudRoots: Promise<string[]> | null = null;
-  const duetWatcher = new DuetWatcher({
-    targets: () =>
-      listDuetTargets({
-        workProjects: async () =>
-          Object.values(
-            (
-              await readWorkProjectRegistry({
-                ...(workProjectRegistryPath ? { registryPath: workProjectRegistryPath } : {}),
-              })
-            ).workProjects,
-          ),
-        registry: async () => (await readProjectRegistry({ registryPath })).registry,
-        snapshot: async () => {
-          const workspaceRegistry = await readWorkspaceRegistry(workspaceRegistryOptions);
-          return workspaceRegistry.roots.length > 0 ? workspaceIndex.snapshot(workspaceRegistry) : null;
-        },
-        cloudRoots: () => (duetCloudRoots ??= readCloudRoots(process.env).catch(() => [])),
-        excludePaths: async () => (await readRepoSyncSettings(repoSyncStateDir)).excludePaths,
-      }),
-    settings: () => {
-      const general = settingsService.current().general;
-      return { enabled: general.duetWatch, intervalMinutes: general.duetWatchMinutes };
-    },
-    store: new DuetStateStore(path.join(userData, "duet-watch.json")),
-    withLock: createDuetLock(repoSyncStateDir),
-    onChange: (snapshot) => {
-      sendToMainWindow(host.getMainWindow(), "duet:changed", snapshot);
-      remoteFlow?.notify();
-    },
-    onEvents: (events) => {
-      const notifications = settingsService.current().notifications;
-      if (!Notification.isSupported() || !notifications.desktop || notificationsMuted(notifications, new Date())) return;
-      for (const event of events) {
-        const text = duetNotificationText(event);
-        const notification = new Notification({ title: text.title, body: text.body, silent: false });
-        notification.on("click", () => showMainWindow());
-        notification.show();
-      }
-    },
-    log: (message, error) => console.error(`[duet] ${message}`, error ?? ""),
-  });
-  duetWatcher.start();
+  // 사용자가 누르고 기다리는 Git 그래프·pull 버튼용. 세션 시작 최신화가 끝날 때까지 기다린다.
+  const withRepoLock = createRepoLock(repoSyncStateDir, process.platform, 30_000);
   remoteFlow = new RemoteFlowFeed({
     source: {
       sessions: () => coordinator.list(),
@@ -1005,7 +957,6 @@ export async function createDesktopRuntime(
       // 다른 PC로의 연결 상태만 싣는다. 주소·토큰은 폰에 가지 않는다.
       hostLinks: async () => Object.fromEntries((await remoteHosts.list()).map((remote) => [remote.hostId, remote.link])),
       linear: (projectIds) => linearFlowSummary(projectIds),
-      duet: () => duetFlowSummary(duetWatcher.snapshot()),
       appVersion: app.getVersion(),
     },
     log: (message, error) => console.error(`[remote-flow] ${message}`, error),
@@ -1255,7 +1206,6 @@ export async function createDesktopRuntime(
       void crossPc?.setPublish(next.handoff.publish).catch((error) => logCrossPc("publish change failed", error));
     }
     if (patch.handoff?.pcName !== undefined) crossPc?.pcNameChanged();
-    if (patch.general?.duetWatch !== undefined || patch.general?.duetWatchMinutes !== undefined) duetWatcher.reschedule();
     if (patch.handoff?.excludedWorkProjects !== undefined) remoteFlow?.notify();
     // 제외를 켜면 다음 발행이 그 프로젝트 세션을 pc.json에서 빼고 Drive의 handoff 파일을 지운다.
     if (patch.handoff?.excludedWorkProjects !== undefined) crossPc?.notify();
@@ -1383,7 +1333,6 @@ export async function createDesktopRuntime(
       recordDirect: (record) => board.recordDirect(record, undefined, { kind: "user" }),
     },
     usage: { state: () => usageService.snapshot(), refresh: (force) => usageService.refresh(force ? "forced" : "opened") },
-    duet: { snapshot: () => duetWatcher.snapshot(), refresh: () => duetWatcher.runNow() },
     remoteControl: { snapshot: () => remoteControl.snapshot() },
     harness,
     qmd,
@@ -1735,7 +1684,6 @@ export async function createDesktopRuntime(
     () => gitGraphWindows.closeAll(),
     () => remoteAccess.dispose(),
     () => remoteFlow?.dispose(),
-    () => duetWatcher.dispose(),
     () => statusWatcher.close(),
     () => stopWatchingClaudeSettings(),
     () => void nativeTheme.off("updated", syncClaudeTheme),

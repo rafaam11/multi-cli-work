@@ -9,9 +9,6 @@ import { Briefcase, Waypoints } from "lucide-react";
 import { useEffect, useState } from "react";
 import { AgentIcon, agentAccentClass } from "./brand-icons";
 import { FollowUpMark } from "./FollowUpMark";
-import { HomeDuetNotice } from "./HomeDuetNotice";
-import { refreshDuet, useDuetSnapshot } from "./use-duet";
-import { duetRepoForPath } from "@shared/duet-types";
 import { SessionChips } from "./SessionChips";
 import { ControlOverview } from "./ControlOverview";
 import { CrossPcCard } from "./CrossPcCard";
@@ -142,8 +139,6 @@ export function HomeDashboard({
   onResumed,
 }: HomeDashboardProps) {
   const resumeClaims = useResumeClaims();
-  const duet = useDuetSnapshot();
-  const duetOverlaps = duet.enabled ? duet.repos.filter((repo) => repo.overlap.length > 0) : [];
   const [appVersion, setAppVersion] = useState("");
   const [showFlow, setShowFlow] = useState(readShowFlow);
   const toggleFlow = () => {
@@ -182,7 +177,6 @@ export function HomeDashboard({
           excludedWorkProjects={excludedWorkProjects}
           reduceMotion={reduceMotion}
           appVersion={appVersion}
-          duet={duet}
           onSelectSession={onSelectSession}
         />
       ) : (
@@ -204,7 +198,6 @@ export function HomeDashboard({
                       ? null
                       : latestClaim(resumeClaims.claims, resumeClaims.ownHostId, session.id);
                   const badge = claim ? claimBadge(claim, resumeClaims.ownActivity[session.id] ?? null) : null;
-                  const duetRepo = duetRepoForPath(duetOverlaps, session.cwd);
                   return (
                     <li key={session.id}>
                       <button
@@ -233,11 +226,6 @@ export function HomeDashboard({
                               {badge}
                             </span>
                           ) : null}
-                          {duetRepo ? (
-                            <span className="monitor-duet" title={`겹친 파일: ${duetRepo.overlap.join(", ")}`}>
-                              Duet 커밋과 겹침 · 파일 {duetRepo.overlap.length}개
-                            </span>
-                          ) : null}
                         </span>
                         <SessionChips chips={sessionIndicators?.[session.id]?.chips ?? []} />
                         <span className="monitor-status">
@@ -251,7 +239,6 @@ export function HomeDashboard({
               </ul>
             )}
           </section>
-          <HomeDuetNotice snapshot={duet} onRefresh={refreshDuet} />
           <div className="home-grid">
           {workProjects.length > 0 ? (
             <section className="home-card home-card-work-projects" aria-label="업무 프로젝트">

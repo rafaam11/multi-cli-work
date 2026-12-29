@@ -107,7 +107,7 @@ summary 예:
   - 라이브러리: `proper-lockfile`. 옵션은 `realpath:false`, `lockfilePath = <대상>.lock`, stale 10초, 갱신 5초.
   - 잠금을 기다리는 한도는 120초다. 넘기면 `failed/timeout`이다.
   - 잠금을 얻은 뒤 state.json의 그 레포 결과가 **기다리기 시작한 시각 이후**에 끝난 것이면, git을 돌리지 않고 그 결과를 `cached:true`로 쓴다.
-- **같은 잠금을 쓰는 다른 기능**: Duet 감시기의 fetch, 기본 브랜치 pull 버튼, Git 그래프 창이 `src/main/duet/duet-lock.ts`로 같은 잠금을 잡는다. 대기 한도는 감시기 5초, 나머지 둘 30초다. 잠금 위치나 옵션을 바꾸면 이 파일도 함께 고친다.
+- **같은 잠금을 쓰는 다른 기능**: 기본 브랜치 pull 버튼과 Git 그래프 창이 `src/main/repo-sync/repo-lock.ts`로 같은 잠금을 잡는다. 대기 한도는 30초다. 잠금 위치나 옵션을 바꾸면 이 파일도 함께 고친다.
 - **쿨다운**: `force`가 아니고, 마지막 결과가 `updated`나 `up-to-date`이며 10분 안이면 그 결과를 `cached:true`로 돌려준다. 건너뜀과 실패에는 쿨다운이 없다.
 
 ## 5. 클라우드 동기화 폴더 제외
