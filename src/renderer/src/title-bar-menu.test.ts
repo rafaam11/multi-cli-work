@@ -63,18 +63,28 @@ function idsOf(menuId: string): (string | null)[] {
 }
 
 describe("buildTitleBarMenus", () => {
-  it("lays out four menus and the settings button — 편집 and 도구 are gone", () => {
+  it("lays out five menus: 도구 holds what is not about one session, and 설정 is an item, not a menu", () => {
     expect(buildTitleBarMenus(context()).map((menu) => [menu.id, menu.label])).toEqual([
       ["file", "파일"],
       ["view", "보기"],
       ["session", "세션"],
+      ["tools", "도구"],
       ["help", "도움말"],
-      ["settings", "설정"],
     ]);
   });
 
   it("places each menu's commands in the designed order", () => {
-    expect(idsOf("file")).toEqual(["file.add-folder", "file.add-work-project", null, "file.save", "file.relink", null, "file.quit"]);
+    expect(idsOf("file")).toEqual([
+      "file.add-folder",
+      "file.add-work-project",
+      "file.relink",
+      null,
+      "file.save",
+      null,
+      "settings.open",
+      null,
+      "file.quit",
+    ]);
     expect(idsOf("view")).toEqual([
       "view.commands",
       "view.quick-open",
@@ -85,7 +95,6 @@ describe("buildTitleBarMenus", () => {
       "view.records",
       null,
       "view.zoom-pane",
-      null,
       "view.zoom",
       "view.full-screen",
       null,
@@ -106,9 +115,17 @@ describe("buildTitleBarMenus", () => {
       null,
       "session.prompts",
       "session.deliveries",
-      "notifications.snooze",
+    ]);
+    expect(idsOf("tools")).toEqual([
+      "tools.all-update",
+      "tools.claude-update",
+      "tools.codex-update",
+      "tools.agy-update",
       null,
-      "session.agents",
+      "tools.edit-agents",
+      "harness.open",
+      null,
+      "notifications.snooze",
     ]);
     expect(idsOf("help")).toEqual([
       "help.check-updates",
@@ -123,14 +140,12 @@ describe("buildTitleBarMenus", () => {
     ]);
   });
 
-  it("files the zoom levels, the CLI updates and the developer tools under submenus", () => {
+  it("files the zoom levels and the developer tools under submenus", () => {
     const zoom = find(undefined, "view.zoom");
-    const agentsMenu = find(undefined, "session.agents");
     const troubleshoot = find(undefined, "help.troubleshoot");
     const ids = (entry: TitleBarEntry) =>
       entry.kind === "submenu" ? entry.items.map((item) => (item.kind === "separator" ? null : item.id)) : [];
     expect(ids(zoom)).toEqual(["view.zoom-in", "view.zoom-out", "view.zoom-reset"]);
-    expect(ids(agentsMenu)).toEqual(["tools.all-update", "tools.claude-update", "tools.codex-update", "tools.agy-update", null, "tools.edit-agents"]);
     expect(ids(troubleshoot)).toEqual(["view.reload", "view.dev-tools"]);
   });
 
@@ -215,12 +230,14 @@ describe("buildTitleBarMenus", () => {
     expect(version.disabled).toBe(true);
   });
 
-  it("도움말 오른쪽에 드롭다운 없는 설정 버튼이 선다", () => {
+  it("모든 메뉴가 드롭다운이고, 팔레트에 나오는 명령은 빠짐없이 어느 메뉴엔가 있다", async () => {
+    const { KEYMAP_ACTIONS } = await import("./keymap");
     const menus = buildTitleBarMenus(context());
-    const last = menus[menus.length - 1]!;
-    expect(last).toMatchObject({ id: "settings", label: "설정", action: "settings.open" });
-    expect(last.entries).toEqual([]);
-    expect(menus[menus.length - 2]!.id).toBe("help");
+    expect(menus.every((menu) => menu.entries.length > 0)).toBe(true);
+    const placed = new Set(menus.flatMap((menu) => flatten(menu.entries)).flatMap((entry) => (entry.kind === "separator" ? [] : [entry.id])));
+    // 이동(슬롯·패인 포커스)과 터미널 우클릭 메뉴의 명령은 메뉴에 올리지 않는다.
+    const expected = KEYMAP_ACTIONS.filter((command) => !["이동", "터미널"].includes(command.category)).map((command) => command.id);
+    expect(expected.filter((id) => !placed.has(id))).toEqual([]);
   });
 
   it("단축키 표기가 키맵 기본값에서 나온다", () => {

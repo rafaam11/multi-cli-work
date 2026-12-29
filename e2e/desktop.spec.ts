@@ -1469,7 +1469,7 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await openFolder();
     await expect(page.locator(".xterm")).toBeVisible();
 
-    await page.getByRole("menuitem", { name: "설정" }).click();
+    await page.getByRole("button", { name: "설정 열기" }).click();
     await expect(page.getByRole("dialog", { name: "설정" })).toBeVisible();
     await page.getByRole("button", { name: "터미널" }).click();
     await page.getByLabel("글꼴 크기").fill("20");

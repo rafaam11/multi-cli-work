@@ -2053,9 +2053,10 @@ export function App() {
     requestAnimationFrame(() => terminalCommands.current.get(session.id)?.focus());
   };
 
-  const titleBarAttention: SessionAttention | null = useMemo(() => {
+  const titleBarWaiting = useMemo(() => {
     const waits = Object.values(unread);
-    return waits.includes("approval") ? "approval" : waits.length > 0 ? "input" : null;
+    const approval = waits.filter((wait) => wait === "approval").length;
+    return { approval, input: waits.length - approval };
   }, [unread]);
 
   const titleBarWorkProjectName =
@@ -2196,8 +2197,9 @@ export function App() {
         onAction={handleMenuAction}
         workProjectName={titleBarWorkProjectName}
         folderName={activeView === "work-project" ? null : headerProject ? projectName(headerProject) : null}
-        attention={titleBarAttention}
+        waiting={titleBarWaiting}
         onQuickOpen={() => handleMenuAction("view.quick-open")}
+        onOpenSettings={() => handleMenuAction("settings.open")}
         onJumpToWaiting={jumpToNextWaiting}
         usageGauge={
           appSettings.usage.enabled ? (

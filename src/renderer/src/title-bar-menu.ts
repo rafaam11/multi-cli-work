@@ -17,8 +17,6 @@ export interface TitleBarMenu {
   id: string;
   label: string;
   entries: TitleBarEntry[];
-  /** 있으면 드롭다운 대신 버튼이다 — 클릭이 이 액션 id를 바로 쏜다. */
-  action?: string;
 }
 
 export interface TitleBarMenuContext extends CommandContext {
@@ -33,7 +31,7 @@ const MENU_LAYOUT: { id: string; label: string; slots: Slot[] }[] = [
   {
     id: "file",
     label: "파일",
-    slots: ["file.add-folder", "file.add-work-project", "-", "file.save", "file.relink", "-", "file.quit"],
+    slots: ["file.add-folder", "file.add-work-project", "file.relink", "-", "file.save", "-", "settings.open", "-", "file.quit"],
   },
   {
     id: "view",
@@ -48,7 +46,6 @@ const MENU_LAYOUT: { id: string; label: string; slots: Slot[] }[] = [
       "view.records",
       "-",
       "view.zoom-pane",
-      "-",
       { submenu: "view.zoom", label: "화면 배율", items: ["view.zoom-in", "view.zoom-out", "view.zoom-reset"] },
       "view.full-screen",
       "-",
@@ -73,13 +70,22 @@ const MENU_LAYOUT: { id: string; label: string; slots: Slot[] }[] = [
       "-",
       "session.prompts",
       "session.deliveries",
-      "notifications.snooze",
+    ],
+  },
+  {
+    // 세션 하나가 아니라 앱과 CLI 전체에 하는 일. 예전에는 세션 메뉴 끝에 섞여 있었다.
+    id: "tools",
+    label: "도구",
+    slots: [
+      "tools.all-update",
+      "tools.claude-update",
+      "tools.codex-update",
+      "tools.agy-update",
       "-",
-      {
-        submenu: "session.agents",
-        label: "에이전트",
-        items: ["tools.all-update", "tools.claude-update", "tools.codex-update", "tools.agy-update", "-", "tools.edit-agents"],
-      },
+      "tools.edit-agents",
+      "harness.open",
+      "-",
+      "notifications.snooze",
     ],
   },
   {
@@ -141,9 +147,5 @@ export function buildTitleBarMenus(
     return command(slot);
   };
 
-  return [
-    ...MENU_LAYOUT.map((menu) => ({ id: menu.id, label: menu.label, entries: menu.slots.map(place) })),
-    // 스펙: "도움말" 오른쪽. 메뉴가 아니라 버튼 — 누르면 설정 창이 바로 열린다.
-    { id: "settings", label: "설정", entries: [], action: "settings.open" },
-  ];
+  return MENU_LAYOUT.map((menu) => ({ id: menu.id, label: menu.label, entries: menu.slots.map(place) }));
 }

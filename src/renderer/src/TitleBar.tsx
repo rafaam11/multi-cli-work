@@ -1,5 +1,4 @@
-import type { SessionAttention } from "@shared/api-types";
-import { ChevronRight, Copy, House, Minus, Search, Square, X } from "lucide-react";
+import { ChevronRight, Copy, House, Minus, Search, Settings, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { TitleBarEntry, TitleBarMenu } from "./title-bar-menu";
 import { useDismissable } from "./use-dismissable";
@@ -13,19 +12,33 @@ interface TitleBarProps {
   /** The 업무 프로젝트 the command centre names, when the open folder belongs to one. */
   workProjectName: string | null;
   folderName: string | null;
-  /** What the off-screen sessions are waiting for, or null when none of them are. */
-  attention: SessionAttention | null;
+  /** How many off-screen sessions are waiting for the user, by what they wait for. */
+  waiting: TitleBarWaiting;
   onQuickOpen(): void;
+  onOpenSettings(): void;
   /** 기다리는 세션으로 간다 — 주의 표시를 누를 때. */
   onJumpToWaiting?(): void;
   /** 창 버튼 왼쪽에 놓이는 구독 사용량 게이지. */
   usageGauge?: ReactNode;
 }
 
-const ATTENTION_MARK: Record<SessionAttention, { mark: string; label: string }> = {
-  approval: { mark: "!", label: "승인을 기다리는 세션이 있습니다" },
-  input: { mark: "●", label: "입력을 기다리는 세션이 있습니다" },
-};
+export interface TitleBarWaiting {
+  approval: number;
+  input: number;
+}
+
+/** 승인이 입력보다 앞선다 — 사이드바·작업 표시줄과 같은 규칙. 기다리는 세션이 없으면 null. */
+function waitingSummary(waiting: TitleBarWaiting): { tone: "approval" | "input"; text: string; label: string } | null {
+  const parts: string[] = [];
+  if (waiting.approval > 0) parts.push(`승인 ${waiting.approval}`);
+  if (waiting.input > 0) parts.push(`입력 ${waiting.input}`);
+  if (parts.length === 0) return null;
+  const spoken = [
+    waiting.approval > 0 ? `승인을 기다리는 세션 ${waiting.approval}개` : null,
+    waiting.input > 0 ? `입력을 기다리는 세션 ${waiting.input}개` : null,
+  ].filter(Boolean);
+  return { tone: waiting.approval > 0 ? "approval" : "input", text: parts.join(" · "), label: spoken.join(", ") };
+}
 
 export function TitleBar({
   isHome,
@@ -34,8 +47,9 @@ export function TitleBar({
   onAction,
   workProjectName,
   folderName,
-  attention,
+  waiting,
   onQuickOpen,
+  onOpenSettings,
   onJumpToWaiting,
   usageGauge,
 }: TitleBarProps) {
@@ -113,10 +127,9 @@ export function TitleBar({
     }
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       event.preventDefault();
-      const cycle = menus.filter((candidate) => !candidate.action);
-      const index = cycle.findIndex((menu) => menu.id === openMenuId);
+      const index = menus.findIndex((menu) => menu.id === openMenuId);
       const step = event.key === "ArrowRight" ? 1 : -1;
-      const next = cycle[(index + step + cycle.length) % cycle.length];
+      const next = menus[(index + step + menus.length) % menus.length];
       if (next) openMenu(next.id);
     }
   };
@@ -180,8 +193,8 @@ export function TitleBar({
     );
   };
 
-  const commandCentreLabel = [workProjectName, folderName].filter(Boolean).join(" / ") || "멀티 터미널 작업기";
-  const attentionMark = attention ? ATTENTION_MARK[attention] : null;
+  const location = [workProjectName, folderName].filter((part): part is string => Boolean(part));
+  const summary = waitingSummary(waiting);
 
   return (
     <div className="title-bar">
@@ -198,74 +211,71 @@ export function TitleBar({
           홈
         </button>
         <div className="title-bar-menus" role="menubar" ref={menuBar} onKeyDown={handleKeyDown}>
-          {menus.map((menu) =>
-            menu.action ? (
+          {menus.map((menu) => (
+            <div className="title-bar-menu-anchor" key={menu.id}>
               <button
-                key={menu.id}
                 type="button"
                 role="menuitem"
-                className="title-bar-menu-button"
-                // 열린 메뉴에서 이 버튼으로 hover하면 드롭다운을 접는다 — 버튼엔 펼칠 것이 없다.
+                className={`title-bar-menu-button ${openMenuId === menu.id ? "open" : ""}`}
+                aria-haspopup="menu"
+                aria-expanded={openMenuId === menu.id}
+                ref={(node) => {
+                  if (node) menuButtons.current.set(menu.id, node);
+                  else menuButtons.current.delete(menu.id);
+                }}
+                // Once one menu is open the bar behaves like a menu bar: hovering switches.
                 onMouseEnter={() => {
-                  if (openMenuId) closeMenus();
+                  if (openMenuId && openMenuId !== menu.id) {
+                    setOpenMenuId(menu.id);
+                    setOpenSubmenuId(null);
+                  }
                 }}
-                onClick={() => {
-                  closeMenus();
-                  onAction(menu.action!);
-                }}
+                onClick={() => (openMenuId === menu.id ? closeMenus() : openMenu(menu.id))}
               >
                 {menu.label}
               </button>
-            ) : (
-              <div className="title-bar-menu-anchor" key={menu.id}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className={`title-bar-menu-button ${openMenuId === menu.id ? "open" : ""}`}
-                  aria-haspopup="menu"
-                  aria-expanded={openMenuId === menu.id}
-                  ref={(node) => {
-                    if (node) menuButtons.current.set(menu.id, node);
-                    else menuButtons.current.delete(menu.id);
-                  }}
-                  // Once one menu is open the bar behaves like a menu bar: hovering switches.
-                  onMouseEnter={() => {
-                    if (openMenuId && openMenuId !== menu.id) {
-                      setOpenMenuId(menu.id);
-                      setOpenSubmenuId(null);
-                    }
-                  }}
-                  onClick={() => (openMenuId === menu.id ? closeMenus() : openMenu(menu.id))}
-                >
-                  {menu.label}
-                </button>
-                {openMenuId === menu.id ? (
-                  <div className="provider-menu title-bar-dropdown" role="menu" aria-label={menu.label}>
-                    {menu.entries.map((entry, index) => renderEntry(entry, menu.id, index))}
-                  </div>
-                ) : null}
-              </div>
-            ),
-          )}
+              {openMenuId === menu.id ? (
+                <div className="provider-menu title-bar-dropdown" role="menu" aria-label={menu.label}>
+                  {menu.entries.map((entry, index) => renderEntry(entry, menu.id, index))}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </div>
+        {/* 자주 누르는 둘은 메뉴를 펼치지 않고 바로 닿게 둔다. 이름은 메뉴 항목과 같다. */}
+        <div className="title-bar-tools">
+          <button type="button" className="title-bar-tool" onClick={onQuickOpen} aria-label="빠른 열기" title="빠른 열기">
+            <Search size={14} aria-hidden="true" />
+          </button>
+          <button type="button" className="title-bar-tool" onClick={onOpenSettings} aria-label="설정 열기" title="설정 열기">
+            <Settings size={14} aria-hidden="true" />
+          </button>
         </div>
       </div>
 
-      <div className="title-bar-command-centre">
-        <button type="button" className="command-centre" onClick={onQuickOpen} aria-label="빠른 열기">
-          <Search size={13} aria-hidden="true" />
-          <span className="command-centre-label">{commandCentreLabel}</span>
-        </button>
-        {/* The window title carries the same mark for the taskbar; this one is for the eye already
-            on the app but looking at a different session. */}
-        {attentionMark ? (
+      {/* 가운데는 지금 어디에 있는지와, 화면 밖에서 나를 기다리는 세션 수만 말한다. 창을 끄는 손잡이기도 하다. */}
+      <div className="title-bar-centre">
+        <span className="title-bar-location" title={location.join(" / ") || undefined}>
+          {location.length === 0 ? (
+            "멀티 터미널 작업기"
+          ) : (
+            location.map((part, index) => (
+              <span key={`${index}:${part}`} className={index === location.length - 1 ? "title-bar-location-here" : undefined}>
+                {index > 0 ? <span aria-hidden="true"> / </span> : null}
+                {part}
+              </span>
+            ))
+          )}
+        </span>
+        {summary ? (
           <button
             type="button"
-            className={`command-centre-attention attention-${attention}`}
-            aria-label={attentionMark.label}
-            title={`${attentionMark.label} — 눌러서 다음 대기 세션으로`}
+            className={`title-bar-waiting waiting-${summary.tone}`}
+            aria-label={`${summary.label}. 다음 대기 세션으로 이동`}
+            title="눌러서 다음 대기 세션으로"
             onClick={onJumpToWaiting}
           >
-            {attentionMark.mark}
+            {summary.text}
           </button>
         ) : null}
       </div>

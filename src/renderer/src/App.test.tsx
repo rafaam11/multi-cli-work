@@ -1406,9 +1406,8 @@ describe("folder workspace", () => {
     render(<App />);
 
     await screen.findByRole("button", { name: "Atlas 폴더 선택" });
-    // The CLI updates live under 세션 › 에이전트 — the old 도구 menu folded into 세션.
-    fireEvent.click(screen.getByRole("menuitem", { name: "세션" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "에이전트" }));
+    // The CLI updates live in the 도구 menu, with the other commands that are not about one session.
+    fireEvent.click(screen.getByRole("menuitem", { name: "도구" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Claude Code 업데이트" }));
 
     await waitFor(() =>
@@ -1444,8 +1443,7 @@ describe("folder workspace", () => {
     render(<App />);
 
     await screen.findByText("아직 프로젝트가 없습니다");
-    fireEvent.click(screen.getByRole("menuitem", { name: "세션" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "에이전트" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "도구" }));
 
     // Codex is absent in this harness, so its update must not be offered.
     expect(await screen.findByRole("menuitem", { name: "Codex 업데이트" })).toBeDisabled();
@@ -3180,7 +3178,7 @@ describe("notification navigation", () => {
     await act(async () => {
       harness.emitAttention({ [claudeSession.id]: "approval" });
     });
-    fireEvent.click(screen.getByRole("button", { name: "승인을 기다리는 세션이 있습니다" }));
+    fireEvent.click(screen.getByRole("button", { name: /승인을 기다리는 세션 1개/ }));
     await waitFor(() =>
       expect(document.querySelector(".grid-pane.pane-focused")).toHaveAttribute("aria-label", "Claude Code"),
     );
@@ -4526,7 +4524,6 @@ describe("title bar", () => {
     await screen.findByRole("region", { name: "powershell 터미널" });
     expect(within(await openTerminalMenu("powershell 터미널")).getByRole("menuitem", { name: /복사/ })).toBeDisabled();
     expect(screen.queryByRole("menuitem", { name: "편집" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "도구" })).not.toBeInTheDocument();
   });
 
   it("aims the 세션 menu at the focused pane, not the folder's remembered session", async () => {
@@ -4590,13 +4587,13 @@ describe("title bar", () => {
     expect(await screen.findByText("최신 버전입니다")).toBeInTheDocument();
   });
 
-  it("snoozes the desktop notifications from the 세션 menu, through the same setting the tray writes", async () => {
+  it("snoozes the desktop notifications from the 도구 menu, through the same setting the tray writes", async () => {
     const harness = createApi();
     window.multiCliWork = harness.api;
     render(<App />);
     await screen.findByRole("button", { name: "Atlas 폴더 선택" });
 
-    fireEvent.click(within(await openMenu("세션")).getByRole("menuitem", { name: "알림 1시간 끄기" }));
+    fireEvent.click(within(await openMenu("도구")).getByRole("menuitem", { name: "알림 1시간 끄기" }));
     await waitFor(() =>
       expect(harness.api.settings.update).toHaveBeenCalledWith({
         notifications: { snoozedUntil: expect.any(String) },
@@ -4643,21 +4640,20 @@ describe("title bar", () => {
     expect(within(await openMenu("도움말")).getByRole("menuitem", { name: "버전 v1.0.0" })).toBeDisabled();
   });
 
-  it("names the open folder in the command centre, opens quick open, and marks a waiting session", async () => {
+  it("names the open folder in the middle, opens quick open from its icon, and counts waiting sessions", async () => {
     const harness = createApi();
     window.multiCliWork = harness.api;
     render(<App />);
     await screen.findByRole("region", { name: "powershell 터미널" });
 
-    const commandCentre = screen.getByRole("button", { name: "빠른 열기" });
-    expect(commandCentre).toHaveTextContent("Atlas");
-    fireEvent.click(commandCentre);
+    expect(document.querySelector(".title-bar-location")).toHaveTextContent("Atlas");
+    fireEvent.click(screen.getByRole("button", { name: "빠른 열기" }));
     expect(await screen.findByRole("dialog", { name: "빠른 열기" })).toBeInTheDocument();
 
     await act(async () => {
       harness.emitAttention({ [claudeSession.id]: "approval" });
     });
-    expect(screen.getByRole("button", { name: "승인을 기다리는 세션이 있습니다" })).toHaveTextContent("!");
+    expect(screen.getByRole("button", { name: /승인을 기다리는 세션 1개/ })).toHaveTextContent("승인 1");
   });
 
   it("keeps the accelerators the native menu used to own", async () => {
@@ -5084,11 +5080,20 @@ describe("folder colour", () => {
 });
 
 describe("settings entry points", () => {
-  it("타이틀바 설정 버튼이 설정 다이얼로그를 연다", async () => {
+  it("타이틀바 톱니 버튼이 설정 다이얼로그를 연다", async () => {
     const harness = createApi();
     window.multiCliWork = harness.api;
     render(<App />);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "설정" }));
+    fireEvent.click(await screen.findByRole("button", { name: "설정 열기" }));
+    expect(await screen.findByRole("dialog", { name: "설정" })).toBeInTheDocument();
+  });
+
+  it("파일 메뉴의 설정 열기도 같은 창을 연다", async () => {
+    const harness = createApi();
+    window.multiCliWork = harness.api;
+    render(<App />);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "파일" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^설정 열기/ }));
     expect(await screen.findByRole("dialog", { name: "설정" })).toBeInTheDocument();
   });
 

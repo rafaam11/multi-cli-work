@@ -64,20 +64,22 @@ const menus: TitleBarMenu[] = [
 function renderTitleBar(overrides?: Partial<Parameters<typeof TitleBar>[0]>) {
   const onAction = vi.fn();
   const onQuickOpen = vi.fn();
+  const onOpenSettings = vi.fn();
   render(
     <TitleBar
       menus={menus}
       onAction={onAction}
       workProjectName="스마트팜"
       folderName="atlas"
-      attention={null}
+      waiting={{ approval: 0, input: 0 }}
       onQuickOpen={onQuickOpen}
+      onOpenSettings={onOpenSettings}
       isHome={false}
       onOpenHome={vi.fn()}
       {...overrides}
     />,
   );
-  return { onAction, onQuickOpen };
+  return { onAction, onQuickOpen, onOpenSettings };
 }
 
 afterEach(cleanup);
@@ -191,25 +193,45 @@ describe("title bar", () => {
     expect(onAction).toHaveBeenCalledExactlyOnceWith("view.dev-tools");
   });
 
-  it("names the folder in the command centre and opens quick open when it is pressed", () => {
+  it("names where you are as plain text, and opens quick open and settings from the two icon buttons", () => {
     createWindowApi();
-    const { onQuickOpen } = renderTitleBar();
+    const { onQuickOpen, onOpenSettings } = renderTitleBar();
+
+    const location = document.querySelector(".title-bar-location")!;
+    expect(location).toHaveTextContent("스마트팜 / atlas");
+    expect(location.closest("button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /승인|입력/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "빠른 열기" }));
-
-    expect(screen.getByText("스마트팜 / atlas")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "설정 열기" }));
     expect(onQuickOpen).toHaveBeenCalledOnce();
+    expect(onOpenSettings).toHaveBeenCalledOnce();
   });
 
-  it("marks approval as more urgent than plain input next to the command centre, and jumps there on click", () => {
+  it("falls back to the app name when no folder is open", () => {
+    createWindowApi();
+    renderTitleBar({ workProjectName: null, folderName: null });
+    expect(document.querySelector(".title-bar-location")).toHaveTextContent("멀티 터미널 작업기");
+  });
+
+  it("counts the sessions waiting off screen, puts approval first, and jumps to the next one on click", () => {
     createWindowApi();
     const onJumpToWaiting = vi.fn();
-    renderTitleBar({ attention: "approval", onJumpToWaiting });
+    renderTitleBar({ waiting: { approval: 1, input: 2 }, onJumpToWaiting });
 
-    const mark = screen.getByRole("button", { name: "승인을 기다리는 세션이 있습니다" });
-    expect(mark).toHaveTextContent("!");
-    fireEvent.click(mark);
+    const chip = screen.getByRole("button", { name: /승인을 기다리는 세션 1개, 입력을 기다리는 세션 2개/ });
+    expect(chip).toHaveTextContent("승인 1 · 입력 2");
+    expect(chip).toHaveClass("waiting-approval");
+    fireEvent.click(chip);
     expect(onJumpToWaiting).toHaveBeenCalledOnce();
+  });
+
+  it("shows only the kind that is waiting", () => {
+    createWindowApi();
+    renderTitleBar({ waiting: { approval: 0, input: 3 } });
+    const chip = screen.getByRole("button", { name: /입력을 기다리는 세션 3개/ });
+    expect(chip).toHaveTextContent("입력 3");
+    expect(chip).toHaveClass("waiting-input");
   });
 
   it("drives the native window and follows a maximize the app did not ask for", async () => {

@@ -9,9 +9,9 @@
  */
 
 /** A command's group: the menu it lives in, or 이동 for the keyboard-only moves, or 터미널 for the right-click menu. */
-export type KeymapCategory = "파일" | "보기" | "세션" | "이동" | "터미널" | "도움말";
+export type KeymapCategory = "파일" | "보기" | "세션" | "도구" | "이동" | "터미널" | "도움말";
 
-export const KEYMAP_CATEGORY_ORDER: readonly KeymapCategory[] = ["파일", "보기", "세션", "이동", "터미널", "도움말"];
+export const KEYMAP_CATEGORY_ORDER: readonly KeymapCategory[] = ["파일", "보기", "세션", "도구", "이동", "터미널", "도움말"];
 
 export interface KeymapAction {
   id: string;
@@ -56,7 +56,6 @@ export const KEYMAP_ACTIONS: readonly KeymapAction[] = [
   action("file.save", "파일 저장", "파일", "Ctrl+S"),
   action("file.relink", "폴더 다시 연결", "파일", null),
   action("settings.open", "설정 열기", "파일", "Ctrl+,"),
-  action("harness.open", "하네스 열기", "파일", null),
   action("file.quit", "종료", "파일", null),
   // 보기
   action("view.commands", "명령 팔레트", "보기", "Ctrl+Shift+P"),
@@ -82,12 +81,14 @@ export const KEYMAP_ACTIONS: readonly KeymapAction[] = [
   action("session.remove", "제거", "세션", null),
   action("session.prompts", "프롬프트 라이브러리", "세션", null),
   action("session.deliveries", "보류 메시지 관리", "세션", null),
-  action("notifications.snooze", "알림 1시간 끄기/다시 켜기", "세션", null),
-  action("tools.all-update", "CLI 모두 업데이트", "세션", null),
-  action("tools.claude-update", "Claude Code 업데이트", "세션", null),
-  action("tools.codex-update", "Codex 업데이트", "세션", null),
-  action("tools.agy-update", "Antigravity 업데이트", "세션", null),
-  action("tools.edit-agents", "에이전트 추가", "세션", null),
+  // 도구 — 세션 하나가 아니라 앱과 CLI 전체에 하는 일.
+  action("tools.all-update", "CLI 모두 업데이트", "도구", null),
+  action("tools.claude-update", "Claude Code 업데이트", "도구", null),
+  action("tools.codex-update", "Codex 업데이트", "도구", null),
+  action("tools.agy-update", "Antigravity 업데이트", "도구", null),
+  action("tools.edit-agents", "에이전트 추가", "도구", null),
+  action("harness.open", "하네스 열기", "도구", null),
+  action("notifications.snooze", "알림 1시간 끄기/다시 켜기", "도구", null),
   // 이동 — 키와 팔레트로만. 메뉴에 올리기엔 너무 잘다.
   ...Array.from({ length: 9 }, (_, index) =>
     action(`workspace.focus-slot-${index + 1}`, `슬롯 ${index + 1} 포커스`, "이동", `Ctrl+${index + 1}`, {

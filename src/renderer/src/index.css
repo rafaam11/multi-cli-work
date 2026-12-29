@@ -452,70 +452,85 @@ button:focus-visible {
   background: var(--line);
 }
 
-.title-bar-command-centre {
+.title-bar-tools {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  gap: 2px;
+  margin-left: 2px;
+  padding-left: 6px;
+  border-left: 1px solid var(--line);
+}
+
+.title-bar-tool {
+  display: grid;
+  width: 26px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.title-bar-tool:hover {
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.title-bar-centre {
   display: flex;
   min-width: 0;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   padding: 0 12px;
 }
 
-.command-centre {
-  display: flex;
+/* 위치는 버튼이 아니라 글자다. 끝 마디(지금 보는 폴더)만 본문 색으로 올린다. */
+.title-bar-location {
   min-width: 0;
-  max-width: 460px;
-  height: 22px;
-  align-items: center;
-  gap: 7px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--muted);
-  background: var(--surface);
-  font-size: var(--type-ui-size);
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-}
-
-.command-centre:hover {
-  border-color: var(--line-strong);
-  color: var(--text);
-  background: var(--surface-raised);
-}
-
-.command-centre-label {
   overflow: hidden;
+  color: var(--muted);
+  font-size: var(--type-ui-size);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-/* The window title carries the same mark for the taskbar; this one is for whoever is already
-   looking at the app, but at a different session. */
-.command-centre-attention {
-  flex: 0 0 auto;
-  min-width: 18px;
-  padding: 2px 3px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-  -webkit-app-region: no-drag;
-  font-size: var(--type-secondary-size);
-  font-weight: 700;
-  line-height: 1;
-  text-align: center;
+.title-bar-location-here {
+  color: var(--text);
 }
 
-.command-centre-attention.attention-approval {
+/* The window title carries the same mark for the taskbar; this one is for whoever is already
+   looking at the app, but at a different session. */
+.title-bar-waiting {
+  flex: 0 0 auto;
+  height: 20px;
+  padding: 0 8px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  font-size: var(--type-secondary-size);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+
+.title-bar-waiting.waiting-approval {
   color: var(--red);
 }
 
-.command-centre-attention.attention-input {
+.title-bar-waiting.waiting-input {
   color: var(--amber);
 }
 
-.command-centre-attention:hover {
+.title-bar-waiting:hover {
   background: var(--wash);
 }
 
