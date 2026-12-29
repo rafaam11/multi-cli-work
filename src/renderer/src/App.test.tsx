@@ -11,7 +11,6 @@ import type { SharedWorktree } from "@shared/worktree-types";
 import type { TerminalEvent } from "@shared/terminal-types";
 import { emptyLocalHandoffSnapshot } from "@shared/handoff-types";
 import { emptyDriveStatus } from "@shared/cross-pc-types";
-import { EMPTY_ASSISTANT_SNAPSHOT } from "@shared/assistant-types";
 import { EMPTY_DUET_SNAPSHOT } from "@shared/duet-types";
 import { DEFAULT_SETTINGS, mergeSettingsPatch, type AppSettings, type AppSettingsPatch } from "@shared/settings-types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -468,13 +467,6 @@ function createApi(options?: {
     duet: {
       snapshot: vi.fn(async () => EMPTY_DUET_SNAPSHOT),
       refresh: vi.fn(async () => EMPTY_DUET_SNAPSHOT),
-      onChanged: vi.fn(() => () => undefined),
-    },
-    assistants: {
-      snapshot: vi.fn(async () => EMPTY_ASSISTANT_SNAPSHOT),
-      prompt: vi.fn(async () => ""),
-      chooseFolder: vi.fn(async () => undefined),
-      clearFolder: vi.fn(async () => undefined),
       onChanged: vi.fn(() => () => undefined),
     },
     remoteControl: {
@@ -1976,35 +1968,6 @@ describe("folder workspace", () => {
     expect(screen.queryByRole("region", { name: "세션 패널" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "사이드바 펼치기" }));
     expect(screen.getByRole("region", { name: "세션 패널" })).toBeInTheDocument();
-  });
-
-  it("leaves the assistants' mails out of the home button's name", async () => {
-    const harness = createApi();
-    const now = new Date().toISOString();
-    const stuck = {
-      file: "2026-12-15-muse-to-duet-a.md",
-      archived: false,
-      taskId: null,
-      parentTask: null,
-      from: "muse",
-      to: "duet",
-      status: "blocked" as const,
-      priority: null,
-      title: "막힌 일감",
-      sentAt: now,
-      sentAtExact: true,
-      updatedAt: now,
-      sections: [],
-    };
-    harness.api.assistants.snapshot = vi.fn(async () => ({ state: "ready" as const, folder: "D:/mail", checkedAt: now, mails: [stuck], broken: 0 }));
-    window.multiCliWork = harness.api;
-    render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Atlas 폴더 선택" }));
-    fireEvent.click(await screen.findByRole("button", { name: "홈 대시보드 열기" }));
-    await waitFor(() => expect(harness.api.assistants.snapshot).toHaveBeenCalled());
-    expect(await screen.findByRole("region", { name: "내 차례" })).toBeInTheDocument();
-    expect(screen.queryByText("막힌 일감")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /내가 볼 일감/ })).not.toBeInTheDocument();
   });
 
   it("clamps a draggable sidebar between stable minimum and viewport-aware maximum widths", async () => {

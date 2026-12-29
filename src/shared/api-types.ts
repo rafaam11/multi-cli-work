@@ -304,17 +304,6 @@ export interface MultiCliWorkApi {
     refresh(): Promise<import("./duet-types").DuetSnapshot>;
     onChanged(listener: (snapshot: import("./duet-types").DuetSnapshot) => void): () => void;
   };
-  /** 비서 우편함(홈의 "PC에서 할 일"). 읽기만 한다. */
-  assistants: {
-    snapshot(): Promise<import("./assistant-types").AssistantSnapshot>;
-    /** "PC에서 할 일" 우편의 프롬프트 전문을 원본에서 읽는다. 온전히 줄 수 없으면 이유를 담아 실패한다. */
-    prompt(file: string): Promise<string>;
-    /** 우편함 폴더를 고르는 대화상자. 취소하면 그대로다. */
-    chooseFolder(): Promise<void>;
-    /** 고른 폴더를 지우고 이 PC의 Drive에서 다시 찾는다. */
-    clearFolder(): Promise<void>;
-    onChanged(listener: (snapshot: import("./assistant-types").AssistantSnapshot) => void): () => void;
-  };
   /** 폴더별 `claude remote-control` 서버 상태(패인 출력에서 읽음). */
   remoteControl: {
     snapshot(): Promise<import("./remote-control-types").RemoteControlSnapshot>;

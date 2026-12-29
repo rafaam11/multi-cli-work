@@ -18,15 +18,6 @@ describe("parseSettings", () => {
     expect(parseSettings({ general: { duetWatchMinutes: "x" } }).general.duetWatchMinutes).toBe(5);
   });
 
-  it("비서 우편함 폴더는 경로 문자열만 받고 빈 값은 자동 찾기로 되돌린다", () => {
-    expect(parseSettings({ general: { assistantMailbox: false, assistantMailboxDir: " D:\\mail " } }).general).toMatchObject({
-      assistantMailbox: false,
-      assistantMailboxDir: "D:\\mail",
-    });
-    expect(parseSettings({ general: { assistantMailboxDir: "  " } }).general.assistantMailboxDir).toBeNull();
-    expect(parseSettings({ general: { assistantMailboxDir: 3 } }).general.assistantMailboxDir).toBeNull();
-  });
-
   it("빈 입력을 기본값으로 채운다 — settings.json 없는 기동은 오늘의 앱과 같다", () => {
     expect(parseSettings(undefined)).toEqual(DEFAULT_SETTINGS);
     expect(parseSettings({})).toEqual(DEFAULT_SETTINGS);
@@ -57,8 +48,6 @@ describe("parseSettings", () => {
       linearRecordReminder: true,
       duetWatch: true,
       duetWatchMinutes: 5,
-      assistantMailbox: true,
-      assistantMailboxDir: null,
     });
     expect(DEFAULT_SETTINGS.notifications).toEqual({
       desktop: true,

@@ -57,7 +57,6 @@ import { PC_ROOT_KEYS, type PcRootKey } from "../shared/settings-types";
 import type { WorkProjectRole } from "../shared/work-project-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
 import { emptyDriveStatus } from "../shared/cross-pc-types";
-import { EMPTY_ASSISTANT_SNAPSHOT } from "../shared/assistant-types";
 import { EMPTY_DUET_SNAPSHOT } from "../shared/duet-types";
 import { EMPTY_REMOTE_CONTROL_SNAPSHOT } from "../shared/remote-control-types";
 import {
@@ -796,20 +795,6 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   ipc.handle("usage:refresh", (_event, options?: { force?: unknown }) => dependencies.usage.refresh(options?.force === true));
   ipc.handle("duet:snapshot", () => dependencies.duet?.snapshot() ?? EMPTY_DUET_SNAPSHOT);
   ipc.handle("duet:refresh", () => dependencies.duet?.refresh() ?? EMPTY_DUET_SNAPSHOT);
-  ipc.handle("assistants:snapshot", () => dependencies.assistants?.snapshot() ?? EMPTY_ASSISTANT_SNAPSHOT);
-  // 렌더러는 파일 이름만 넘긴다. 마지막 스냅샷에 없거나 이 앱 앞으로 온 우편이 아니면 게이트웨이가 거절한다.
-  ipc.handle("assistants:prompt", (_event, file: unknown) => {
-    const name = nonEmptyString(file, "Mail file");
-    if (!dependencies.assistants) throw new Error("우편함이 연결되지 않았습니다.");
-    return dependencies.assistants.prompt(name);
-  });
-  ipc.handle("assistants:choose-folder", async () => {
-    const chosen = await dependencies.chooseDirectory(dependencies.pcRoots.info().effective.drive ?? undefined);
-    if (chosen) await dependencies.settings.update({ general: { assistantMailboxDir: chosen } });
-  });
-  ipc.handle("assistants:clear-folder", async () => {
-    await dependencies.settings.update({ general: { assistantMailboxDir: null } });
-  });
   ipc.handle("remote-control:snapshot", () => dependencies.remoteControl?.snapshot() ?? EMPTY_REMOTE_CONTROL_SNAPSHOT);
   ipc.handle("handoff:local", () => dependencies.handoff?.local() ?? emptyLocalHandoffSnapshot());
   ipc.handle("handoff:drive-status", () => dependencies.handoff?.driveStatus() ?? emptyDriveStatus());

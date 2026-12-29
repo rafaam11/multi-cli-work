@@ -23,7 +23,6 @@ let page: Page;
 let port: number;
 let mouseScript: string;
 /** 가짜 비서 우편함. 실제 우편함은 건드리지 않는다. */
-let mailbox: string;
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -113,13 +112,11 @@ process.stdin.on("data", (data) => {
       "utf8",
     );
     const projectRoot = path.join(tempRoot, "sample-project");
-    mailbox = path.join(tempRoot, "mailbox");
     await Promise.all([
       fs.mkdir(projectRoot, { recursive: true }),
       fs.mkdir(path.join(tempRoot, "registry"), { recursive: true }),
       fs.mkdir(path.join(tempRoot, "codex-sessions"), { recursive: true }),
       fs.mkdir(path.join(tempRoot, "user-data"), { recursive: true }),
-      fs.mkdir(mailbox, { recursive: true }),
     ]);
     await fs.writeFile(
       path.join(tempRoot, "registry", "projects.json"),
@@ -169,7 +166,6 @@ process.stdin.on("data", (data) => {
         MULTI_CLI_WORK_PR_REVIEWS_PATH: path.join(tempRoot, "registry", "pr-reviews.json"),
         MULTI_CLI_WORK_WORKSPACE_PATH: path.join(tempRoot, "registry", "workspace.json"),
         MULTI_CLI_WORK_PROJECT_TAGS_PATH: path.join(tempRoot, "registry", "project-tags.json"),
-        MULTI_CLI_WORK_ASSISTANT_MAILBOX: mailbox,
         MULTI_CLI_WORK_REMOTE_BIND: "127.0.0.1",
       },
     });
@@ -372,21 +368,6 @@ process.stdin.on("data", (data) => {
     await expectPhoneChrome(phone);
     // The next test pairs a fresh phone page; leave no pairing behind for this origin.
     await phone.evaluate(() => window.localStorage.removeItem("mcw.remote.pairing"));
-    await phone.close();
-  });
-
-  test("offers no assistants screen on the phone, even with a mailbox on this PC", async () => {
-    const pairing = await page.evaluate(() => window.multiCliWork.remote.issuePairingCode());
-    const phone = await openPhone(`${pairing.url}?ui=phone`);
-    const errors: string[] = [];
-    phone.on("pageerror", (error) => errors.push(error.message));
-    await phone.getByLabel("페어링 코드").fill(pairing.code);
-    await phone.getByRole("button", { name: "연결" }).click();
-    const sessions = phone.getByRole("list", { name: "세션 목록" });
-    await expect(sessions).toBeVisible();
-
-    await expect(phone.getByRole("button", { name: "비서", exact: true })).toHaveCount(0);
-    expect(errors).toEqual([]);
     await phone.close();
   });
 

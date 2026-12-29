@@ -9,15 +9,10 @@ import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOME_VIEW_KEY, HomeDashboard } from "./HomeDashboard";
-import { mail, ready } from "./mail-fixture";
-import { resetAssistantSnapshot } from "./use-assistants";
-import { resetPcJobMarks } from "./use-pc-jobs";
 
 afterEach(() => {
   cleanup();
   localStorage.clear();
-  resetAssistantSnapshot();
-  resetPcJobMarks();
 });
 
 /** The three built-ins, with Codex missing from PATH — the same shape the old availability map had. */
@@ -182,20 +177,6 @@ describe("HomeDashboard", () => {
     for (const name of ["세션 모니터", "최근 활동", "CLI 및 업데이트 상태", "앱 및 시스템 바로가기", "사용량 이력"]) {
       expect(screen.queryByRole("region", { name })).not.toBeInTheDocument();
     }
-  });
-
-  it("keeps the jobs for this PC on the home and out of the flow view", async () => {
-    installUpdatesApi();
-    const job = mail("홈 고치기", { from: "duet", to: "mcw", sentAt: "2026-12-01T00:00:00.000Z", job: { repo: null, prompt: "ready" } });
-    const snapshot = ready([job, mail("막힌 우편", { status: "blocked" })]);
-    Object.assign(window.multiCliWork, {
-      assistants: { snapshot: vi.fn(async () => snapshot), onChanged: vi.fn(() => () => undefined) },
-    });
-    render(<HomeDashboard {...baseProps()} />);
-    expect(await screen.findByRole("region", { name: "PC에서 할 일" })).toHaveTextContent("홈 고치기");
-    expect(screen.queryByText("막힌 우편")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "흐름" }));
-    expect(screen.queryByRole("region", { name: "PC에서 할 일" })).not.toBeInTheDocument();
   });
 
   it("keeps the flow view still when the app reduces motion", () => {

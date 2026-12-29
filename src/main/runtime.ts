@@ -106,8 +106,6 @@ import { createDuetLock } from "./duet/duet-lock";
 import { listDuetTargets } from "./duet/duet-targets";
 import { duetNotificationText } from "./duet/duet-notify";
 import { duetFlowSummary } from "../shared/duet-types";
-import { resolveMailbox } from "./assistants/mailbox-path";
-import { MailboxReader } from "./assistants/mailbox-reader";
 import {
   addWorkspaceRoot,
   readWorkspaceRegistry,
@@ -986,21 +984,6 @@ export async function createDesktopRuntime(
     log: (message, error) => console.error(`[duet] ${message}`, error ?? ""),
   });
   duetWatcher.start();
-  // 비서 우편함. 홈의 "PC에서 할 일"만 쓴다. Drive 발행, 폰, 원격 PC 창, jk 도구에는 넣지 않고
-  // 알림도 띄우지 않는다. 비서와의 대화는 Deck이 맡는다(2026-12-27).
-  const mailbox = new MailboxReader({
-    enabled: () => settingsService.current().general.assistantMailbox,
-    resolve: () =>
-      resolveMailbox({
-        env: process.env,
-        isPackaged: app.isPackaged,
-        configured: settingsService.current().general.assistantMailboxDir,
-        driveRoot: pcRoots.info().effective.drive,
-      }),
-    onChange: (snapshot) => sendToMainWindow(host.getMainWindow(), "assistants:changed", snapshot),
-    log: (message, error) => console.error(`[assistants] ${message}`, error ?? ""),
-  });
-  mailbox.start();
   remoteFlow = new RemoteFlowFeed({
     source: {
       sessions: () => coordinator.list(),
@@ -1273,9 +1256,6 @@ export async function createDesktopRuntime(
     }
     if (patch.handoff?.pcName !== undefined) crossPc?.pcNameChanged();
     if (patch.general?.duetWatch !== undefined || patch.general?.duetWatchMinutes !== undefined) duetWatcher.reschedule();
-    if (patch.general?.assistantMailbox !== undefined || patch.general?.assistantMailboxDir !== undefined || patch.pcRoots) {
-      void mailbox.refresh();
-    }
     if (patch.handoff?.excludedWorkProjects !== undefined) remoteFlow?.notify();
     // 제외를 켜면 다음 발행이 그 프로젝트 세션을 pc.json에서 빼고 Drive의 handoff 파일을 지운다.
     if (patch.handoff?.excludedWorkProjects !== undefined) crossPc?.notify();
@@ -1404,10 +1384,6 @@ export async function createDesktopRuntime(
     },
     usage: { state: () => usageService.snapshot(), refresh: (force) => usageService.refresh(force ? "forced" : "opened") },
     duet: { snapshot: () => duetWatcher.snapshot(), refresh: () => duetWatcher.runNow() },
-    assistants: {
-      snapshot: () => mailbox.snapshot(),
-      prompt: (file) => mailbox.promptOf(file),
-    },
     remoteControl: { snapshot: () => remoteControl.snapshot() },
     harness,
     qmd,
@@ -1760,7 +1736,6 @@ export async function createDesktopRuntime(
     () => remoteAccess.dispose(),
     () => remoteFlow?.dispose(),
     () => duetWatcher.dispose(),
-    () => mailbox.dispose(),
     () => statusWatcher.close(),
     () => stopWatchingClaudeSettings(),
     () => void nativeTheme.off("updated", syncClaudeTheme),

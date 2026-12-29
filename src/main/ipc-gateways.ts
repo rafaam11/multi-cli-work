@@ -205,12 +205,6 @@ export interface WorktreeGateway {
   ownerForPath(rootPath: string, projects: SharedProject[]): Promise<{ projectId: string; worktreeId: string | null } | null>;
 }
 
-export interface AssistantsGateway {
-  snapshot(): import("../shared/assistant-types").AssistantSnapshot;
-  /** 마지막 스냅샷에 있는 "PC에서 할 일" 우편의 프롬프트 전문. */
-  prompt(file: string): Promise<string>;
-}
-
 export interface UsageGateway {
   state(): UsageSnapshot;
   /** Reads again — held to once a minute, unless forced. */
@@ -389,8 +383,6 @@ export interface MainIpcDependencies {
     snapshot(): import("../shared/duet-types").DuetSnapshot;
     refresh(): Promise<import("../shared/duet-types").DuetSnapshot>;
   };
-  /** 비서 우편함. 없으면 꺼진 빈 스냅샷. */
-  assistants?: AssistantsGateway;
   /** `claude remote-control` 서버 상태. 없으면 빈 스냅샷. */
   remoteControl?: { snapshot(): import("../shared/remote-control-types").RemoteControlSnapshot };
   windowControls: WindowControlsGateway;

@@ -448,7 +448,7 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.general !== undefined) {
     const general = exactObject(
       raw.general,
-      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder", "duetWatch", "duetWatchMinutes", "assistantMailbox"],
+      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "linearBrief", "linearRecordReminder", "duetWatch", "duetWatchMinutes"],
       "Settings general",
     );
     patch.general = {};
@@ -483,10 +483,6 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
         DUET_WATCH_MINUTES_RANGE.max,
         "Settings duetWatchMinutes",
       );
-    }
-    // 폴더(assistantMailboxDir)는 여기서 받지 않는다 — assistants:choose-folder의 폴더 대화상자로만 바뀐다.
-    if (general.assistantMailbox !== undefined) {
-      patch.general.assistantMailbox = booleanValue(general.assistantMailbox, "Settings assistantMailbox");
     }
     if (general.summonShortcut !== undefined) {
       const shortcut = general.summonShortcut;

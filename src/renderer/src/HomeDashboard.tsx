@@ -10,7 +10,6 @@ import { useEffect, useState } from "react";
 import { AgentIcon, agentAccentClass } from "./brand-icons";
 import { FollowUpMark } from "./FollowUpMark";
 import { HomeDuetNotice } from "./HomeDuetNotice";
-import { HomePcJobs } from "./HomePcJobs";
 import { refreshDuet, useDuetSnapshot } from "./use-duet";
 import { duetRepoForPath } from "@shared/duet-types";
 import { SessionChips } from "./SessionChips";
@@ -18,7 +17,6 @@ import { ControlOverview } from "./ControlOverview";
 import { CrossPcCard } from "./CrossPcCard";
 import { claimBadge, latestClaim } from "./cross-pc-model";
 import { LiveFlowView } from "./flow/LiveFlowView";
-import { useAssistantSnapshot } from "./use-assistants";
 import { recentProjects } from "./recent-folders";
 import { TagChips } from "./TagChips";
 import { useResumeClaims } from "./use-resume-claims";
@@ -147,7 +145,6 @@ export function HomeDashboard({
   const duet = useDuetSnapshot();
   const duetOverlaps = duet.enabled ? duet.repos.filter((repo) => repo.overlap.length > 0) : [];
   const [appVersion, setAppVersion] = useState("");
-  const assistants = useAssistantSnapshot();
   const [showFlow, setShowFlow] = useState(readShowFlow);
   const toggleFlow = () => {
     const next = !showFlow;
@@ -254,7 +251,6 @@ export function HomeDashboard({
               </ul>
             )}
           </section>
-          <HomePcJobs mails={assistants.mails} />
           <HomeDuetNotice snapshot={duet} onRefresh={refreshDuet} />
           <div className="home-grid">
           {workProjects.length > 0 ? (

@@ -57,10 +57,6 @@ export interface GeneralSettings {
   duetWatch: boolean;
   /** Duet 커밋 수신 간격(분). */
   duetWatchMinutes: number;
-  /** 비서 우편함을 읽어 홈의 "PC에서 할 일"에 보인다. */
-  assistantMailbox: boolean;
-  /** 비서 우편함 폴더(이 PC의 경로). null이면 이 PC의 Drive에서 찾는다. */
-  assistantMailboxDir: string | null;
 }
 
 export interface TerminalSettings {
@@ -315,7 +311,7 @@ const MAX_FILE_OPEN_WITH_ENTRIES = 200;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   language: "ko",
-  general: { closeToTray: true, autoResumeSessions: true, autoCheckUpdates: true, summonShortcut: null, taskbarProgress: true, reduceMotion: false, jkMcp: true, repoSyncOnSessionStart: true, linearBrief: true, linearRecordReminder: true, duetWatch: true, duetWatchMinutes: 5, assistantMailbox: true, assistantMailboxDir: null },
+  general: { closeToTray: true, autoResumeSessions: true, autoCheckUpdates: true, summonShortcut: null, taskbarProgress: true, reduceMotion: false, jkMcp: true, repoSyncOnSessionStart: true, linearBrief: true, linearRecordReminder: true, duetWatch: true, duetWatchMinutes: 5 },
   terminal: {
     fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
     fontSize: 13,
@@ -555,8 +551,6 @@ export function parseSettings(value: unknown): AppSettings {
           defaults.general.duetWatchMinutes,
         ),
       ),
-      assistantMailbox: readBoolean(general.assistantMailbox, defaults.general.assistantMailbox),
-      assistantMailboxDir: readRootPath(general.assistantMailboxDir),
       summonShortcut:
         typeof general.summonShortcut === "string" &&
         general.summonShortcut.length > 0 &&

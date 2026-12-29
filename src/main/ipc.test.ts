@@ -10,7 +10,6 @@ import type { PcRootsInfo } from "../shared/pc-roots-types";
 import { registerMainIpc, type IpcRegistrar } from "./ipc";
 import type { DeliveryRecord } from "../shared/delivery-types";
 import { emptyLocalHandoffSnapshot } from "../shared/handoff-types";
-import { EMPTY_ASSISTANT_SNAPSHOT } from "../shared/assistant-types";
 import { EMPTY_DUET_SNAPSHOT, type DuetSnapshot } from "../shared/duet-types";
 import {
   emptyDriveStatus,
@@ -28,7 +27,6 @@ function setup(
     isTrustedSender?: (event: unknown) => boolean;
     noHandoff?: boolean;
     duet?: { snapshot(): DuetSnapshot; refresh(): Promise<DuetSnapshot> };
-    assistants?: import("./ipc-gateways").AssistantsGateway;
     remoteControl?: { snapshot(): import("../shared/remote-control-types").RemoteControlSnapshot };
   } = {},
 ) {
@@ -357,7 +355,6 @@ function setup(
     usage: { state: () => ({ claude: null, codex: null, agy: null }), refresh: async () => ({ snapshot: { claude: null, codex: null, agy: null }, issues: {} }) },
     handoff: options.noHandoff ? undefined : handoffGateway,
     duet: options.duet,
-    assistants: options.assistants,
     remoteControl: options.remoteControl,
   });
   return {
@@ -444,52 +441,6 @@ describe("main IPC boundary", () => {
     const bare = setup();
     await expect(Promise.resolve(bare.handlers.get("duet:snapshot")!({}))).resolves.toEqual(EMPTY_DUET_SNAPSHOT);
     await expect(Promise.resolve(bare.handlers.get("duet:refresh")!({}))).resolves.toEqual(EMPTY_DUET_SNAPSHOT);
-  });
-
-  it("serves the assistant mailbox, and an empty one without a reader", async () => {
-    const live = { ...EMPTY_ASSISTANT_SNAPSHOT, state: "ready" as const, folder: "D:\\mail" };
-    const assistants = { snapshot: () => live, prompt: vi.fn(async () => "") };
-    const { handlers } = setup({ assistants });
-    await expect(Promise.resolve(handlers.get("assistants:snapshot")!({}))).resolves.toBe(live);
-
-    const bare = setup();
-    await expect(Promise.resolve(bare.handlers.get("assistants:snapshot")!({}))).resolves.toEqual(EMPTY_ASSISTANT_SNAPSHOT);
-  });
-
-  it("hands a prompt over by file name only, and passes a refusal on", async () => {
-    const prompt = vi.fn(async (file: string) => {
-      if (file !== "2026-12-15-duet-to-mcw-x.md") throw new Error("우편함에 없는 파일입니다");
-      return "글";
-    });
-    const { handlers } = setup({ assistants: { snapshot: vi.fn(), prompt } });
-    const ask = async (file: unknown) => handlers.get("assistants:prompt")!({}, file);
-    await expect(ask("2026-12-15-duet-to-mcw-x.md")).resolves.toBe("글");
-    await expect(ask("../secret.md")).rejects.toThrow(/우편함에 없는 파일/);
-    prompt.mockClear();
-    await expect(ask({ path: "x" })).rejects.toThrow(/Mail file/);
-    expect(prompt).not.toHaveBeenCalled();
-    await expect(async () => setup().handlers.get("assistants:prompt")!({}, "x.md")).rejects.toThrow(/우편함이 연결되지 않았습니다/);
-  });
-
-  it("stores the mailbox folder only from the folder dialog", async () => {
-    const { handlers, settingsGateway, chooseDirectory } = setup();
-    chooseDirectory.mockResolvedValueOnce("D:\\mail");
-    await handlers.get("assistants:choose-folder")!({});
-    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { assistantMailboxDir: "D:\\mail" } });
-
-    settingsGateway.update.mockClear();
-    chooseDirectory.mockResolvedValueOnce(null);
-    await handlers.get("assistants:choose-folder")!({});
-    expect(settingsGateway.update).not.toHaveBeenCalled();
-
-    await handlers.get("assistants:clear-folder")!({});
-    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { assistantMailboxDir: null } });
-
-    await handlers.get("settings:update")!({}, { general: { assistantMailbox: false } });
-    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { assistantMailbox: false } });
-    expect(() => handlers.get("settings:update")!({}, { general: { assistantMailbox: "no" } })).toThrow(/assistantMailbox/);
-
-    expect(() => handlers.get("settings:update")!({}, { general: { assistantMailboxDir: "D:\\else" } })).toThrow();
   });
 
   it("serves the remote-control snapshot, and an empty one without a monitor", async () => {

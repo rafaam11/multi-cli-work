@@ -1289,12 +1289,6 @@ export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness, a
       .catch((cause: unknown) => setError(`설정 저장에 실패했습니다 — ${errorMessage(cause)}`));
   };
 
-  /** 바뀐 폴더는 settings:changed로 돌아온다. */
-  const changeMailboxFolder = (change: () => Promise<void>) => {
-    setError(null);
-    change().catch((cause: unknown) => setError(`비서 우편함 폴더를 바꾸지 못했습니다 — ${errorMessage(cause)}`));
-  };
-
   /** 기본값과 같은 값은 오버라이드가 아니다 — 지워서 미래의 기본 키맵 변경을 따라가게 한다. */
   const withBinding = (
     overrides: Record<string, string | null>,
@@ -1502,41 +1496,7 @@ export function SettingsDialog({ settings, onClose, initialTab, onOpenHarness, a
                     (next) => ({ general: { duetWatchMinutes: Math.floor(next) } }),
                   )
                 : null}
-              {checkboxRow(
-                "PC에서 할 일 — 비서가 우편함으로 이 PC에 넘긴 일을 홈에 보임",
-                "settings-assistant-mailbox",
-                settings.general.assistantMailbox,
-                (next) => ({ general: { assistantMailbox: next } }),
-              )}
-              {settings.general.assistantMailbox ? (
-                <div className="settings-row">
-                  <span className="settings-list-copy">
-                    <strong>비서 우편함 폴더</strong>
-                    <span title={settings.general.assistantMailboxDir ?? undefined}>
-                      {settings.general.assistantMailboxDir ?? "이 PC의 Drive에서 자동으로 찾기"}
-                    </span>
-                  </span>
-                  <span className="settings-key-controls">
-                    <button
-                      type="button"
-                      className="text-button compact"
-                      aria-label="비서 우편함 폴더 지정"
-                      onClick={() => changeMailboxFolder(window.multiCliWork.assistants.chooseFolder)}
-                    >
-                      지정
-                    </button>
-                    <button
-                      type="button"
-                      className="text-button compact"
-                      aria-label="비서 우편함 폴더 자동으로"
-                      disabled={settings.general.assistantMailboxDir === null}
-                      onClick={() => changeMailboxFolder(window.multiCliWork.assistants.clearFolder)}
-                    >
-                      자동
-                    </button>
-                  </span>
-                </div>
-              ) : null}
+
               <div className="settings-row">
                 <span>창 불러오기 단축키</span>
                 <span className="settings-key-controls">
