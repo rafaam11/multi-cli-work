@@ -7,9 +7,7 @@ import type { ActivePullRequestReview } from "@shared/github-types";
 import type { SharedProject } from "@shared/project-types";
 import type { WorkProjectRegistryV1, WorkProjectRole } from "@shared/work-project-types";
 import { knownTags, tagsByWorkProject, type ProjectTagsV1 } from "@shared/project-tags-types";
-import type { WorkspaceShellInfo, WorkspaceSnapshot } from "@shared/workspace-types";
 import type { UsageProvider } from "@shared/usage-types";
-import { pathStyleFor, resolveShellRefForPath, shellLinkKey } from "@shared/workspace-path";
 import type { GitWorkspaceView, SharedWorktree } from "@shared/worktree-types";
 import { FolderX, RefreshCw, SquareTerminal, TriangleAlert } from "lucide-react";
 import { MotionConfig } from "motion/react";
@@ -153,7 +151,6 @@ export function App() {
   const sessionsRef = useRef<TerminalSessionView[]>([]);
   const [workProjectRegistry, setWorkProjectRegistry] = useState<WorkProjectRegistryV1 | null>(null);
   const [projectTags, setProjectTags] = useState<ProjectTagsV1 | null>(null);
-  const [workspace, setWorkspace] = useState<WorkspaceSnapshot | null>(null);
   const [selectedWorkProjectId, setSelectedWorkProjectId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -286,30 +283,7 @@ export function App() {
   const tagSuggestions = useMemo(() => knownTags(tagsByWorkProjectId), [tagsByWorkProjectId]);
 
   /**
-   * 워크스페이스 셸에서 만들어진 업무 프로젝트: id → 그 셸. 폴더의 프로젝트 소속을 찾는
-   * 근거이며, 대응하는 업무 프로젝트가 사라진 연결은 그냥 빠진다. 링크와 셸은 동기화와 같은
-   * 키로 맞춘다 — `_archive`로 옮겨진 v2 Project도 저장된 링크 그대로 제 셸을 찾는다.
-   */
-  const workspaceShells = useMemo(() => {
-    const map: Record<string, WorkspaceShellInfo> = {};
-    if (!workspace) return map;
-    const style = pathStyleFor(window.multiCliWork.platform);
-    const shellByKey = new Map(
-      workspace.shells.map((shell) => [shellLinkKey(shell.root, shell.channel, shell.shell, style), shell]),
-    );
-    for (const link of workspace.registry.shellLinks) {
-      const shell = shellByKey.get(shellLinkKey(link.root, link.channel, link.shell, style));
-      if (shell) map[link.workProjectId] = shell;
-    }
-    return map;
-  }, [workspace]);
-
-  /**
    * projectId → owning work project and role; folders absent from the map are 미분류.
-   *
-   * 우선순위는 **수동 멤버십 > 역인덱스 > 미분류**다. 어느 업무 프로젝트에도 없는 폴더만
-   * 워크스페이스 역인덱스로 자리를 찾는다 — 방금 연 레포가 다음 동기화 전에도 제 셸 아래에
-   * 서도록. 사용자가 옮겨 둔 자리는 이 경로가 절대 건드리지 않는다.
    */
   const projectMembership = useMemo(() => {
     const map: Record<string, { workProjectId: string; role: WorkProjectRole }> = {};
@@ -318,22 +292,8 @@ export function App() {
         map[member.projectId] = { workProjectId: workProject.id, role: member.role };
       }
     }
-    if (!workspace || workspace.registry.roots.length === 0) return map;
-    const style = pathStyleFor(window.multiCliWork.platform);
-    const lookup = { roots: workspace.registry.roots, repoOwners: workspace.repoOwners };
-    const workProjectByRef = new Map(
-      Object.entries(workspaceShells).map(([workProjectId, shell]) => [shell.ref, workProjectId]),
-    );
-    for (const project of projects) {
-      if (map[project.id]) continue;
-      const ref = resolveShellRefForPath(project.rootPath, lookup, style);
-      const workProjectId = ref ? workProjectByRef.get(ref) : undefined;
-      if (workProjectId && workProjects.some((workProject) => workProject.id === workProjectId)) {
-        map[project.id] = { workProjectId, role: "repo" };
-      }
-    }
     return map;
-  }, [workProjects, projects, workspace, workspaceShells]);
+  }, [workProjects]);
 
   const {
     expandedProjects,
@@ -485,7 +445,7 @@ export function App() {
       setLoadError(null);
       const forceHome = preservedSelection?.view === "home";
       try {
-        const [registrySnapshot, terminalSessions, providers, agentsSnapshot, appState, worktreeList, reviewList, workProjectList, projectTagList, workspaceSnapshot] =
+        const [registrySnapshot, terminalSessions, providers, agentsSnapshot, appState, worktreeList, reviewList, workProjectList, projectTagList] =
           await Promise.all([
             window.multiCliWork.projects.list(),
             window.multiCliWork.terminals.list(),
@@ -496,14 +456,12 @@ export function App() {
             window.multiCliWork.github.activeReviews(),
             window.multiCliWork.workProjects.list(),
             window.multiCliWork.projectTags.list(),
-            window.multiCliWork.workspace.list(),
           ]);
         // The project registry is the primary sidebar data. Publish it before optional selection
         // restoration and Git enrichment so either concern cannot blank the whole tree.
         setSnapshot(registrySnapshot);
         setWorkProjectRegistry(workProjectList);
         setProjectTags(projectTagList);
-        setWorkspace(workspaceSnapshot);
         setSessions(terminalSessions);
         setAvailability(providers);
         setLoading(false);
@@ -565,30 +523,27 @@ export function App() {
     void loadWorkspace();
   }, [loadWorkspace]);
 
-  // 워크스페이스 동기화(설정 창의 루트 추가·다시 읽기, 시작 시 백그라운드 동기화)는 업무 프로젝트와
-  // 태그를 main에서 다시 쓴다. 알림이 오면 세 목록을 다시 읽어야 재시작 없이 사이드바가 따라온다.
+  // 프로필 불러오기는 업무 프로젝트·태그·폴더 목록을 main에서 다시 쓴다. 알림이 오면 세 목록을 다시
+  // 읽어야 재시작 없이 사이드바가 따라온다.
   useEffect(() => {
     let disposed = false;
     const refresh = () => {
       void Promise.all([
         window.multiCliWork.workProjects.list(),
         window.multiCliWork.projectTags.list(),
-        window.multiCliWork.workspace.list(),
-        // 프로필 불러오기는 폴더 목록도 바꾼다.
         window.multiCliWork.projects.list(),
       ])
-        .then(([workProjectList, projectTagList, workspaceSnapshot, projectSnapshot]) => {
+        .then(([workProjectList, projectTagList, projectSnapshot]) => {
           if (disposed) return;
           setSnapshot(projectSnapshot);
           setWorkProjectRegistry(workProjectList);
           setProjectTags(projectTagList);
-          setWorkspace(workspaceSnapshot);
         })
         .catch((error: unknown) => {
           if (!disposed) setActionError(errorMessage(error));
         });
     };
-    const unsubscribe = window.multiCliWork.workspace.onChange(refresh);
+    const unsubscribe = window.multiCliWork.profile.onImported(refresh);
     return () => {
       disposed = true;
       unsubscribe();

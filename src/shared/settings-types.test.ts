@@ -35,8 +35,6 @@ describe("parseSettings", () => {
       reduceMotion: false,
       jkMcp: true,
       repoSyncOnSessionStart: true,
-      linearBrief: true,
-      linearRecordReminder: true,
     });
     expect(DEFAULT_SETTINGS.notifications).toEqual({
       desktop: true,
@@ -55,10 +53,14 @@ describe("parseSettings", () => {
     });
   });
 
-  it("Linear 플래그는 불리언만 받고 아니면 기본값(true)으로 되돌린다", () => {
-    const parsed = parseSettings({ general: { linearBrief: false, linearRecordReminder: "no" } });
-    expect(parsed.general.linearBrief).toBe(false);
-    expect(parsed.general.linearRecordReminder).toBe(true);
+  it("없앤 기능의 설정이 남은 옛 파일도 그대로 읽고, 그 키는 버린다", () => {
+    const parsed = parseSettings({
+      general: { closeToTray: false, duetWatch: true, duetWatchMinutes: 9, assistantMailbox: true, assistantMailboxDir: "D:\\mail", linearBrief: true, linearRecordReminder: true },
+    });
+    expect(parsed.general.closeToTray).toBe(false);
+    for (const key of ["duetWatch", "duetWatchMinutes", "assistantMailbox", "assistantMailboxDir", "linearBrief", "linearRecordReminder"]) {
+      expect(parsed.general).not.toHaveProperty(key);
+    }
   });
 
   it("모르는 필드는 버리고, 범위 밖·타입 불일치 값은 필드 단위로 기본값에 되돌린다", () => {

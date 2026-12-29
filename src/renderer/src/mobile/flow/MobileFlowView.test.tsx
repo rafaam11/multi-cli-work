@@ -27,7 +27,6 @@ function snapshot(overrides: Partial<RemoteFlowSnapshot> = {}): RemoteFlowSnapsh
     excludedWorkProjects: ["wp"],
     pcs: [],
     hostLinks: {},
-    linear: null,
     drive: { state: "ok", lastPublishedAt: "2026-12-11T00:59:00.000Z", lastError: null },
     records: {
       s1: {

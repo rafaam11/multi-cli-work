@@ -1,21 +1,20 @@
 import type { TerminalSessionView } from "@shared/api-types";
-import type { LinearFlowSummary } from "@shared/linear-types";
 import type { SharedProject } from "@shared/project-types";
 import type { TerminalStatus } from "@shared/terminal-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
-import { LINEAR_NODE_ID, MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId } from "@shared/flow-signals";
+import { MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId } from "@shared/flow-signals";
 import type { CrossPcPcView } from "../cross-pc-model";
 import { projectName, sessionLabel, statusLabels, type LabelAgent, type LabelSession } from "../session-labels";
 
 /**
  * 홈 흐름 보기의 그래프 모델. 화면 좌표는 flow-layout.ts가 맡고, 여기서는 무엇을 그리고 어떤 상태로 그릴지만
- * 정한다 — 렌더러가 이미 받는 세션·폴더·인계·Linear 요약만 쓰는 순수 함수다.
+ * 정한다 — 렌더러가 이미 받는 세션·폴더·인계 요약만 쓰는 순수 함수다.
  */
 
-export { LINEAR_NODE_ID, MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId };
+export { MCW_NODE_ID, USER_NODE_ID, folderNodeId, pcNodeId, sessionNodeId };
 export { latestJkMessageBySession, replyExcerpt, signalsFromBoardMessage, type FlowSignal } from "@shared/flow-signals";
 
-export type FlowNodeKind = "user" | "mcw" | "session" | "folder" | "linear" | "pc";
+export type FlowNodeKind = "user" | "mcw" | "session" | "folder" | "pc";
 
 /**
  * 노드·엣지가 그려지는 상태. 세션 상태를 그대로 따르되 starting·idle은 정지(`idle`), exited는 흐림(`off`)이다.
@@ -44,7 +43,7 @@ export interface FlowNode {
   agentId?: string;
 }
 
-export type FlowEdgeKind = "user-mcw" | "mcw-session" | "session-folder" | "session-linear" | "mcw-pc";
+export type FlowEdgeKind = "user-mcw" | "mcw-session" | "session-folder" | "mcw-pc";
 
 export interface FlowEdge {
   id: string;
@@ -72,8 +71,6 @@ export interface FlowGraphInput {
   agents: readonly LabelAgent[];
   excludedWorkProjects: readonly string[];
   pcs: readonly CrossPcPcView[];
-  /** Linear 요약. 아직 모르면 null — Linear 노드는 "확인 중"으로 그린다. */
-  linear: LinearFlowSummary | null;
   /** 세션 id → " · 40%" 같은 진행률 꼬리. 없으면 빈 문자열. */
   progressSuffix?(sessionId: string): string;
 }
@@ -161,13 +158,6 @@ export function buildFlowGraph(input: FlowGraphInput): FlowGraph {
   });
   edges.push({ id: "user-mcw", kind: "user-mcw", from: USER_NODE_ID, to: MCW_NODE_ID, tone: attention ?? "idle" });
 
-  const linearProjects = new Set(input.linear?.projects.map((project) => project.prjKey) ?? []);
-  const linearKeyOf = (projectId: string | null): string | null => {
-    if (!projectId || !input.linear?.configured) return null;
-    const prjKey = input.linear.prjKeyByProject[projectId];
-    return prjKey && linearProjects.has(prjKey) ? prjKey : null;
-  };
-
   orderedSessions.forEach((session, index) => {
     const tone = sessionTones[index];
     const membership = session.projectId ? input.projectMembership[session.projectId] : undefined;
@@ -195,9 +185,6 @@ export function buildFlowGraph(input: FlowGraphInput): FlowGraph {
         tone: resourceEdgeTone(tone),
       });
     }
-    if (linearKeyOf(session.projectId)) {
-      edges.push({ id: `${id}-linear`, kind: "session-linear", from: id, to: LINEAR_NODE_ID, tone: resourceEdgeTone(tone) });
-    }
   });
 
   for (const projectId of orderedProjectIds) {
@@ -219,28 +206,6 @@ export function buildFlowGraph(input: FlowGraphInput): FlowGraph {
       excluded: membership ? excluded.has(membership.workProjectId) : false,
     });
   }
-
-  const linearSessions = orderedSessions.filter((session) => linearKeyOf(session.projectId) !== null);
-  const linearTone: FlowTone = !input.linear?.configured
-    ? "off"
-    : linearSessions.some((session) => session.status === "working")
-      ? "working"
-      : "idle";
-  const openTotal = input.linear?.projects.reduce((sum, project) => sum + project.openCount, 0) ?? 0;
-  const anyCapped = input.linear?.projects.some((project) => project.capped) ?? false;
-  nodes.push({
-    id: LINEAR_NODE_ID,
-    kind: "linear",
-    label: "Linear",
-    sublabel: !input.linear
-      ? "확인 중"
-      : !input.linear.configured
-        ? "연결 안 됨"
-        : input.linear.projects.length === 0
-          ? "연결된 PRJ 없음"
-          : `열린 이슈 ${openTotal}${anyCapped ? "+" : ""}`,
-    tone: linearTone,
-  });
 
   for (const pc of input.pcs) {
     const id = pcNodeId(pc.hostId);

@@ -92,7 +92,6 @@ test.describe.serial("Remote window copy", () => {
         MULTI_CLI_WORK_WORKTREES_PATH: registry("worktrees.json"),
         MULTI_CLI_WORK_CLAUDE_CONFIG_DIR: path.join(tempRoot, "claude-config"),
         MULTI_CLI_WORK_PR_REVIEWS_PATH: registry("pr-reviews.json"),
-        MULTI_CLI_WORK_WORKSPACE_PATH: registry("workspace.json"),
         MULTI_CLI_WORK_PROJECT_TAGS_PATH: registry("project-tags.json"),
         MULTI_CLI_WORK_REMOTE_BIND: "127.0.0.1",
       },

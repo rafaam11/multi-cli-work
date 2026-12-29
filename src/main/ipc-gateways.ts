@@ -51,7 +51,6 @@ import type {
   PullRequestReviewAnnotation, PullRequestReviewAnnotationInput, PullRequestReviewAnnotationSendResult,
   PullRequestReviewAnnotationSnapshot, PullRequestReviewFinishRequest, PullRequestReviewFinishResult, PullRequestReviewStartResult,
 } from "../shared/github-types";
-import type { LinearFlowSummary, LinearKeyStatus } from "../shared/linear-types";
 import type {
   RemoteAccessStatus,
   RemoteDeviceInfo,
@@ -63,7 +62,6 @@ import type {
 import type { ProjectRegistrySnapshot, ProjectRegistryV1, SharedProject } from "../shared/project-types";
 import type { ProjectTagsV1 } from "../shared/project-tags-types";
 import type { WorkProjectRegistryV1, WorkProjectRole } from "../shared/work-project-types";
-import type { WorkspaceSnapshot } from "../shared/workspace-types";
 import type { SharedWorktree, WorktreeWorkspaceSnapshot } from "../shared/worktree-types";
 import type { ProjectMetadataUpdate } from "./projects/project-service";
 import type { WorkProjectMetadataUpdate } from "./projects/work-project-service";
@@ -95,17 +93,6 @@ export interface WorkProjectServiceGateway {
   removeProjectReferences(projectId: string): Promise<WorkProjectRegistryV1>;
   reorderWorkProjects(orderedIds: readonly string[]): Promise<WorkProjectRegistryV1>;
   setTeamsSyncRoot(rootPath: string | null): Promise<WorkProjectRegistryV1>;
-}
-
-/**
- * ws-root 워크스페이스 루트. 렌더러는 경로를 **목록에 있는 것만** 지목할 수 있고, 추가는
- * 폴더 대화상자를 거친다 — `projects:add-folder`와 같은 약속이다.
- */
-export interface WorkspaceGateway {
-  snapshot(): Promise<WorkspaceSnapshot>;
-  addRoot(rootPath: string): Promise<WorkspaceSnapshot>;
-  removeRoot(rootPath: string): Promise<WorkspaceSnapshot>;
-  sync(): Promise<WorkspaceSnapshot>;
 }
 
 /** 업무 프로젝트 자유 태그. `work-projects.json`과 별도 파일에 사는 이유는 registry 쪽 주석 참고. */
@@ -295,14 +282,6 @@ export interface ClipboardGateway {
   writeText(text: string): void;
 }
 
-export interface LinearGateway {
-  status(): Promise<LinearKeyStatus>;
-  setKey(key: string): Promise<LinearKeyStatus>;
-  clearKey(): Promise<LinearKeyStatus>;
-  /** 홈 흐름 보기: 폴더들이 속한 PRJ의 열린 이슈 요약. */
-  flowSummary(projectIds: string[]): Promise<LinearFlowSummary>;
-}
-
 /**
  * The renderer draws the title bar, so everything the native caption used to do has to come back
  * through here. `close` keeps the app's own close semantics (hide to tray); `quit` is the menu's
@@ -325,7 +304,6 @@ export interface MainIpcDependencies {
   workProjectService: WorkProjectServiceGateway;
   readWorkProjectRegistry(): Promise<WorkProjectRegistryV1>;
   repoSync: RepoSyncService;
-  workspace: WorkspaceGateway;
   projectTags: ProjectTagsGateway;
   coordinator: TerminalCoordinatorGateway;
   updater: UpdaterGateway;
@@ -338,7 +316,6 @@ export interface MainIpcDependencies {
   htmlPreview: HtmlPreviewGateway;
   shell: ShellGateway;
   clipboard: ClipboardGateway;
-  linear: LinearGateway;
   remote: RemoteGateway;
   remoteHosts: RemoteHostsGateway;
   sizes: TerminalSizeGateway;

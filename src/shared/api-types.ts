@@ -27,7 +27,6 @@ import type {
   WorkProjectRegistryV1,
   WorkProjectRole,
 } from "./work-project-types";
-import type { WorkspaceSnapshot } from "./workspace-types";
 import type { SharedWorktree, WorktreeWorkspaceSnapshot } from "./worktree-types";
 import type { AppSettings, AppSettingsPatch, PcRootKey } from "./settings-types";
 import type { DriveKind } from "./drive-kind";
@@ -41,7 +40,6 @@ import type {
   DriveOverview,
   DriveProjectStatus,
 } from "./drive-types";
-import type { LinearFlowSummary, LinearKeyStatus } from "./linear-types";
 import type {
   RemoteAccessStatus,
   RemoteDeviceInfo,
@@ -73,14 +71,6 @@ export interface WorkProjectMetadataPatch {
 /** Registering a member folder touches both registries, so both come back in one round trip. */
 export interface WorkProjectMemberFolderAddResult {
   project: SharedProject;
-  workProjects: WorkProjectRegistryV1;
-}
-
-/**
- * 워크스페이스 루트를 바꾸면 셸에서 만들어진 업무 프로젝트도 따라 바뀌므로, 두 스냅샷이 함께 온다.
- */
-export interface WorkspaceMutationResult {
-  workspace: WorkspaceSnapshot;
   workProjects: WorkProjectRegistryV1;
 }
 
@@ -426,6 +416,8 @@ export interface MultiCliWorkApi {
     preview(): Promise<ProfileImportPreview | null>;
     /** 마지막으로 미리 본 프로필을 병합한다. 지우는 것은 없다. */
     apply(): Promise<ProfileImportResult>;
+    /** main이 불러오기로 업무 프로젝트·폴더·태그를 다시 썼다는 알림. 받은 쪽은 목록을 다시 읽는다. */
+    onImported(listener: () => void): () => void;
   };
   /** Google Drive: 업무 프로젝트 ↔ 드라이브 최상위 폴더(이름이 같으면 연결). */
   drive: {
@@ -455,24 +447,6 @@ export interface MultiCliWorkApi {
     list(): Promise<ProjectTagsV1>;
     /** 한 업무 프로젝트의 태그 목록을 통째로 덮어쓴다. 편집기가 칩을 커밋할 때 쓰는 그 형태다. */
     set(workProjectId: string, tags: string[]): Promise<ProjectTagsV1>;
-  };
-  /**
-   * ws-root 워크스페이스 루트(`~/.multi-cli-work/workspace.json`). 등록된 루트가 없으면 스냅샷은
-   * 비어 있고, 사이드바는 이 기능이 없던 때와 똑같이 그려진다.
-   */
-  workspace: {
-    list(): Promise<WorkspaceSnapshot>;
-    /** 폴더 대화상자를 열어 루트를 등록하고 곧바로 동기화한다. 취소하면 null. */
-    add(): Promise<WorkspaceMutationResult | null>;
-    /** 목록에서만 뺀다 — 디스크의 폴더도, 이미 만들어진 업무 프로젝트도 지우지 않는다. */
-    remove(rootPath: string): Promise<WorkspaceMutationResult>;
-    /** 셸을 다시 훑어 업무 프로젝트의 소속 폴더를 맞춘다. 수동 항목은 건드리지 않는다. */
-    sync(): Promise<WorkspaceMutationResult>;
-    /**
-     * main이 워크스페이스 동기화로 업무 프로젝트·태그를 다시 썼다는 알림. 설정 창의 버튼뿐 아니라
-     * 시작 시 백그라운드 동기화도 이걸 쏘므로, 받은 쪽은 세 목록을 다시 읽으면 된다.
-     */
-    onChange(listener: () => void): () => void;
   };
   /** 에이전트나 git이 만든 워크트리를 보여 주는 데 쓴다. 앱에서 만들거나 지우지 않는다. */
   worktrees: {
@@ -668,17 +642,6 @@ export interface MultiCliWorkApi {
     indicators(): Promise<SessionIndicatorsUpdate[]>;
     /** 한 세션의 진행률·칩이 바뀌었다. */
     onIndicators(listener: (update: SessionIndicatorsUpdate) => void): () => void;
-  };
-  linear: {
-    status(): Promise<LinearKeyStatus>;
-    /** 저장 전에 Linear가 키를 받아주는지 확인한다 — 거절되면 저장하지 않고 거부한다. */
-    setKey(key: string): Promise<LinearKeyStatus>;
-    clearKey(): Promise<LinearKeyStatus>;
-    /**
-     * 홈 흐름 보기: 폴더들이 속한 PRJ의 열린 이슈 수와 상위 이슈. 키가 없으면 Linear에 묻지 않고
-     * `configured: false`다. 같은 PRJ는 5분 동안 캐시에서 답한다.
-     */
-    flowSummary(projectIds: string[]): Promise<LinearFlowSummary>;
   };
   remote: {
     status(): Promise<RemoteAccessStatus>;

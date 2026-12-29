@@ -5,7 +5,6 @@ import type { TerminalSessionView } from "../../shared/api-types";
 import type { BoardMessage } from "../../shared/board-types";
 import type { CrossPcEntry, DriveStatus } from "../../shared/cross-pc-types";
 import type { LocalSessionRecord } from "../../shared/handoff-types";
-import type { LinearFlowSummary } from "../../shared/linear-types";
 import type { RemoteFlowSignal, RemoteFlowSnapshot } from "../../shared/remote-flow-types";
 import { flowJk, flowPcs, flowRecord, FLOW_PROMPT_MAX, RemoteFlowFeed, type RemoteFlowFeedSource } from "./remote-flow-feed";
 
@@ -83,7 +82,6 @@ const pcEntry = (overrides: Partial<CrossPcEntry> = {}): CrossPcEntry => ({
 
 const drive: DriveStatus = { state: "ok", base: "G:/", hostId: "pc-a", pcName: "데스크톱", lastPublishedAt: "2026-12-11T01:00:00.000Z", lastError: null };
 
-const linear: LinearFlowSummary = { configured: true, lastError: null, prjKeyByProject: {}, projects: [] };
 
 function source(overrides: Partial<RemoteFlowFeedSource> = {}): RemoteFlowFeedSource {
   return {
@@ -103,7 +101,6 @@ function source(overrides: Partial<RemoteFlowFeedSource> = {}): RemoteFlowFeedSo
     drive: () => drive,
     pcs: () => [pcEntry()],
     hostLinks: async () => ({ "pc-b": "off" as const }),
-    linear: vi.fn(async () => linear),
     appVersion: "1.71.0",
     ...overrides,
   };
@@ -248,29 +245,6 @@ describe("RemoteFlowFeed", () => {
     feed.boardMessage(message());
     feed.boardMessage(message({ id: "m1-copy" }));
     expect(first.signals).toEqual([[{ from: "session:s1", to: "session:s2", tone: "message", key: "delivery:d1" }]]);
-    feed.dispose();
-  });
-
-  it("asks Linear again only when the folders change or the summary is old", async () => {
-    vi.useFakeTimers();
-    let current = [session("s1", "p1")];
-    const ask = vi.fn(async () => linear);
-    const feed = new RemoteFlowFeed({ source: source({ sessions: () => current, linear: ask }), throttleMs: 0, linearMs: 60_000 });
-    const first = listener();
-    feed.subscribe(first.value);
-    await settle();
-    await settle();
-    expect(ask).toHaveBeenCalledTimes(1);
-    expect(ask).toHaveBeenCalledWith(["p1"]);
-    expect(first.snapshots.at(-1)!.linear).toEqual(linear);
-    feed.notify();
-    await settle();
-    expect(ask).toHaveBeenCalledTimes(1);
-    current = [session("s1", "p1"), session("s3", "p2")];
-    feed.notify();
-    await settle();
-    expect(ask).toHaveBeenCalledTimes(2);
-    expect(ask).toHaveBeenLastCalledWith(["p1", "p2"]);
     feed.dispose();
   });
 

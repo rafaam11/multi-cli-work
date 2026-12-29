@@ -65,7 +65,6 @@ function NodeIcon({ node }: { node: FlowNode }): ReactNode {
       return <AgentIcon agent={remoteAgent({ kind: node.agentId ?? "shell" })} size={15} />;
     case "folder":
       return node.folderRole === "docs" ? <GoogleDriveIcon size={14} /> : <GitBranch size={14} aria-hidden="true" />;
-    case "linear":
       return <ListTodo size={14} aria-hidden="true" />;
     case "pc":
       return <Monitor size={14} aria-hidden="true" />;
@@ -146,7 +145,6 @@ export function MobileFlowView({ client, embedded = false, onClose, onOpenSessio
             agents: flow.agents,
             excludedWorkProjects: flow.excludedWorkProjects,
             pcs,
-            linear: flow.linear,
           })
         : null,
     [flow, pcs],

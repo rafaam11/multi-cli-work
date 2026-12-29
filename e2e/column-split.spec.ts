@@ -43,7 +43,7 @@ async function launch(seed: { folder?: View; workspace?: View; hidden?: View }):
       ...process.env,
       MULTI_CLI_WORK_USER_DATA: path.join(root, "user-data"),
       ...Object.fromEntries([
-        ["REGISTRY_PATH", "projects.json"], ["WORKSPACE_PATH", "workspace.json"],
+        ["REGISTRY_PATH", "projects.json"],
         ["AGENTS_PATH", "agents.json"], ["WORK_PROJECTS_PATH", "work-projects.json"],
         ["WORKTREES_PATH", "worktrees.json"],
         ["PROJECT_TAGS_PATH", "tags.json"], ["PR_REVIEWS_PATH", "reviews.json"],

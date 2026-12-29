@@ -39,10 +39,6 @@ import { harnessResourcesDir } from "./harness/paths";
 import { pcInstallContext } from "./harness/pc-context";
 import { ResumeService } from "./handoff/resume-service";
 import { createSettingsService, type SettingsService } from "./settings/settings-store";
-import { createLinearKeyStore } from "./linear/linear-key-store";
-import { createLinearService } from "./linear/linear-service";
-import { linearLookupRegistry, prjKeyForFolder } from "./linear/prj-key-for-folder";
-import { pathStyleFor } from "../shared/workspace-path";
 import {
   CONTROL_ENDPOINT_ENV,
   CONTROL_PIPE_ENV,
@@ -92,8 +88,6 @@ import {
   writeSessionBrief,
   type WorkProjectBriefMember,
 } from "./projects/work-project-brief";
-import { buildWorkspaceBrief } from "./projects/workspace-brief";
-import { WorkspaceIndex, resolveWorkspaceRoots } from "./projects/workspace-index";
 import { createRepoSyncService, harnessManagerRoot } from "./repo-sync/repo-sync-service";
 import { repoSyncForSession } from "./repo-sync/repo-sync-brief";
 import { createNoticeGate, sessionNotice } from "./repo-sync/repo-sync-notice";
@@ -101,11 +95,6 @@ import { resolveWorkProjectRepoPaths } from "./repo-sync/work-project-repos";
 import { readCloudRoots } from "./repo-sync/engine/cloud";
 import { readRepoSyncSettings } from "./repo-sync/engine/settings";
 import { createRepoLock } from "./repo-sync/repo-lock";
-import {
-  addWorkspaceRoot,
-  readWorkspaceRegistry,
-  removeWorkspaceRoot,
-} from "./projects/workspace-registry";
 import {
   changedPathsForRoot,
   createWorkspaceEntry,
@@ -248,9 +237,9 @@ export async function createDesktopRuntime(
   void fs.rm(path.join(userData, "notion-credentials.json"), { force: true }).catch(() => undefined);
   // Duet 커밋 수신도 뺐다(2026-12-30). 이미 알린 커밋을 적어 두던 파일은 쓸 곳이 없다.
   void fs.rm(path.join(userData, "duet-watch.json"), { force: true }).catch(() => undefined);
-  const linearService = createLinearService(
-    createLinearKeyStore(path.join(userData, "linear-credentials.json"), safeStorage),
-  );
+  // Linear 브리프도 뺐다(2026-12-30). 암호화해 둔 API 키와 세션별 기록 표식은 쓸 곳이 없으니 지운다.
+  void fs.rm(path.join(userData, "linear-credentials.json"), { force: true }).catch(() => undefined);
+  void fs.rm(path.join(userData, "session-linear"), { recursive: true, force: true }).catch(() => undefined);
   const registryPath = process.env.MULTI_CLI_WORK_REGISTRY_PATH;
   // Both transcript directories are only overridden so tests can point at a fixture.
   const claudeProjectsDirectory = process.env.MULTI_CLI_WORK_CLAUDE_PROJECTS_DIR;
@@ -300,53 +289,15 @@ export async function createDesktopRuntime(
   const projectService = new ProjectService({ registryPath });
   // Like MULTI_CLI_WORK_REGISTRY_PATH: only overridden so tests can point at a fixture.
   const workProjectRegistryPath = process.env.MULTI_CLI_WORK_WORK_PROJECTS_PATH;
-  const workspaceRegistryPath = process.env.MULTI_CLI_WORK_WORKSPACE_PATH;
   // Like MULTI_CLI_WORK_REGISTRY_PATH: only overridden so tests can point at a fixture.
   const projectTagsPath = process.env.MULTI_CLI_WORK_PROJECT_TAGS_PATH;
   const projectTagsOptions = projectTagsPath ? { registryPath: projectTagsPath } : {};
   const workProjectService = new WorkProjectService({
     ...(workProjectRegistryPath ? { registryPath: workProjectRegistryPath } : {}),
-    ...(workspaceRegistryPath ? { workspaceRegistryPath } : {}),
-    ...(projectTagsPath ? { projectTagsPath } : {}),
     // 동기 캐시라 게터가 매번 최신 설정을 준다 — 설정 창에서 기본 구분을 바꾸면 다음 생성부터 반영된다.
     defaultCategory: () => settingsService.current().projects.defaultCategory,
     platform: process.platform,
   });
-  // ws-root 워크스페이스 루트. 등록된 루트가 없으면 이 기능 전체가 잠자코 있는다 — 아무것도
-  // 스캔하지 않고, 업무 프로젝트도 만들지 않으며, 브리프에 워크스페이스 절이 붙지 않는다.
-  const workspaceIndex = new WorkspaceIndex({ platform: process.platform });
-  // Linear 브리프용 PRJ 조회는 ws-root 하나짜리 합성 레지스트리로 읽는다. snapshot()은 넘긴 레지스트리에 없는
-  // 루트의 캐시를 비우므로, 사이드바용 인덱스와 캐시를 나눠 서로 밀어내지 않게 한다.
-  const linearWorkspaceIndex = new WorkspaceIndex({ platform: process.platform });
-  /**
-   * 폴더(id → 루트 경로)마다 속한 PRJ 키. 브리프와 홈 흐름 보기가 같은 해석을 쓴다. 이 PC에 work 루트가
-   * 없거나 PRJ에 속하지 않는 폴더는 결과에서 빠진다.
-   */
-  const prjKeysForFolders = async (rootPaths: Record<string, string>): Promise<Record<string, string>> => {
-    const workRoot = pcRoots.info().effective.work;
-    if (!workRoot || Object.keys(rootPaths).length === 0) return {};
-    const snapshot = await linearWorkspaceIndex.snapshot(await linearLookupRegistry(workRoot));
-    const style = pathStyleFor(process.platform);
-    const keys: Record<string, string> = {};
-    for (const [projectId, rootPath] of Object.entries(rootPaths)) {
-      const prjKey = prjKeyForFolder(rootPath, snapshot, style);
-      if (prjKey) keys[projectId] = prjKey;
-    }
-    return keys;
-  };
-  // 흐름 보기의 Linear 노드(홈 흐름 보기와 폰 원격). 폴더 해석 실패는 "PRJ 없음"으로 끝나고, 키가 없으면 Linear에 묻지 않는다.
-  const linearFlowSummary = async (projectIds: string[]) => {
-    const { registry } = await readProjectRegistry({ registryPath });
-    const rootPaths: Record<string, string> = {};
-    for (const projectId of projectIds) {
-      const folder = registry.projects[projectId];
-      if (folder) rootPaths[projectId] = folder.rootPath;
-    }
-    return linearService.flowSummary(await prjKeysForFolders(rootPaths).catch(() => ({})));
-  };
-  const workspaceRegistryOptions = workspaceRegistryPath ? { registryPath: workspaceRegistryPath } : {};
-  const workspaceSnapshot = async () =>
-    workspaceIndex.snapshot(await readWorkspaceRegistry(workspaceRegistryOptions));
   // 업무 프로젝트 레포 일괄 최신화. 엔진·정책은 harness-manager에서 옮겨 온 원본이고(프로세스 안에서 돈다),
   // 업무 프로젝트 → 레포 경로 풀기만 여기서 한다.
   const passRepoSyncNotice = createNoticeGate();
@@ -357,30 +308,12 @@ export async function createDesktopRuntime(
       ).workProjects[workProjectId];
       if (!workProject) return null;
       const { registry } = await readProjectRegistry({ registryPath });
-      const workspaceRegistry = await readWorkspaceRegistry(workspaceRegistryOptions);
-      const snapshot = workspaceRegistry.roots.length > 0 ? await workspaceIndex.snapshot(workspaceRegistry) : null;
       return {
         label: workProject.name,
-        paths: resolveWorkProjectRepoPaths(workProject, registry, snapshot, process.platform),
+        paths: resolveWorkProjectRepoPaths(workProject, registry, process.platform),
       };
     },
   });
-  /**
-   * 등록해 둔 dev·data 위치를 다시 찾는다. 워크스페이스 배치는 옮겨질 수 있고(형제 루트로의 이전
-   * 같은), 그때 저장된 경로가 낡으면 레포가 자기 셸을 잃는다. 실제로 바뀐 루트만 다시 쓴다 —
-   * 아무것도 안 바뀌었으면 파일에 손대지 않는다.
-   */
-  const refreshRootLocations = async () => {
-    for (const root of (await readWorkspaceRegistry(workspaceRegistryOptions)).roots) {
-      const siblings = await resolveWorkspaceRoots(root.work);
-      if (siblings.dev === root.dev && siblings.data === root.data) continue;
-      await addWorkspaceRoot(root.work, root.label, siblings, {
-        ...workspaceRegistryOptions,
-        platform: process.platform,
-      });
-      workspaceIndex.invalidate(root.work);
-    }
-  };
   const agentRegistryPath = process.env.MULTI_CLI_WORK_AGENTS_PATH;
   const agentOptions = { ...(agentRegistryPath ? { registryPath: agentRegistryPath } : {}), platform: process.platform };
 
@@ -438,8 +371,6 @@ export async function createDesktopRuntime(
       ...providerEnvironment,
       MULTI_CLI_WORK_STATUS_DIR: claudeIntegration.statusDir,
       MULTI_CLI_WORK_ACTIVITY_DIR: path.join(userData, "activity-events"),
-      // Claude 상태 훅이 Linear 기록 리마인드의 기준 HEAD를 세션별로 적는 곳(local-data.md).
-      MULTI_CLI_WORK_LINEAR_STATE_DIR: path.join(userData, "session-linear"),
       // The app's agy plugin names each session's conversation here (agy-integration.ts).
       [AGY_LINK_DIR_ENV]: agyLinkDir,
       ...(settingsService.current().handoff.turnRecord ? { MULTI_CLI_WORK_TURN_DIR: sessionTurnDir } : {}),
@@ -513,21 +444,6 @@ export async function createDesktopRuntime(
             return section;
           })
         : Promise.resolve(null);
-      // 폴더가 속한 PRJ의 Linear 맥락(설계 2026-11-23). 레포 최신화와 함께 먼저 시작해 두고 끝에서 기다린다 —
-      // 둘 다 3초 상한이라 서로를 늦추지 않는다. 어떤 실패도 절이 빠지는 것으로 끝난다.
-      const linearSection = (async () => {
-        const general = settingsService.current().general;
-        const folder = registry.projects[projectId];
-        if (!general.linearBrief || !folder) return null;
-        if (!isCodingAgentId(launch.agentId)) return null;
-        const prjKey = (await prjKeysForFolders({ [projectId]: folder.rootPath }))[projectId];
-        if (!prjKey) return null;
-        return linearService.briefSection({
-          prjKey,
-          repoName: path.basename(folder.rootPath),
-          recordReminder: general.linearRecordReminder,
-        });
-      })().catch(() => null);
       const tags = workProject ? tagsOf(await readProjectTags(projectTagsOptions), workProject.id) : [];
       const workProjectSection = workProject
         ? renderWorkProjectBrief(
@@ -544,21 +460,9 @@ export async function createDesktopRuntime(
             },
           )
         : null;
-      const project = registry.projects[projectId] ?? null;
-      const workspaceRegistry = await readWorkspaceRegistry(workspaceRegistryOptions);
-      const workspaceSection =
-        project && workspaceRegistry.roots.length > 0
-          ? await buildWorkspaceBrief(
-              project.rootPath,
-              await workspaceIndex.snapshot(workspaceRegistry),
-              process.platform,
-            )
-          : null;
       return writeSessionBrief(path.join(userData, "project-briefs"), projectId, [
         workProjectSection,
-        await linearSection,
         await repoSyncSection,
-        workspaceSection,
       ]);
     },
     getAgent: (agentId) => agentMap.get(agentId) ?? null,
@@ -956,7 +860,6 @@ export async function createDesktopRuntime(
       pcs: () => crossPc?.listPcs() ?? [],
       // 다른 PC로의 연결 상태만 싣는다. 주소·토큰은 폰에 가지 않는다.
       hostLinks: async () => Object.fromEntries((await remoteHosts.list()).map((remote) => [remote.hostId, remote.link])),
-      linear: (projectIds) => linearFlowSummary(projectIds),
       appVersion: app.getVersion(),
     },
     log: (message, error) => console.error(`[remote-flow] ${message}`, error),
@@ -1214,9 +1117,9 @@ export async function createDesktopRuntime(
     return next;
   };
 
-  // 워크스페이스 동기화는 업무 프로젝트·태그 파일을 렌더러 모르게 바꾼다 — 바꾼 뒤엔 반드시 알린다.
-  const announceWorkspaceChange = () => {
-    sendToMainWindow(host.getMainWindow(), "workspace:changed");
+  // 프로필 불러오기는 업무 프로젝트·폴더·태그 파일을 렌더러 모르게 바꾼다 — 바꾼 뒤엔 반드시 알린다.
+  const announceProfileImport = () => {
+    sendToMainWindow(host.getMainWindow(), "profile:imported");
   };
 
   const terminalPaths = createTerminalPathService({
@@ -1251,48 +1154,7 @@ export async function createDesktopRuntime(
       list: () => readProjectTags(projectTagsOptions),
       set: (workProjectId, tags) => setProjectTags(workProjectId, tags, projectTagsOptions),
     },
-    workspace: {
-      snapshot: workspaceSnapshot,
-      async addRoot(rootPath: string) {
-        // dev·data 루트는 이 PC에서 찾아 적어 둔다 — 배치가 옮겨지는 중이라 관례만 믿을 수 없다.
-        const siblings = await resolveWorkspaceRoots(rootPath);
-        // 루트가 바뀌면 다음 조회는 반드시 다시 훑는다 — 캐시는 mtime만 보므로 새 루트를 모른다.
-        const registry = await addWorkspaceRoot(rootPath, null, siblings, {
-          ...workspaceRegistryOptions,
-          platform: process.platform,
-        });
-        workspaceIndex.invalidate();
-        return workspaceIndex.snapshot(registry);
-      },
-      async removeRoot(rootPath: string) {
-        const registry = await removeWorkspaceRoot(rootPath, {
-          ...workspaceRegistryOptions,
-          platform: process.platform,
-        });
-        workspaceIndex.invalidate(rootPath);
-        announceWorkspaceChange();
-        return workspaceIndex.snapshot(registry);
-      },
-      async sync() {
-        workspaceIndex.invalidate();
-        await refreshRootLocations();
-        const snapshot = await workspaceSnapshot();
-        const { registry } = await readProjectRegistry({ registryPath });
-        // 등록된 루트가 없으면 아무것도 쓰지 않는다.
-        if (snapshot.registry.roots.length === 0) return snapshot;
-        await workProjectService.syncFromWorkspace(snapshot, Object.values(registry.projects));
-        announceWorkspaceChange();
-        return workspaceIndex.snapshot(await readWorkspaceRegistry(workspaceRegistryOptions));
-      },
-    },
     coordinator,
-    linear: {
-      status: () => linearService.status(),
-      setKey: (key) => linearService.setKey(key),
-      clearKey: () => linearService.clearKey(),
-      // 홈 흐름 보기가 열려 있을 때만 온다.
-      flowSummary: linearFlowSummary,
-    },
     remote: {
       status: () => remoteAccess.status(),
       issuePairingCode: () => remoteAccess.issuePairingCode(),
@@ -1413,7 +1275,7 @@ export async function createDesktopRuntime(
         const result = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
         return result.canceled ? null : result.filePaths[0] ?? null;
       },
-      onImported: announceWorkspaceChange,
+      onImported: announceProfileImport,
     }),
     worktrees: {
       list: () => worktrees.list(),
@@ -1594,19 +1456,6 @@ export async function createDesktopRuntime(
       pruneSessionBriefs(path.join(userData, "project-briefs"), new Set(Object.keys(registry.projects))),
     )
     .catch((error) => console.error("Failed to prune session briefs", error));
-
-  // 시작할 때 한 번 맞춰 둔다 — 사이드바가 처음 그려질 때 이미 채널·셸 묶음이 서 있도록.
-  // 루트가 없으면 파일을 아예 건드리지 않으므로, 이 기능을 안 쓰는 사용자에게는 아무 일도 없다.
-  void (async () => {
-    if ((await readWorkspaceRegistry(workspaceRegistryOptions)).roots.length === 0) return;
-    // 지난 실행 뒤에 배치가 옮겨졌을 수 있으므로 먼저 위치부터 맞춘다.
-    await refreshRootLocations();
-    const snapshot = await workspaceSnapshot();
-    const { registry } = await readProjectRegistry({ registryPath });
-    await workProjectService.syncFromWorkspace(snapshot, Object.values(registry.projects));
-    // 첫 화면은 동기화 전에 그려졌을 수 있다 — 끝났으면 다시 읽게 한다.
-    announceWorkspaceChange();
-  })().catch((error) => console.error("Failed to sync work projects from the workspace", error));
 
   // 타이틀바의 구독 사용량. Claude는 로그인 토큰으로 사용량 API를, Codex는 자기 세션 기록을,
   // Antigravity는 `agy usage --json`을 읽는다.

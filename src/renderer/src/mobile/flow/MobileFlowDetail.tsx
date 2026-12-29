@@ -27,7 +27,6 @@ const KIND_TITLES: Record<FlowNode["kind"], string> = {
   mcw: "멀티 터미널 작업기",
   session: "세션",
   folder: "작업 대상",
-  linear: "Linear",
   pc: "다른 PC",
 };
 
@@ -187,54 +186,6 @@ function FolderDetail({ node, flow, onOpenSession }: { node: FlowNode; flow: Rem
   );
 }
 
-function LinearDetail({ flow }: { flow: RemoteFlowSnapshot }) {
-  const summary = flow.linear;
-  if (summary === null) return <p className="mf-empty">Linear 상태를 확인하는 중입니다</p>;
-  if (!summary.configured) return <p className="mf-empty">호스트에 Linear API 키가 없습니다. 호스트의 설정 &gt; 연동에서 넣을 수 있습니다.</p>;
-  return (
-    <>
-      {summary.projects.length === 0 ? <p className="mf-empty">화면의 폴더 중 PRJ에 연결된 폴더가 없습니다</p> : null}
-      {summary.projects.map((project) => (
-        <section key={project.prjKey} className="mf-linear">
-          <h4>
-            <span className="mf-linear-key">{project.prjKey}</span>
-            <span>{project.name}</span>
-          </h4>
-          <ul className="mf-counts">
-            <li>
-              <strong>
-                {project.openCount}
-                {project.capped ? "+" : ""}
-              </strong>
-              <span>열린 이슈</span>
-            </li>
-            <li className={project.urgentCount > 0 ? "tone-awaiting-approval" : undefined}>
-              <strong>{project.urgentCount}</strong>
-              <span>긴급·높음</span>
-            </li>
-            <li className={project.overdueCount > 0 ? "tone-error" : undefined}>
-              <strong>{project.overdueCount}</strong>
-              <span>기한 지남</span>
-            </li>
-          </ul>
-          {project.topIssues.length > 0 ? (
-            <ul className="mf-issues">
-              {project.topIssues.map((issue) => (
-                <li key={issue.identifier}>
-                  <span className="mf-issue-id">{issue.identifier}</span>
-                  <span className="mf-issue-title">{issue.title}</span>
-                  <span className="mf-issue-state">{issue.stateName}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
-      ))}
-      {summary.lastError ? <p className="mf-error">{summary.lastError}</p> : null}
-    </>
-  );
-}
-
 function PcDetail({ node, pcs, now }: { node: FlowNode; pcs: readonly CrossPcPcView[]; now: number }) {
   const pc = pcs.find((candidate) => candidate.hostId === node.hostId);
   if (!pc) return <p className="mf-empty">이 PC의 기록이 더 이상 보이지 않습니다</p>;
@@ -303,7 +254,6 @@ export function MobileFlowDetail({ node, flow, pcs, now, mode, onOpenSession, on
       <div className="mf-detail-body">
         {node.kind === "session" ? <SessionDetail node={node} flow={flow} now={now} onOpenSession={onOpenSession} /> : null}
         {node.kind === "folder" ? <FolderDetail node={node} flow={flow} onOpenSession={onOpenSession} /> : null}
-        {node.kind === "linear" ? <LinearDetail flow={flow} /> : null}
         {node.kind === "pc" ? <PcDetail node={node} pcs={pcs} now={now} /> : null}
         {node.kind === "mcw" ? <McwDetail flow={flow} now={now} /> : null}
         {node.kind === "user" ? (

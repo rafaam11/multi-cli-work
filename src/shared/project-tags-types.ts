@@ -10,8 +10,7 @@ export interface ProjectTagsV1 {
   updatedAt: string;
   /**
    * workProjectId → 태그. **빈 배열 행을 지우지 않는다** — 행이 있다는 사실이 "사용자가 한 번은
-   * 태그를 손댔다"는 표식이고, ws-root 동기화는 그 표식만 보고 채널 라벨을 다시 심을지 정한다.
-   * 사라진 업무 프로젝트의 행은 읽는 쪽이 지나치고 동기화가 정리한다.
+   * 태그를 손댔다"는 표식이다. 사라진 업무 프로젝트의 행은 읽는 쪽이 지나친다.
    */
   tags: Record<string, string[]>;
 }

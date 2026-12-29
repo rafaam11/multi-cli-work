@@ -11,8 +11,8 @@ export const BUILTIN_AGENT_IDS = ["powershell", "bash", "claude", "codex", "agy"
 export type BuiltinAgentId = (typeof BUILTIN_AGENT_IDS)[number];
 
 /**
- * The coding CLIs the app integrates with beyond running them: a session brief, repo sync and the
- * Linear brief at start. Kept in one place so a check never names one CLI and forgets another.
+ * The coding CLIs the app integrates with beyond running them: a session brief and repo sync at
+ * start. Kept in one place so a check never names one CLI and forgets another.
  */
 export const CODING_AGENT_IDS = ["claude", "codex", "agy"] as const;
 export type CodingAgentId = (typeof CODING_AGENT_IDS)[number];

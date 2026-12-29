@@ -117,8 +117,7 @@ headless 환경은 현재 공식 범위가 아니다.
 ## 외부 통신
 
 앱은 사용자가 요청한 GitHub PR 조회·댓글, `git fetch`/`pull`/`push`, GitHub 링크 열기와
-자동 업데이트 확인·다운로드를 위해서만 네트워크를 사용한다. Linear API 키를 넣었다면 세션 시작 브리프와
-홈 흐름 보기가 `api.linear.app`에서 PRJ별 열린 이슈를 읽는다(같은 PRJ는 5분 캐시, 흐름 보기는 열려 있는 동안만).
+자동 업데이트 확인·다운로드를 위해서만 네트워크를 사용한다.
 구독 사용량 게이지를 켜 두면 `api.anthropic.com`에 사용량을 묻는다. 패인 머리줄의 최신 dev·main 받기는
 누를 때만 그 레포에 `git fetch --prune` 한 번을 보낸다. 하네스 창에서 고른 항목을 적용할 때는 그 설치 명령(winget·scoop·npm·`claude`·`codex` 등)이 네트워크를 쓴다. 그 밖의 통신은 없다.
 PR Files의 비공개 line note는 GitHub에 게시하지 않고 로컬 registry에서 현재 review PTY로만

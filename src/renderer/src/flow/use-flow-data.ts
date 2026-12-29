@@ -1,7 +1,6 @@
 import type { BoardMessage } from "@shared/board-types";
 import { emptyDriveStatus, type DriveStatus } from "@shared/cross-pc-types";
 import type { LocalSessionRecord } from "@shared/handoff-types";
-import type { LinearFlowSummary } from "@shared/linear-types";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../ipc-error";
 import { latestJkMessageBySession } from "./flow-model";
@@ -125,61 +124,6 @@ export function useFlowDriveStatus(onPublished: () => void): DriveStatus {
     };
   }, []);
   return status;
-}
-
-/** Linear 요약을 다시 묻는 간격. main 캐시도 5분이라 이보다 자주 물어도 새 값이 없다. */
-export const LINEAR_FLOW_REFRESH_MS = 5 * 60_000;
-
-const NO_LINEAR_API: LinearFlowSummary = { configured: false, lastError: null, prjKeyByProject: {}, projects: [] };
-
-export interface FlowLinearState {
-  summary: LinearFlowSummary | null;
-  loading: boolean;
-  error: string | null;
-  refresh(): void;
-}
-
-/** 화면에 그린 폴더들의 PRJ별 Linear 요약. 흐름 보기가 열린 동안 5분마다 다시 묻는다. */
-export function useFlowLinear(projectIds: readonly string[]): FlowLinearState {
-  const [summary, setSummary] = useState<LinearFlowSummary | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
-  const projectKey = [...projectIds].sort().join("\n");
-
-  useEffect(() => {
-    const flowSummary = window.multiCliWork?.linear?.flowSummary;
-    if (!flowSummary) {
-      setSummary(NO_LINEAR_API);
-      return undefined;
-    }
-    let active = true;
-    const ids = projectKey ? projectKey.split("\n") : [];
-    const load = (): void => {
-      setLoading(true);
-      void flowSummary(ids)
-        .then((next) => {
-          if (!active) return;
-          setSummary(next);
-          setError(null);
-        })
-        .catch((cause: unknown) => {
-          if (active) setError(errorMessage(cause));
-        })
-        .finally(() => {
-          if (active) setLoading(false);
-        });
-    };
-    load();
-    const timer = setInterval(load, LINEAR_FLOW_REFRESH_MS);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, [projectKey, retry]);
-
-  const refresh = useCallback(() => setRetry((value) => value + 1), []);
-  return { summary, loading, error, refresh };
 }
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";

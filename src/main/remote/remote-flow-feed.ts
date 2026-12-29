@@ -3,7 +3,6 @@ import type { BoardMessage } from "../../shared/board-types";
 import type { CrossPcEntry, DriveStatus } from "../../shared/cross-pc-types";
 import { latestJkMessageBySession, replyExcerpt, signalsFromBoardMessage } from "../../shared/flow-signals";
 import type { LocalSessionRecord } from "../../shared/handoff-types";
-import type { LinearFlowSummary } from "../../shared/linear-types";
 import type {
   RemoteFlowJk,
   RemoteFlowPcEntry,
@@ -16,12 +15,11 @@ import type { WorkProjectRole } from "../../shared/work-project-types";
 
 /**
  * 폰 원격의 흐름 보기에 보낼 것을 모으는 곳. 데스크톱 흐름 보기가 렌더러에서 따로 받는 세션·폴더·업무 프로젝트·
- * 인계 기록·jk 보드·Drive 상태·다른 PC·Linear 요약을 한 장(RemoteFlowSnapshot)으로 묶는다.
+ * 인계 기록·jk 보드·Drive 상태·다른 PC를 한 장(RemoteFlowSnapshot)으로 묶는다.
  *
  * - 구독자가 있을 때만 일한다. 마지막 구독자가 떠나면 타이머와 캐시를 놓는다.
  * - 바뀜 알림(notify)은 throttleMs 간격으로 묶어 한 장씩 보낸다. 알림이 빠지는 원천(레지스트리 파일 등)을 위해
  *   refreshMs마다 한 번 더 만든다.
- * - Linear는 비싸므로 폴더 목록이 바뀌었거나 linearMs가 지났을 때만 다시 묻는다.
  * - 보드 메시지는 묶지 않고 곧바로 신호로 보낸다. 폴더 둘을 건넌 전달은 전달 id로 한 번만 보낸다.
  */
 
@@ -36,7 +34,6 @@ export interface RemoteFlowFeedSource {
   drive(): DriveStatus;
   pcs(): CrossPcEntry[];
   hostLinks(): Promise<Record<string, RemoteHostLink>>;
-  linear(projectIds: string[]): Promise<LinearFlowSummary>;
   appVersion: string;
 }
 
@@ -50,7 +47,6 @@ export interface RemoteFlowFeedOptions {
   now?: () => number;
   throttleMs?: number;
   refreshMs?: number;
-  linearMs?: number;
   log?: (message: string, error?: unknown) => void;
 }
 
@@ -108,23 +104,17 @@ export class RemoteFlowFeed {
   private lastBuiltAt = Number.NEGATIVE_INFINITY;
   private building = false;
   private dirty = false;
-  private linear: LinearFlowSummary | null = null;
-  private linearKey: string | null = null;
-  private linearAt = Number.NEGATIVE_INFINITY;
-  private linearInFlight = false;
   private seenSignals = new Set<string>();
   private disposed = false;
 
   private readonly now: () => number;
   private readonly throttleMs: number;
   private readonly refreshMs: number;
-  private readonly linearMs: number;
 
   constructor(private readonly options: RemoteFlowFeedOptions) {
     this.now = options.now ?? Date.now;
     this.throttleMs = options.throttleMs ?? 1_000;
     this.refreshMs = options.refreshMs ?? 30_000;
-    this.linearMs = options.linearMs ?? 5 * 60_000;
   }
 
   get subscriberCount(): number {
@@ -219,7 +209,6 @@ export class RemoteFlowFeed {
     const sessions = source.sessions();
     const folderIds = [...new Set(sessions.flatMap((session) => (session.projectId ? [session.projectId] : [])))].sort();
     const sessionIds = new Set(sessions.map((session) => session.id));
-    this.refreshLinear(folderIds);
 
     const [projects, workProjects, agents, hostLinks, boards] = await Promise.all([
       source.projects().catch((error) => (log("projects")(error), [])),
@@ -275,35 +264,12 @@ export class RemoteFlowFeed {
       excludedWorkProjects: [...safely(() => source.excludedWorkProjects(), [], log("settings"))],
       pcs: flowPcs(safely(() => source.pcs(), [], log("pcs"))),
       hostLinks,
-      linear: this.linear,
       drive: drive
         ? { state: drive.state, lastPublishedAt: drive.lastPublishedAt, lastError: drive.lastError }
         : { state: "off", lastPublishedAt: null, lastError: null },
       records,
       latestJk,
     };
-  }
-
-  /** 폴더 목록이 바뀌었거나 오래됐으면 Linear를 다시 묻는다. 답이 오면 한 장을 더 만든다. */
-  private refreshLinear(folderIds: string[]): void {
-    const key = folderIds.join("\n");
-    if (this.linearInFlight) return;
-    if (key === this.linearKey && this.now() - this.linearAt < this.linearMs) return;
-    this.linearInFlight = true;
-    this.linearKey = key;
-    this.linearAt = this.now();
-    void this.options.source
-      .linear(folderIds)
-      .then((summary) => {
-        this.linear = summary;
-      })
-      .catch((error) => {
-        this.options.log?.("flow linear failed", error);
-      })
-      .finally(() => {
-        this.linearInFlight = false;
-        this.notify();
-      });
   }
 }
 

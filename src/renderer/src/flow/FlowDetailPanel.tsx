@@ -12,7 +12,6 @@ import { boardRelativeTime } from "../board-model";
 import type { CrossPcPcView } from "../cross-pc-model";
 import { projectName, relativeTime, sessionLabel, statusLabels } from "../session-labels";
 import { replyExcerpt, type FlowNode } from "./flow-model";
-import type { FlowLinearState } from "./use-flow-data";
 
 export interface FlowDetailContext {
   sessions: readonly TerminalSessionView[];
@@ -22,7 +21,6 @@ export interface FlowDetailContext {
   records: Readonly<Record<string, LocalSessionRecord>>;
   latestJk: Readonly<Record<string, BoardMessage>>;
   indicators?: Readonly<Record<string, SessionIndicators>>;
-  linear: FlowLinearState;
   pcs: readonly CrossPcPcView[];
   drive: DriveStatus;
   excludedWorkProjects: readonly string[];
@@ -48,7 +46,6 @@ const KIND_TITLES: Record<FlowNode["kind"], string> = {
   mcw: "멀티 터미널 작업기",
   session: "세션",
   folder: "작업 대상",
-  linear: "Linear",
   pc: "다른 PC",
 };
 
@@ -261,83 +258,6 @@ function FolderDetail({ node, context, onSelectSession }: { node: FlowNode; cont
   );
 }
 
-function LinearDetail({ context }: { context: FlowDetailContext }) {
-  const { summary, loading, error, refresh } = context.linear;
-  const missing = summary
-    ? Object.entries(summary.prjKeyByProject).filter(
-        ([, prjKey]) => !summary.projects.some((project) => project.prjKey === prjKey),
-      )
-    : [];
-  const missingKeys = [...new Set(missing.map(([, prjKey]) => prjKey))].sort();
-  return (
-    <>
-      {summary === null ? <p className="flow-detail-empty">Linear 상태를 확인하는 중입니다</p> : null}
-      {summary && !summary.configured ? (
-        <p className="flow-detail-empty">Linear API 키가 없습니다. 설정 &gt; 연동에서 키를 넣으면 PRJ별 열린 이슈가 보입니다.</p>
-      ) : null}
-      {summary?.configured && summary.projects.length === 0 && missingKeys.length === 0 ? (
-        <p className="flow-detail-empty">화면의 폴더 중 PRJ에 연결된 폴더가 없습니다</p>
-      ) : null}
-      {summary?.projects.map((project) => (
-        <section key={project.prjKey} className="flow-linear-project">
-          <h4>
-            <span className="flow-linear-key">{project.prjKey}</span>
-            <span>{project.name}</span>
-          </h4>
-          <ul className="flow-linear-counts">
-            <li>
-              <strong>
-                {project.openCount}
-                {project.capped ? "+" : ""}
-              </strong>
-              <span>열린 이슈</span>
-            </li>
-            <li className={project.urgentCount > 0 ? "tone-awaiting-approval" : undefined}>
-              <strong>{project.urgentCount}</strong>
-              <span>긴급·높음</span>
-            </li>
-            <li className={project.overdueCount > 0 ? "tone-error" : undefined}>
-              <strong>{project.overdueCount}</strong>
-              <span>기한 지남</span>
-            </li>
-          </ul>
-          {project.topIssues.length > 0 ? (
-            <ul className="flow-linear-issues">
-              {project.topIssues.map((issue) => (
-                <li key={issue.identifier}>
-                  <span className="flow-linear-issue-id">{issue.identifier}</span>
-                  <span className="flow-linear-issue-title">{issue.title}</span>
-                  <span className="flow-linear-issue-state">{issue.stateName}</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {project.url ? (
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => void window.multiCliWork?.shell?.openExternal(project.url).catch(() => undefined)}
-            >
-              <ExternalLink size={13} aria-hidden="true" />
-              <span>Linear에서 열기</span>
-            </button>
-          ) : null}
-        </section>
-      ))}
-      {missingKeys.length > 0 ? (
-        <p className="flow-detail-empty">Linear 프로젝트를 찾지 못한 PRJ: {missingKeys.join(", ")}</p>
-      ) : null}
-      {summary?.lastError || error ? <p className="flow-detail-error">{error ?? summary?.lastError}</p> : null}
-      {summary?.configured ? (
-        <button type="button" className="text-button" disabled={loading} onClick={refresh}>
-          <RefreshCw size={13} aria-hidden="true" className={loading ? "spinning" : undefined} />
-          <span>{loading ? "확인 중…" : "다시 확인"}</span>
-        </button>
-      ) : null}
-    </>
-  );
-}
-
 function PcDetail({ node, context }: { node: FlowNode; context: FlowDetailContext }) {
   const pc = context.pcs.find((candidate) => candidate.hostId === node.hostId);
   if (!pc) return <p className="flow-detail-empty">이 PC의 기록이 더 이상 보이지 않습니다</p>;
@@ -416,7 +336,6 @@ export function FlowDetailPanel({ node, mode, onSelectSession, onClose, ...conte
       <div className="flow-detail-body">
         {node.kind === "session" ? <SessionDetail node={node} context={context} onSelectSession={onSelectSession} /> : null}
         {node.kind === "folder" ? <FolderDetail node={node} context={context} onSelectSession={onSelectSession} /> : null}
-        {node.kind === "linear" ? <LinearDetail context={context} /> : null}
         {node.kind === "pc" ? <PcDetail node={node} context={context} /> : null}
         {node.kind === "mcw" ? <McwDetail context={context} /> : null}
         {node.kind === "user" ? <UserDetail context={context} onSelectSession={onSelectSession} /> : null}

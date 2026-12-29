@@ -1,5 +1,4 @@
 import type { CrossPcEntry, DriveStatus, PcSessionSummary } from "./cross-pc-types";
-import type { LinearFlowSummary } from "./linear-types";
 import type { RemoteHostLink } from "./remote-types";
 import type { TerminalKind, TerminalStatus, ToolCommand } from "./terminal-types";
 import type { WorkProjectRole } from "./work-project-types";
@@ -63,8 +62,6 @@ export interface RemoteFlowSnapshot {
   pcs: RemoteFlowPcEntry[];
   /** 다른 PC host id → 이 호스트의 원격 연결 상태. 주소는 싣지 않는다. */
   hostLinks: Record<string, RemoteHostLink>;
-  /** 아직 모르면 null. */
-  linear: LinearFlowSummary | null;
   drive: Pick<DriveStatus, "state" | "lastPublishedAt" | "lastError">;
   /** 세션 id → 인계 기록 요약. */
   records: Record<string, RemoteFlowRecord>;

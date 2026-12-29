@@ -33,7 +33,6 @@ async function launch(): Promise<void> {
     MULTI_CLI_WORK_WORKTREES_PATH: path.join(root, "worktrees.json"),
     MULTI_CLI_WORK_CLAUDE_CONFIG_DIR: path.join(root, "claude-config"),
     MULTI_CLI_WORK_PR_REVIEWS_PATH: path.join(root, "reviews.json"),
-    MULTI_CLI_WORK_WORKSPACE_PATH: path.join(root, "workspace.json"),
     MULTI_CLI_WORK_PROJECT_TAGS_PATH: path.join(root, "tags.json"),
     MULTI_CLI_WORK_REMOTE_BIND: "127.0.0.1",
   } });

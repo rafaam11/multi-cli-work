@@ -49,7 +49,7 @@ test("compares with another PC and fixes only the chosen setting", async () => {
       MULTI_CLI_WORK_HANDOFF_DIR: drive,
       MULTI_CLI_WORK_QMD_DIR: path.join(root, "qmd-kb"),
       ...Object.fromEntries([
-        ["REGISTRY_PATH", "projects.json"], ["WORKSPACE_PATH", "workspace.json"],
+        ["REGISTRY_PATH", "projects.json"],
         ["AGENTS_PATH", "agents.json"], ["WORK_PROJECTS_PATH", "work-projects.json"],
         ["WORKTREES_PATH", "worktrees.json"],
         ["PROJECT_TAGS_PATH", "tags.json"], ["PR_REVIEWS_PATH", "reviews.json"],

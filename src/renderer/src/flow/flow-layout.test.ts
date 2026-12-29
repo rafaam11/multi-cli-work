@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FLOW_NARROW_BREAKPOINT, layoutFlow, signalPath } from "./flow-layout";
-import { LINEAR_NODE_ID, MCW_NODE_ID, USER_NODE_ID, buildFlowGraph, folderNodeId, pcNodeId, sessionNodeId } from "./flow-model";
-import { docsFolder, graphInput, linearSummary, mcwRepo, pcFixture, sessionFixture } from "./flow-test-fixtures";
+import { MCW_NODE_ID, USER_NODE_ID, buildFlowGraph, folderNodeId, pcNodeId, sessionNodeId } from "./flow-model";
+import { docsFolder, graphInput, mcwRepo, pcFixture, sessionFixture } from "./flow-test-fixtures";
 
 function sampleGraph() {
   return buildFlowGraph(
@@ -11,7 +11,6 @@ function sampleGraph() {
         sessionFixture({ id: "b", projectId: mcwRepo.id, createdAt: "2026-12-06T01:00:00.000Z" }),
         sessionFixture({ id: "c", projectId: docsFolder.id }),
       ],
-      linear: linearSummary,
       pcs: [pcFixture("home")],
     }),
   );
@@ -62,7 +61,6 @@ describe("layoutFlow", () => {
     const repoTarget = rects[folderNodeId(mcwRepo.id)];
     const sessionAbove = rects[sessionNodeId("a")].y < docsSession.y;
     expect(repoTarget.y < docsTarget.y).toBe(sessionAbove);
-    expect(rects[LINEAR_NODE_ID]).toBeDefined();
   });
 
   it("stacks you over MCW in one narrow column below the breakpoint", () => {

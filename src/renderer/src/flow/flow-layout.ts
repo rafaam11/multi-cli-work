@@ -84,7 +84,7 @@ export function layoutFlow(graph: FlowGraph, width: number): FlowLayout {
   const narrow = canvasWidth < FLOW_NARROW_BREAKPOINT;
   const rects: Record<string, FlowRect> = {};
   const sessions = graph.nodes.filter((node) => node.kind === "session");
-  const resources = graph.nodes.filter((node) => node.kind === "folder" || node.kind === "linear");
+  const resources = graph.nodes.filter((node) => node.kind === "folder");
   const pcs = graph.nodes.filter((node) => node.kind === "pc");
 
   let hubWidth: number;
@@ -135,7 +135,7 @@ export function layoutFlow(graph: FlowGraph, width: number): FlowLayout {
   // 자원: 이어진 세션들의 가운데 높이 순. 이어진 세션이 없는 자원은 뒤로.
   const anchors = new Map<string, number[]>();
   for (const edge of graph.edges) {
-    if (edge.kind !== "session-folder" && edge.kind !== "session-linear") continue;
+    if (edge.kind !== "session-folder") continue;
     const source = rects[edge.from];
     if (!source) continue;
     const list = anchors.get(edge.to) ?? [];

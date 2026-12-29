@@ -6,7 +6,6 @@ import type { FileTreeEntry } from "@shared/file-explorer-types";
 import type { SharedProject } from "@shared/project-types";
 import type { WorkProject, WorkProjectRegistryV1 } from "@shared/work-project-types";
 import type { ProjectTagsV1 } from "@shared/project-tags-types";
-import type { WorkspaceSnapshot } from "@shared/workspace-types";
 import type { SharedWorktree } from "@shared/worktree-types";
 import type { TerminalEvent } from "@shared/terminal-types";
 import { emptyLocalHandoffSnapshot } from "@shared/handoff-types";
@@ -184,53 +183,6 @@ const removedAgentSession: TerminalSessionView = {
   updatedAt: "2026-07-11T03:00:00.000Z",
 };
 
-/**
- * ws-root 워크스페이스 픽스처. 채널 한 겹은 트리의 맨 위 층이라 "채널 + 프로젝트" 두 층을 한꺼번에
- * 다루는 테스트가 여러 describe에 걸쳐 있으므로, 픽스처는 파일 맨 위에 둔다.
- */
-// 3형제 배치: work·dev 는 드라이브 직하위 형제 폴더다.
-const WS_ROOT = "C:" + String.fromCharCode(92) + "work";
-const DEV_ROOT = "C:" + String.fromCharCode(92) + "dev";
-const join = (...parts: string[]) => parts.join(String.fromCharCode(92));
-const shellInfo = (channel: string, name: string, title: string, repos: string[] = []) => ({
-  root: WS_ROOT,
-  ref: channel + "/" + name,
-  channel,
-  groupLabel: channel.startsWith("O") ? "용역" : "개인",
-  topics: [],
-  shell: name,
-  title,
-  status: "active",
-  mode: null,
-  archived: false,
-  path: join(WS_ROOT, channel, name),
-  repos,
-  externalPaths: [],
-  data: [],
-  drivePath: null,
-  wikiPath: null,
-});
-const VSP = shellInfo("O_SMCH", "24_SMCH_VSP-1", "가상수술계획", ["VSP_FastAPI"]);
-const CAREER = shellInfo("P_Personal", "26_Personal_Career-1", "진로");
-const workspaceSnapshot = (
-  shells: Array<ReturnType<typeof shellInfo>>,
-  links: Array<{ workProjectId: string; channel: string; shell: string }>,
-): WorkspaceSnapshot => ({
-  registry: {
-    schemaVersion: 1,
-    updatedAt: "2026-08-30T00:00:00.000Z",
-    roots: [{ work: WS_ROOT, dev: DEV_ROOT, data: join(WS_ROOT, "data"), label: "work-root" }],
-    shellLinks: links.map((link) => ({ ...link, root: WS_ROOT })),
-  },
-  shells,
-  repoOwners: Object.fromEntries(
-    shells.flatMap((entry) =>
-      entry.repos.map((repo) => [join(DEV_ROOT, repo).toLowerCase(), entry.ref] as const),
-    ),
-  ),
-  warnings: [],
-});
-
 function registry(projects: SharedProject[] = [atlas]): ProjectWorkspaceSnapshot {
   return {
     source: "primary",
@@ -287,8 +239,6 @@ function createApi(options?: {
   workProjects?: WorkProject[];
   /** 업무 프로젝트 자유 태그. 기본값은 빈 레지스트리 — 이 기능이 없던 때와 같은 화면이다. */
   projectTags?: Record<string, string[]>;
-  /** ws-root 워크스페이스. 기본값은 "루트 미등록" — 이 기능이 없던 때와 같은 화면이다. */
-  workspace?: WorkspaceSnapshot;
   selection?: Pick<AppStateSnapshot["state"], "selectedProjectId" | "selectedSessionId">;
   /** Arrangements a previous run left on disk, as main would hand them back on startup. */
   savedViews?: Pick<AppStateSnapshot["state"], "folderViews" | "workspace" | "hiddenPanes">;
@@ -298,7 +248,7 @@ function createApi(options?: {
   const navigationListeners = new Set<(sessionId: string) => void>();
   const shelfMoveListeners = new Set<(sessionId: string, shelf: "active" | "hidden") => void>();
   const windowStateListeners = new Set<(state: WindowChromeState) => void>();
-  const workspaceListeners = new Set<() => void>();
+  const profileListeners = new Set<() => void>();
   const projects = options?.projects ?? [atlas];
   const sessions = options?.sessions ?? [powershellSession, claudeSession];
   const snapshot = {
@@ -344,12 +294,6 @@ function createApi(options?: {
     schemaVersion: 1,
     updatedAt: "2026-07-11T04:00:00.000Z",
     tags: { ...(options?.projectTags ?? {}) },
-  };
-  const workspaceSnapshot: WorkspaceSnapshot = options?.workspace ?? {
-    registry: { schemaVersion: 1, updatedAt: "2026-08-30T00:00:00.000Z", roots: [], shellLinks: [] },
-    shells: [],
-    repoOwners: {},
-    warnings: [],
   };
   const noRoots = { dev: null, data: null, work: null, drive: null };
   const pcRootsInfo = {
@@ -407,6 +351,10 @@ function createApi(options?: {
       export: vi.fn().mockResolvedValue(null),
       preview: vi.fn().mockResolvedValue(null),
       apply: vi.fn(),
+      onImported: vi.fn((listener: () => void) => {
+        profileListeners.add(listener);
+        return () => profileListeners.delete(listener);
+      }),
     },
     drive: {
       overview: vi.fn().mockResolvedValue({ root: null, available: false, folders: [] }),
@@ -425,22 +373,6 @@ function createApi(options?: {
         projectTagsRegistry = { ...projectTagsRegistry, tags: { ...projectTagsRegistry.tags, [workProjectId]: tags } };
         return projectTagsRegistry;
       }),
-    },
-    workspace: {
-      list: vi.fn().mockResolvedValue(workspaceSnapshot),
-      add: vi.fn().mockResolvedValue(null),
-      remove: vi.fn().mockResolvedValue({ workspace: workspaceSnapshot, workProjects: workProjectRegistry }),
-      sync: vi.fn().mockResolvedValue({ workspace: workspaceSnapshot, workProjects: workProjectRegistry }),
-      onChange: vi.fn((listener: () => void) => {
-        workspaceListeners.add(listener);
-        return () => workspaceListeners.delete(listener);
-      }),
-    },
-    linear: {
-      status: vi.fn().mockResolvedValue({ configured: false, encryptionAvailable: true, lastError: null }),
-      setKey: vi.fn().mockResolvedValue({ configured: true, encryptionAvailable: true, lastError: null }),
-      clearKey: vi.fn().mockResolvedValue({ configured: false, encryptionAvailable: true, lastError: null }),
-      flowSummary: vi.fn().mockResolvedValue({ configured: false, lastError: null, prjKeyByProject: {}, projects: [] }),
     },
     remote: {
       status: vi.fn().mockResolvedValue({ state: "off", url: null, port: 47821, message: null }),
@@ -712,8 +644,8 @@ function createApi(options?: {
     emitSettings(settings: AppSettings) {
       for (const listener of settingsListeners) listener(settings);
     },
-    emitWorkspaceChanged() {
-      for (const listener of workspaceListeners) listener();
+    emitProfileImported() {
+      for (const listener of profileListeners) listener();
     },
     requestSession(sessionId: string) {
       for (const listener of navigationListeners) listener(sessionId);
@@ -2299,7 +2231,7 @@ describe("work project categories", () => {
     )!;
   };
 
-  describe("워크스페이스 프로젝트 목록", () => {
+  describe("업무 프로젝트 목록", () => {
     it.each([false, true])("태그와 예전 묶기 설정(%s)이 있어도 프로젝트 순서와 폴더를 그대로 보여 준다", async (savedGrouping) => {
       if (savedGrouping) {
         localStorage.setItem("multi-cli-work.sidebar.v1", JSON.stringify({
@@ -2316,21 +2248,12 @@ describe("work project categories", () => {
           }),
           workProject("wp-career", "진로", "기타", { order: 1 }),
         ],
-        // 워크스페이스에서 받은 태그가 있어도 프로젝트를 한 단계 더 묶지 않는다.
         projectTags: { "wp-vsp": ["용역"], "wp-career": ["개인"] },
-        workspace: workspaceSnapshot(
-          [VSP, CAREER],
-          [
-            { workProjectId: "wp-vsp", channel: "O_SMCH", shell: "24_SMCH_VSP-1" },
-            { workProjectId: "wp-career", channel: "P_Personal", shell: "26_Personal_Career-1" },
-          ],
-        ),
       });
       window.multiCliWork = harness.api;
       render(<App />);
 
       const nav = await screen.findByRole("navigation", { name: "프로젝트" });
-      // 업무 프로젝트는 만들 때 받은 셸 title(가상수술계획)을 이름으로 쓴다(스펙 D11).
       const group = (await within(nav).findByRole("button", { name: "가상수술계획 프로젝트 열기" })).closest(
         ".work-project-node",
       )!;
@@ -2343,14 +2266,14 @@ describe("work project categories", () => {
       expect(harness.api.projectTags.set).not.toHaveBeenCalled();
     });
 
-    it("워크스페이스가 다시 동기화되면 재시작 없이 새 업무 프로젝트와 태그를 그린다", async () => {
+    it("프로필을 불러오면 재시작 없이 새 업무 프로젝트와 태그를 그린다", async () => {
       const harness = createApi({ projects: [atlas], sessions: [] });
       window.multiCliWork = harness.api;
       render(<App />);
       const nav = await screen.findByRole("navigation", { name: "프로젝트" });
       expect(within(nav).queryByRole("button", { name: "가상수술계획 프로젝트 열기" })).not.toBeInTheDocument();
 
-      // main이 동기화로 새 업무 프로젝트와 태그를 써 둔 뒤 변경을 알린다.
+      // main이 불러오기로 새 업무 프로젝트와 태그를 써 둔 뒤 변경을 알린다.
       vi.mocked(harness.api.workProjects.list).mockResolvedValue({
         schemaVersion: 1,
         updatedAt: "2026-09-28T00:00:00.000Z",
@@ -2364,10 +2287,9 @@ describe("work project categories", () => {
         updatedAt: "2026-09-28T00:00:00.000Z",
         tags: { "wp-vsp": ["용역"] },
       });
-      act(() => harness.emitWorkspaceChanged());
+      act(() => harness.emitProfileImported());
 
       expect(await within(nav).findByRole("button", { name: "가상수술계획 프로젝트 열기" })).toBeInTheDocument();
-      expect(harness.api.workspace.list).toHaveBeenCalledTimes(2);
     });
 
     describe("드라이브 이름에 맞추기", () => {
@@ -2499,7 +2421,7 @@ describe("work project categories", () => {
       expect(JSON.parse(localStorage.getItem("multi-cli-work.sidebar.v1")!).archivedWorkProjectIds).toEqual([]);
     });
 
-    it("draws the tree exactly as before when no workspace root is registered", async () => {
+    it("draws work projects without an extra grouping layer", async () => {
       const harness = createApi({
         projects: [atlas],
         sessions: [],
@@ -2513,27 +2435,6 @@ describe("work project categories", () => {
       expect(nav.querySelector(".tag-group-node")).toBeNull();
     });
 
-    it("files an unassigned folder under its shell through the reverse index", async () => {
-      const repo: SharedProject = { ...atlas, id: "project-vsp", rootPath: join(DEV_ROOT, "VSP_FastAPI"), displayName: "VSP_FastAPI" };
-      const harness = createApi({
-        projects: [repo],
-        sessions: [],
-        // 이 폴더는 어느 업무 프로젝트의 members에도 없다 — 방금 연 레포와 같은 상황.
-        workProjects: [workProject("wp-vsp", "가상수술계획", "개인")],
-        workspace: workspaceSnapshot([VSP], [
-          { workProjectId: "wp-vsp", channel: "O_SMCH", shell: "24_SMCH_VSP-1" },
-        ]),
-      });
-      window.multiCliWork = harness.api;
-      render(<App />);
-
-      const nav = await screen.findByRole("navigation", { name: "프로젝트" });
-      const group = (await within(nav).findByRole("button", { name: "가상수술계획 프로젝트 열기" })).closest(
-        ".work-project-node",
-      )!;
-      expect(within(group as HTMLElement).getByRole("button", { name: "VSP_FastAPI 폴더 선택" })).toBeInTheDocument();
-    });
-
     it("셸 연결 업무 프로젝트도 사용자가 고친 이름으로 불린다 — 사이드바·빠른 열기·상세 화면", async () => {
       const harness = createApi({
         projects: [atlas],
@@ -2544,9 +2445,6 @@ describe("work project categories", () => {
             members: [{ projectId: atlas.id, role: "repo" }],
           }),
         ],
-        workspace: workspaceSnapshot([VSP], [
-          { workProjectId: "wp-vsp", channel: "O_SMCH", shell: "24_SMCH_VSP-1" },
-        ]),
       });
       window.multiCliWork = harness.api;
       render(<App />);
@@ -2567,35 +2465,6 @@ describe("work project categories", () => {
       expect(await screen.findByRole("heading", { name: "VSP 수술계획 고도화" })).toBeInTheDocument();
     });
 
-    it("_archive로 옮겨진 v2 Project도 저장된 링크(channel projects)로 제 셸을 찾는다", async () => {
-      const bolt: SharedProject = { ...atlas, id: "project-bolt", rootPath: join(DEV_ROOT, "bolt"), displayName: "bolt" };
-      // 만들 때는 projects/<key>였다 — 링크는 그대로 두고 셸만 _archive 아래로 옮겨졌다.
-      const archived = {
-        ...shellInfo("projects/_archive", "PRJ-0017-secondbrain", "세컨드브레인", ["bolt"]),
-        groupLabel: "개인",
-        status: "archived",
-        archived: true,
-      };
-      const harness = createApi({
-        projects: [bolt],
-        sessions: [],
-        // bolt는 어느 members에도 없다 — 역인덱스만이 제자리를 찾아 줄 수 있다.
-        workProjects: [workProject("wp-sb", "세컨드브레인", "개인")],
-        projectTags: { "wp-sb": ["개인"] },
-        workspace: workspaceSnapshot([archived], [
-          { workProjectId: "wp-sb", channel: "projects", shell: "PRJ-0017-secondbrain" },
-        ]),
-      });
-      window.multiCliWork = harness.api;
-      render(<App />);
-
-      const nav = await screen.findByRole("navigation", { name: "프로젝트" });
-      const group = (await within(nav).findByRole("button", { name: "세컨드브레인 프로젝트 열기" })).closest(
-        ".work-project-node",
-      )!;
-      expect(group.parentElement).toBe(within(nav).getByRole("tree"));
-      expect(within(group as HTMLElement).getByRole("button", { name: "bolt 폴더 선택" })).toBeInTheDocument();
-    });
   });
 
   it("gives each 구분 its own accent class, and the rail covers the folders inside", async () => {
@@ -5064,10 +4933,6 @@ describe("folder colour", () => {
         workProject("wp-career", "진로", archive.id, 1),
       ],
       projectTags: { "wp-vsp": ["용역"], "wp-career": ["개인"] },
-      workspace: workspaceSnapshot([VSP, CAREER], [
-        { workProjectId: "wp-vsp", channel: "O_SMCH", shell: "24_SMCH_VSP-1" },
-        { workProjectId: "wp-career", channel: "P_Personal", shell: "26_Personal_Career-1" },
-      ]),
     });
     window.multiCliWork = harness.api;
     render(<App />);
@@ -5096,9 +4961,6 @@ describe("folder colour", () => {
           workProject("wp-vsp", "가상수술계획", atlas.id, 1),
         ],
         projectTags: { "wp-vsp": ["용역"] },
-        workspace: workspaceSnapshot([VSP], [
-          { workProjectId: "wp-vsp", channel: "O_SMCH", shell: "24_SMCH_VSP-1" },
-        ]),
       });
     window.multiCliWork = harness().api;
     const view = render(<App />);

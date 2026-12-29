@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  LINEAR_NODE_ID,
   MCW_NODE_ID,
   USER_NODE_ID,
   buildFlowGraph,
@@ -16,7 +15,6 @@ import {
   boardMessage,
   docsFolder,
   graphInput,
-  linearSummary,
   mcwRepo,
   pcFixture,
   sessionFixture,
@@ -39,9 +37,9 @@ describe("toneOfStatus", () => {
 });
 
 describe("buildFlowGraph", () => {
-  it("draws only you and MCW, plus the Linear node, when there are no sessions", () => {
+  it("draws only you and MCW when there are no sessions", () => {
     const graph = buildFlowGraph(graphInput());
-    expect(graph.nodes.map((entry) => entry.id)).toEqual([USER_NODE_ID, MCW_NODE_ID, LINEAR_NODE_ID]);
+    expect(graph.nodes.map((entry) => entry.id)).toEqual([USER_NODE_ID, MCW_NODE_ID]);
     expect(graph.edges.map((entry) => entry.id)).toEqual(["user-mcw"]);
   });
 
@@ -107,25 +105,6 @@ describe("buildFlowGraph", () => {
     expect(folder?.sublabel).toBe("Drive 과제폴더 · 바이브코딩");
     expect(folder?.excluded).toBe(true);
     expect(node(graph, sessionNodeId("d"))?.excluded).toBe(true);
-  });
-
-  it("links sessions to Linear only for a configured key and a PRJ with a Linear project", () => {
-    const sessions = [sessionFixture({ id: "m", status: "working" }), sessionFixture({ id: "d", projectId: docsFolder.id })];
-    expect(node(buildFlowGraph(graphInput({ sessions })), LINEAR_NODE_ID)?.sublabel).toBe("확인 중");
-
-    const off = buildFlowGraph(graphInput({ sessions, linear: { ...linearSummary, configured: false, projects: [] } }));
-    expect(node(off, LINEAR_NODE_ID)).toMatchObject({ sublabel: "연결 안 됨", tone: "off" });
-    expect(off.edges.some((entry) => entry.kind === "session-linear")).toBe(false);
-
-    const on = buildFlowGraph(graphInput({ sessions, linear: linearSummary }));
-    expect(node(on, LINEAR_NODE_ID)).toMatchObject({ sublabel: "열린 이슈 12", tone: "working" });
-    expect(edge(on, `${sessionNodeId("m")}-linear`)?.tone).toBe("working");
-    expect(edge(on, `${sessionNodeId("d")}-linear`)).toBeUndefined();
-
-    const capped = buildFlowGraph(
-      graphInput({ sessions, linear: { ...linearSummary, projects: [{ ...linearSummary.projects[0], openCount: 50, capped: true }] } }),
-    );
-    expect(node(capped, LINEAR_NODE_ID)?.sublabel).toBe("열린 이슈 50+");
   });
 
   it("adds other PCs as dashed peers of MCW", () => {

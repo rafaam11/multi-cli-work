@@ -37,7 +37,6 @@ async function launchApp(): Promise<{ app: ElectronApplication; page: Page }> {
       MULTI_CLI_WORK_CLAUDE_CONFIG_DIR: path.join(tempRoot, "claude-config"),
       MULTI_CLI_WORK_PR_REVIEWS_PATH: path.join(tempRoot, "registry", "pr-reviews.json"),
       // The workspace-root test registers a root: it must never reach the real ~/.multi-cli-work.
-      MULTI_CLI_WORK_WORKSPACE_PATH: path.join(tempRoot, "registry", "workspace.json"),
       MULTI_CLI_WORK_PROJECT_TAGS_PATH: path.join(tempRoot, "registry", "project-tags.json"),
       MULTI_CLI_WORK_GH_EXECUTABLE: process.execPath,
       MULTI_CLI_WORK_GH_SCRIPT: path.join(tempRoot, "fake-bin", "gh.js"),
@@ -1905,29 +1904,4 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
    * Registering a workspace root writes work projects in main. The sidebar used to keep the lists it
    * loaded at startup, so the new projects only appeared after a restart.
    */
-  test("shows work projects from a newly registered workspace root without a restart", async () => {
-    const work = path.join(tempRoot, "ws", "work");
-    const folder = path.join(work, "projects", "PRJ-0001-alpha");
-    await fs.mkdir(folder, { recursive: true });
-    await fs.mkdir(path.join(tempRoot, "ws", "dev"), { recursive: true });
-    await fs.writeFile(
-      path.join(folder, "PROJECT.yaml"),
-      "schema: 1\nkey: PRJ-0001-alpha\nslug: alpha\ntitle: 알파 프로젝트\nmode: continuous\nstatus: active\nprimaryContext: 개인\ntopics: []\nrepos: []\nexternalPaths: []\nwikiSource: null\n",
-      "utf8",
-    );
-    await app.evaluate(({ dialog }, chosen) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] });
-    }, work);
-
-    await page.keyboard.press("Control+,");
-    const settings = page.getByRole("dialog", { name: "설정" });
-    await settings.locator("nav").getByText("워크스페이스", { exact: true }).click();
-    await settings.getByRole("button", { name: "루트 추가" }).click();
-    await expect(settings.getByRole("status")).toContainText("루트를 등록했습니다");
-    await page.keyboard.press("Escape");
-
-    // The tree row and the collapsed rail both name the project, so any one of them proves the point.
-    await expect(page.getByRole("button", { name: "알파 프로젝트 프로젝트 열기" }).first()).toBeVisible();
-    await attachScreenshot("workspace-projects-without-grouping");
-  });
 });

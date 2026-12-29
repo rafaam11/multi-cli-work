@@ -13,20 +13,11 @@ function categoryRows() {
 }
 
 const update = vi.fn().mockResolvedValue(DEFAULT_SETTINGS);
-const linear = {
-  status: vi.fn(),
-  setKey: vi.fn(),
-  clearKey: vi.fn(),
-};
 
 beforeEach(() => {
   update.mockClear();
-  linear.status.mockReset().mockResolvedValue({ configured: false, encryptionAvailable: true, lastError: null });
-  linear.setKey.mockReset().mockResolvedValue({ configured: true, encryptionAvailable: true, lastError: null });
-  linear.clearKey.mockReset().mockResolvedValue({ configured: false, encryptionAvailable: true, lastError: null });
   window.multiCliWork = {
     settings: { get: vi.fn().mockResolvedValue(DEFAULT_SETTINGS), update, onChange: vi.fn(() => () => undefined) },
-    linear,
     remote: {
       status: vi.fn().mockResolvedValue({ state: "off", url: null, port: 47821, message: null }),
       issuePairingCode: vi.fn(),
@@ -344,50 +335,6 @@ describe("원격 탭", () => {
   });
 });
 
-describe("Linear 탭", () => {
-  async function openLinear() {
-    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: "Linear" }));
-    await waitFor(() => expect(linear.status).toHaveBeenCalled());
-  }
-
-  it("saves a Linear key and shows 설정됨", async () => {
-    await openLinear();
-    expect(await screen.findByText("설정되지 않음")).toBeInTheDocument();
-    const input = document.getElementById("settings-linear-key") as HTMLInputElement;
-    expect(input.type).toBe("password");
-    fireEvent.change(input, { target: { value: "  lin_api_supersecret  " } });
-    fireEvent.click(screen.getByRole("button", { name: "저장" }));
-    await waitFor(() => expect(linear.setKey).toHaveBeenCalledWith("lin_api_supersecret"));
-    expect(await screen.findByText("설정됨")).toBeInTheDocument();
-    expect(input.value).toBe("");
-    expect(document.body.innerHTML).not.toContain("lin_api_supersecret");
-  });
-
-  it("shows lastError from status", async () => {
-    linear.status.mockResolvedValue({ configured: true, encryptionAvailable: true, lastError: "Linear API 키가 거부됐습니다" });
-    await openLinear();
-    expect(await screen.findByText(/Linear API 키가 거부됐습니다/)).toBeInTheDocument();
-  });
-
-  it("toggles linearBrief and linearRecordReminder", async () => {
-    linear.status.mockResolvedValue({ configured: true, encryptionAvailable: true, lastError: null });
-    await openLinear();
-    await screen.findByText("설정됨");
-    fireEvent.click(screen.getByLabelText("브리프에 Linear 맥락 싣기"));
-    await waitFor(() => expect(update).toHaveBeenCalledWith({ general: { linearBrief: false } }));
-    fireEvent.click(screen.getByLabelText("커밋 후 기록 리마인드(Claude)"));
-    await waitFor(() => expect(update).toHaveBeenCalledWith({ general: { linearRecordReminder: false } }));
-  });
-
-  it("disables both toggles without a key", async () => {
-    await openLinear();
-    await screen.findByText("설정되지 않음");
-    expect(screen.getByLabelText("브리프에 Linear 맥락 싣기")).toBeDisabled();
-    expect(screen.getByLabelText("커밋 후 기록 리마인드(Claude)")).toBeDisabled();
-  });
-});
-
 describe("노션 탭", () => {
   it("is gone from the tab list", () => {
     render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
@@ -512,88 +459,6 @@ describe("단축키 탭", () => {
     openKeybindings({ ...DEFAULT_SETTINGS, keybindings: { "view.quick-open": "Ctrl+K" } });
     fireEvent.click(screen.getByRole("button", { name: "모두 초기화" }));
     await waitFor(() => expect(update).toHaveBeenCalledWith({ keybindings: {} }));
-  });
-});
-
-/**
- * 이 탭에는 지금까지 테스트가 없었다 — 문구가 v2 어휘로 바뀌는 지점이라 여기서 못박는다.
- * `WorkspaceSettings`는 내부 컴포넌트이므로 대화상자를 띄워 탭을 눌러 들어간다.
- */
-describe("워크스페이스 탭", () => {
-  const prjShell = (key: string, title: string, groupLabel: string) => ({
-    root: "C:\\work",
-    ref: `projects/${key}`,
-    channel: "projects",
-    shell: key,
-    groupLabel,
-    topics: [],
-    title,
-    status: "active",
-    mode: "continuous",
-    archived: false,
-    path: `C:\\work\\projects\\${key}`,
-    repos: [],
-    externalPaths: [],
-    data: [],
-    drivePath: null,
-    wikiPath: null,
-  });
-
-  const snapshotOf = (warnings: string[] = []) => ({
-    registry: {
-      schemaVersion: 1,
-      updatedAt: "2026-09-21T00:00:00.000Z",
-      roots: [{ work: "C:\\work", dev: "C:\\dev", data: "C:\\data", label: "work-root" }],
-      shellLinks: [],
-    },
-    shells: [
-      prjShell("PRJ-0017-secondbrain", "세컨드브레인", "개인"),
-      prjShell("PRJ-0006-vsp", "가상수술계획", "병원 공동연구"),
-    ],
-    repoOwners: {},
-    warnings,
-  });
-
-  const list = vi.fn();
-  const sync = vi.fn();
-
-  beforeEach(() => {
-    list.mockReset().mockResolvedValue(snapshotOf());
-    sync.mockReset().mockResolvedValue({ workspace: snapshotOf(), workProjects: null });
-    window.multiCliWork = {
-      ...window.multiCliWork,
-      workspace: { list, add: vi.fn(), remove: vi.fn(), sync },
-    } as unknown as MultiCliWorkApi;
-  });
-
-  const openTab = async () => {
-    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
-    fireEvent.click(screen.getByRole("button", { name: "워크스페이스" }));
-    await waitFor(() => expect(list).toHaveBeenCalled());
-  };
-
-  it("루트 한 줄에 dev·data와 프로젝트 수를 적는다", async () => {
-    await openTab();
-    await waitFor(() => expect(screen.getByText(/프로젝트 2개/)).toBeInTheDocument());
-    expect(screen.queryByText(/셸 2개/)).toBeNull();
-  });
-
-  it("다시 읽기 알림이 프로젝트 어휘를 쓴다", async () => {
-    await openTab();
-    fireEvent.click(screen.getByRole("button", { name: "다시 읽기" }));
-    await waitFor(() => expect(screen.getByText("프로젝트를 다시 읽었습니다")).toBeInTheDocument());
-  });
-
-  it("스캔 경고를 그대로 보여 준다", async () => {
-    list.mockResolvedValue(
-      snapshotOf(["[project-key] projects/not-a-key: 프로젝트 키 규약 위반(PRJ-####-slug)"]),
-    );
-    await openTab();
-    await waitFor(() =>
-      expect(
-        screen.getByText("[project-key] projects/not-a-key: 프로젝트 키 규약 위반(PRJ-####-slug)"),
-      ).toBeInTheDocument(),
-    );
   });
 });
 

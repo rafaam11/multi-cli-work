@@ -1,7 +1,6 @@
 import type { AgentView } from "@shared/agent-types";
 import type { TerminalSessionView } from "@shared/api-types";
 import type { BoardMessage } from "@shared/board-types";
-import type { LinearFlowSummary } from "@shared/linear-types";
 import type { SharedProject } from "@shared/project-types";
 import type { WorkProject } from "@shared/work-project-types";
 import type { CrossPcPcView } from "../cross-pc-model";
@@ -91,25 +90,6 @@ export const membership = {
   [docsFolder.id]: { workProjectId: workProject.id, role: "docs" as const },
 };
 
-export const linearSummary: LinearFlowSummary = {
-  configured: true,
-  lastError: null,
-  prjKeyByProject: { [mcwRepo.id]: "PRJ-0017" },
-  projects: [
-    {
-      prjKey: "PRJ-0017",
-      name: "세컨드브레인",
-      url: "https://linear.app/ws/project/brain",
-      openCount: 12,
-      capped: false,
-      urgentCount: 2,
-      overdueCount: 1,
-      topIssues: [
-        { identifier: "RAF-1", title: "흐름 뷰", stateName: "진행 중", stateType: "started", dueDate: null, priority: 1, labels: [] },
-      ],
-    },
-  ],
-};
 
 export function pcFixture(hostId: string, status: CrossPcPcView["status"] = "on"): CrossPcPcView {
   return {
@@ -134,7 +114,6 @@ export function graphInput(overrides: Partial<FlowGraphInput> = {}): FlowGraphIn
     agents,
     excludedWorkProjects: [],
     pcs: [],
-    linear: null,
     ...overrides,
   };
 }

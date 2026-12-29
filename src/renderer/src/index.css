@@ -9356,8 +9356,7 @@ select.text-field:not([size]) { height: 28px; }
   gap: 5px;
 }
 
-.flow-detail-block h4,
-.flow-linear-project h4 {
+.flow-detail-block h4 {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
@@ -9429,8 +9428,7 @@ select.text-field:not([size]) { height: 28px; }
 }
 
 .flow-detail-sessions,
-.flow-detail-pc-rows,
-.flow-linear-issues {
+.flow-detail-pc-rows {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -9495,73 +9493,6 @@ select.text-field:not([size]) { height: 28px; }
 }
 
 .flow-detail .text-button .spinning { animation: spin 1s linear infinite; }
-
-.flow-linear-project {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 10px;
-  background: var(--surface-raised);
-  border: 1px solid var(--line);
-  border-radius: 9px;
-}
-
-.flow-linear-project h4 { justify-content: flex-start; color: var(--text); }
-
-.flow-linear-key {
-  color: var(--muted);
-  font: 400 var(--type-caption-size)/var(--type-caption-line-height) var(--font-family-mono);
-}
-
-.flow-linear-counts {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.flow-linear-counts li {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 6px 8px;
-  color: var(--muted);
-  font: var(--type-caption);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 7px;
-}
-
-.flow-linear-counts strong {
-  color: var(--text);
-  font: var(--type-panel-title);
-  font-variant-numeric: tabular-nums;
-}
-
-.flow-linear-counts .tone-awaiting-approval strong { color: var(--amber); }
-.flow-linear-counts .tone-error strong { color: var(--red); }
-
-.flow-linear-issues li {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 8px;
-  font: var(--type-caption);
-}
-
-.flow-linear-issue-id {
-  color: var(--muted);
-  font-family: var(--font-family-mono);
-}
-
-.flow-linear-issue-title {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.flow-linear-issue-state { color: var(--muted); }
 
 /* 세션 이름 옆의 이어서 할(🔒)·끝낸(✓) 표시. 이름이 잘려도 이 표시는 줄어들지 않는다. */
 .follow-up-mark {

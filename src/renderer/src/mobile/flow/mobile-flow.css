@@ -352,8 +352,7 @@
 
 .mf-block { display: flex; flex-direction: column; gap: 4px; }
 
-.mf-block h4,
-.mf-linear h4 {
+.mf-block h4 {
   display: flex;
   justify-content: space-between;
   gap: 8px;
@@ -437,11 +436,8 @@
 .mf-issue-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mf-pc-rows time,
 .mf-issue-state { flex: 0 0 auto; color: var(--flow-muted); font-size: 11px; }
-.mf-issue-id,
-.mf-linear-key { flex: 0 0 auto; color: var(--flow-muted); font-family: var(--m-mono); font-size: 11px; }
+.mf-issue-id { flex: 0 0 auto; color: var(--flow-muted); font-family: var(--m-mono); font-size: 11px; }
 
-.mf-linear { display: flex; flex-direction: column; gap: 6px; }
-.mf-linear h4 { justify-content: flex-start; color: var(--flow-text); }
 .mf-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .mf-counts li { display: flex; flex-direction: column; padding: 5px 7px; border-radius: 6px; background: var(--flow-bg); }
 .mf-counts strong { font-size: 15px; }

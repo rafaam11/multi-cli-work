@@ -66,7 +66,7 @@ test("shows another PC's work and copies its handoff", async () => {
       MULTI_CLI_WORK_USER_DATA: userData,
       MULTI_CLI_WORK_HANDOFF_DIR: handoffDir,
       ...Object.fromEntries([
-        ["REGISTRY_PATH", "projects.json"], ["WORKSPACE_PATH", "workspace.json"],
+        ["REGISTRY_PATH", "projects.json"],
         ["AGENTS_PATH", "agents.json"], ["WORK_PROJECTS_PATH", "work-projects.json"],
         ["WORKTREES_PATH", "worktrees.json"],
         ["PROJECT_TAGS_PATH", "tags.json"], ["PR_REVIEWS_PATH", "reviews.json"],

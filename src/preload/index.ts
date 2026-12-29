@@ -94,6 +94,13 @@ const api: MultiCliWorkApi = {
     export: () => ipcRenderer.invoke("profile:export"),
     preview: () => ipcRenderer.invoke("profile:preview"),
     apply: () => ipcRenderer.invoke("profile:apply"),
+    onImported(listener) {
+      const handler = () => listener();
+      ipcRenderer.on("profile:imported", handler);
+      return () => {
+        ipcRenderer.removeListener("profile:imported", handler);
+      };
+    },
   },
   drive: {
     overview: () => ipcRenderer.invoke("drive:overview"),
@@ -109,19 +116,6 @@ const api: MultiCliWorkApi = {
   projectTags: {
     list: () => ipcRenderer.invoke("project-tags:list"),
     set: (workProjectId, tags) => ipcRenderer.invoke("project-tags:set", workProjectId, tags),
-  },
-  workspace: {
-    list: () => ipcRenderer.invoke("workspace:list"),
-    add: () => ipcRenderer.invoke("workspace:add"),
-    remove: (rootPath) => ipcRenderer.invoke("workspace:remove", rootPath),
-    sync: () => ipcRenderer.invoke("workspace:sync"),
-    onChange(listener) {
-      const handler = () => listener();
-      ipcRenderer.on("workspace:changed", handler);
-      return () => {
-        ipcRenderer.removeListener("workspace:changed", handler);
-      };
-    },
   },
   worktrees: {
     list: () => ipcRenderer.invoke("worktrees:list"),
@@ -366,12 +360,6 @@ const api: MultiCliWorkApi = {
       ipcRenderer.on("board:changed", handler);
       return () => ipcRenderer.removeListener("board:changed", handler);
     },
-  },
-  linear: {
-    status: () => ipcRenderer.invoke("linear:status"),
-    setKey: (key) => ipcRenderer.invoke("linear:set-key", key),
-    clearKey: () => ipcRenderer.invoke("linear:clear-key"),
-    flowSummary: (projectIds) => ipcRenderer.invoke("linear:flow-summary", projectIds),
   },
   remote: {
     status: () => ipcRenderer.invoke("remote:status"),

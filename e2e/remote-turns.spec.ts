@@ -73,7 +73,7 @@ test("a paired device reads the last turn and gets an answer result", async () =
       MULTI_CLI_WORK_USER_DATA: userData,
       MULTI_CLI_WORK_REMOTE_BIND: "127.0.0.1",
       ...Object.fromEntries([
-        ["REGISTRY_PATH", "projects.json"], ["WORKSPACE_PATH", "workspace.json"],
+        ["REGISTRY_PATH", "projects.json"],
         ["AGENTS_PATH", "agents.json"], ["WORK_PROJECTS_PATH", "work-projects.json"],
         ["WORKTREES_PATH", "worktrees.json"],
         ["PROJECT_TAGS_PATH", "tags.json"], ["PR_REVIEWS_PATH", "reviews.json"],

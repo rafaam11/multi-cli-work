@@ -11,10 +11,8 @@ import {
   CLAUDE_STATUS_HOOK,
   CLAUDE_STATUS_HOOK_PYTHON,
   ensureClaudeIntegration,
-  LINEAR_RECORD_REMINDER,
   writeClaudeSettings,
 } from "./claude-integration";
-import { LINEAR_RECORD_MARKER } from "../linear/linear-brief";
 
 const execFileAsync = promisify(execFile);
 
@@ -194,137 +192,8 @@ describe("Claude app-owned integration", () => {
     if (process.platform !== "win32") expect((await fs.stat(integration.hookPath)).mode & 0o111).not.toBe(0);
   });
 
-  describe("Linear record reminder at Stop", () => {
-    const hookCommand = () => (process.platform === "win32" ? "powershell.exe" : "python3");
-    const hookArgs = (hookPath: string) =>
-      process.platform === "win32" ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", hookPath] : [hookPath];
-    const git = (cwd: string, ...args: string[]) =>
-      execFileAsync("git", ["-c", "user.email=test@example.com", "-c", "user.name=test", ...args], { cwd });
-
-    async function fixture(options: { marker?: boolean; gitRepo?: boolean } = {}) {
-      // os.tmpdir(), not $TEMP: Linux runners leave TEMP unset, which would put the fixture inside the checkout.
-      const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-claude-linear-"));
-      roots.push(root);
-      const integration = await ensureClaudeIntegration(root, process.platform);
-      const repo = path.join(root, "repo");
-      await fs.mkdir(repo);
-      if (options.gitRepo !== false) {
-        await git(repo, "init", "-q");
-        await git(repo, "commit", "--allow-empty", "-q", "-m", "one");
-      }
-      const briefPath = path.join(root, "brief.md");
-      await fs.writeFile(briefPath, `## Linear 맥락 (PRJ-0017 x)
-${options.marker === false ? "" : LINEAR_RECORD_MARKER}
-`, "utf8");
-      const stateDir = path.join(root, "session-linear");
-      const run = async (input: Record<string, unknown>, extraEnv: Record<string, string> = {}) => {
-        const child = execFileAsync(hookCommand(), hookArgs(integration.hookPath), {
-          env: {
-            ...process.env,
-            MULTI_CLI_WORK_SESSION_ID: "session-linear",
-            MULTI_CLI_WORK_STATUS_DIR: path.join(root, "status"),
-            MULTI_CLI_WORK_PROJECT_BRIEF: briefPath,
-            MULTI_CLI_WORK_LINEAR_STATE_DIR: stateDir,
-            // Never let git climb out of the fixture into whatever repository holds the temp folder.
-            GIT_CEILING_DIRECTORIES: root,
-            ...extraEnv,
-          },
-        });
-        child.child.stdin?.end(JSON.stringify({ session_id: "claude-1", cwd: repo, ...input }));
-        return (await child).stdout;
-      };
-      return { repo, stateDir, run };
-    }
-
-    /** One shell tool call as Claude reports it: PreToolUse, the command itself, PostToolUse. */
-    async function shellTool(
-      run: (input: Record<string, unknown>) => Promise<string>,
-      options: { tool?: string; command?: string; between?: () => Promise<unknown> } = {},
-    ) {
-      const call = { tool_name: options.tool ?? "Bash", tool_input: { command: options.command ?? "git add -A && git commit -m two" } };
-      await run({ hook_event_name: "PreToolUse", ...call });
-      await options.between?.();
-      await run({ hook_event_name: "PostToolUse", ...call });
-    }
-
-    it("stays silent at Stop when this session committed nothing", async () => {
-      const { run } = await fixture();
-      await run({ hook_event_name: "SessionStart" });
-      await expect(run({ hook_event_name: "Stop" })).resolves.toBe("");
-    }, 30_000);
-
-    it("reminds once after this session commits through a shell tool", async () => {
-      const { repo, run } = await fixture();
-      await run({ hook_event_name: "SessionStart" });
-      await shellTool(run, { between: () => git(repo, "commit", "--allow-empty", "-q", "-m", "two") });
-      expect(JSON.parse(await run({ hook_event_name: "Stop" }))).toEqual({ decision: "block", reason: LINEAR_RECORD_REMINDER });
-      await expect(run({ hook_event_name: "Stop" })).resolves.toBe("");
-      // The PowerShell tool counts the same as Bash.
-      await shellTool(run, { tool: "PowerShell", command: "git commit -q -m three", between: () => git(repo, "commit", "--allow-empty", "-q", "-m", "three") });
-      expect(JSON.parse(await run({ hook_event_name: "Stop" }))).toMatchObject({ decision: "block" });
-    }, 40_000);
-
-    it("does not remind when HEAD moved without this session committing", async () => {
-      // Another session sharing the working tree, a pull or a checkout moves HEAD too.
-      const { repo, run } = await fixture();
-      await run({ hook_event_name: "SessionStart" });
-      await git(repo, "commit", "--allow-empty", "-q", "-m", "someone else");
-      await shellTool(run, { command: "git status" });
-      await expect(run({ hook_event_name: "Stop" })).resolves.toBe("");
-    }, 30_000);
-
-    it("ignores a commit command that did not move HEAD, even after someone else committed", async () => {
-      const { repo, run } = await fixture();
-      await run({ hook_event_name: "SessionStart" });
-      await git(repo, "commit", "--allow-empty", "-q", "-m", "someone else");
-      await shellTool(run, { command: "git commit -m nothing-staged" });
-      await expect(run({ hook_event_name: "Stop" })).resolves.toBe("");
-    }, 30_000);
-
-    it("respects stop_hook_active and keeps the reminder for the next Stop", async () => {
-      const { repo, run } = await fixture();
-      await run({ hook_event_name: "SessionStart" });
-      await shellTool(run, { between: () => git(repo, "commit", "--allow-empty", "-q", "-m", "two") });
-      await expect(run({ hook_event_name: "Stop", stop_hook_active: true })).resolves.toBe("");
-      expect(JSON.parse(await run({ hook_event_name: "Stop" }))).toMatchObject({ decision: "block" });
-    }, 30_000);
-
-    it("ignores sessions whose brief has no marker", async () => {
-      const { repo, stateDir, run } = await fixture({ marker: false });
-      await run({ hook_event_name: "SessionStart" });
-      await shellTool(run, { between: () => git(repo, "commit", "--allow-empty", "-q", "-m", "two") });
-      await expect(run({ hook_event_name: "Stop" })).resolves.toBe("");
-      await expect(fs.readdir(stateDir)).rejects.toThrow();
-    }, 30_000);
-
-    it("stays silent outside a git repository", async () => {
-      const { stateDir, run } = await fixture({ gitRepo: false });
-      await run({ hook_event_name: "SessionStart" });
-      await shellTool(run);
-      await expect(run({ hook_event_name: "Stop" })).resolves.toBe("");
-      await expect(fs.readdir(stateDir)).rejects.toThrow();
-    }, 30_000);
-
-    it("keeps the Linear Stop block output identical with turn records on", async () => {
-      const stops: string[] = [];
-      const replyFiles: string[][] = [];
-      for (const withTurnDir of [false, true]) {
-        const { repo, run } = await fixture();
-        const turnDir = path.join(path.dirname(repo), "turns");
-        const extraEnv: Record<string, string> = withTurnDir ? { MULTI_CLI_WORK_TURN_DIR: turnDir } : { MULTI_CLI_WORK_TURN_DIR: "" };
-        await run({ hook_event_name: "SessionStart" }, extraEnv);
-        await shellTool((input) => run(input, extraEnv), { between: () => git(repo, "commit", "--allow-empty", "-q", "-m", "two") });
-        stops.push(await run({ hook_event_name: "Stop", last_assistant_message: "done" }, extraEnv));
-        replyFiles.push(await fs.readdir(turnDir).catch(() => []));
-      }
-      expect(JSON.parse(stops[0])).toEqual({ decision: "block", reason: LINEAR_RECORD_REMINDER });
-      expect(stops[1]).toBe(stops[0]);
-      expect(replyFiles).toEqual([[], ["session-linear.reply.json"]]);
-    }, 60_000);
-
-    it("keeps the PowerShell hook pure ASCII", () => {
-      expect(CLAUDE_STATUS_HOOK).not.toMatch(/[^\x00-\x7F]/);
-    });
+  it("keeps the PowerShell hook pure ASCII", () => {
+    expect(CLAUDE_STATUS_HOOK).not.toMatch(/[^\x00-\x7F]/);
   });
 
   describe("permission request summary", () => {

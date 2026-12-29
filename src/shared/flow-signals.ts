@@ -7,7 +7,6 @@ import type { BoardMessage } from "./board-types";
 
 export const USER_NODE_ID = "user";
 export const MCW_NODE_ID = "mcw";
-export const LINEAR_NODE_ID = "linear";
 
 export const sessionNodeId = (sessionId: string): string => `session:${sessionId}`;
 export const folderNodeId = (projectId: string): string => `folder:${projectId}`;

@@ -111,9 +111,8 @@ export function renderWorkProjectBrief(
  * Rewritten on every session launch rather than cached: the file is tiny, and stale briefs after a
  * metadata edit would be worse than the extra write. Returns the absolute path for the env variable.
  *
- * Keyed by the *folder*, not by the work project: a session also carries the ws-root workspace
- * section (`workspace-brief.ts`), whose sibling repos and datasets differ per folder even when two
- * folders share one work project.
+ * Keyed by the *folder*, not by the work project: the repo sync section differs per folder even
+ * when two folders share one work project.
  */
 export async function writeSessionBrief(
   briefDir: string,

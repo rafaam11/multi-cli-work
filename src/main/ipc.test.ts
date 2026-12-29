@@ -216,23 +216,6 @@ function setup(
   };
   const chooseDirectory = vi.fn(async (_defaultPath?: string): Promise<string | null> => "C:\\Work");
   const saveTextFile = vi.fn(async (_defaultName: string, _text: string): Promise<string | null> => "C:\\Downloads\\out.txt");
-  const workspaceSnapshot = {
-    registry: {
-      schemaVersion: 1 as const,
-      updatedAt: "2026-08-30T00:00:00.000Z",
-      roots: [{ work: "C:\\work", dev: "C:\\dev", data: "C:\\data", label: "work-root" }],
-      shellLinks: [],
-    },
-    shells: [],
-    repoOwners: {},
-    warnings: [],
-  };
-  const workspaceGateway = {
-    snapshot: vi.fn(async () => workspaceSnapshot),
-    addRoot: vi.fn(async (_rootPath: string) => workspaceSnapshot),
-    removeRoot: vi.fn(async (_rootPath: string) => workspaceSnapshot),
-    sync: vi.fn(async () => workspaceSnapshot),
-  };
   const projectTagsRegistry = { schemaVersion: 1 as const, updatedAt: project.updatedAt, tags: {} as Record<string, string[]> };
   const projectTagsGateway = {
     list: vi.fn(async () => projectTagsRegistry),
@@ -241,13 +224,6 @@ function setup(
   const settingsGateway = {
     get: vi.fn(() => DEFAULT_SETTINGS),
     update: vi.fn(async (patch: unknown) => ({ ...DEFAULT_SETTINGS, patched: patch })),
-  };
-  const linearStatus = { configured: true, encryptionAvailable: true, lastError: null };
-  const linearGateway = {
-    status: vi.fn(async () => linearStatus),
-    setKey: vi.fn(async (_key: string) => linearStatus),
-    clearKey: vi.fn(async () => ({ configured: false, encryptionAvailable: true, lastError: null })),
-    flowSummary: vi.fn(async (_projectIds: string[]) => ({ configured: true, lastError: null, prjKeyByProject: {}, projects: [] })),
   };
   const remoteGateway = {
     status: vi.fn(() => ({ state: "off" as const, url: null, port: 47821, message: null })),
@@ -313,7 +289,6 @@ function setup(
     workProjectService,
     readWorkProjectRegistry: vi.fn(async () => workProjectRegistry),
     repoSync,
-    workspace: workspaceGateway,
     projectTags: projectTagsGateway,
     coordinator,
     updater,
@@ -342,7 +317,6 @@ function setup(
     settings: settingsGateway,
     pcRoots: pcRootsGateway,
     profile: profileGateway,
-    linear: linearGateway,
     remote: remoteGateway,
     remoteHosts: remoteHostsGateway as never,
     sizes: sizesGateway,
@@ -368,11 +342,8 @@ function setup(
     pcRootsInfo,
     pcRootsGateway,
     profileGateway,
-    linearGateway,
     workProjectService,
     workProjectRegistry,
-    workspaceGateway,
-    workspaceSnapshot,
     projectTagsGateway,
     projectTagsRegistry,
     coordinator,
@@ -760,39 +731,6 @@ describe("main IPC boundary", () => {
 
     chooseDirectory.mockResolvedValueOnce(null);
     await expect(handlers.get("work-projects:add-member-folder")!({}, "wp-1", "repo")).resolves.toBeNull();
-  });
-
-  it("registers a workspace root through the dialog and syncs the work projects in the same round trip", async () => {
-    const { handlers, workspaceGateway, workspaceSnapshot, workProjectRegistry, chooseDirectory } = setup();
-
-    const result = await handlers.get("workspace:add")!({});
-    expect(chooseDirectory).toHaveBeenCalledWith();
-    expect(workspaceGateway.addRoot).toHaveBeenCalledWith("C:\\Work");
-    // 등록 직후 곧바로 맞춘다 — 사이드바가 한 번의 왕복으로 제 모습을 갖춘다.
-    expect(workspaceGateway.sync).toHaveBeenCalled();
-    expect(result).toEqual({ workspace: workspaceSnapshot, workProjects: workProjectRegistry });
-
-    chooseDirectory.mockResolvedValueOnce(null);
-    await expect(handlers.get("workspace:add")!({})).resolves.toBeNull();
-  });
-
-  it("lists, removes and re-syncs workspace roots", async () => {
-    const { handlers, workspaceGateway, workspaceSnapshot, workProjectRegistry } = setup();
-
-    await expect(handlers.get("workspace:list")!({})).resolves.toBe(workspaceSnapshot);
-
-    await expect(handlers.get("workspace:remove")!({}, "C:\\ws")).resolves.toEqual({
-      workspace: workspaceSnapshot,
-      workProjects: workProjectRegistry,
-    });
-    expect(workspaceGateway.removeRoot).toHaveBeenCalledWith("C:\\ws");
-    // 자유 경로가 아니라 문자열이라는 것만 확인한다 — 등록 여부는 레지스트리가 답할 일이다.
-    await expect(handlers.get("workspace:remove")!({}, "")).rejects.toThrow(/non-empty string/);
-
-    await expect(handlers.get("workspace:sync")!({})).resolves.toEqual({
-      workspace: workspaceSnapshot,
-      workProjects: workProjectRegistry,
-    });
   });
 
   it("stores and clears the teams sync root through the main-process dialog", async () => {
@@ -1240,16 +1178,6 @@ describe("main IPC boundary", () => {
     );
   });
 
-  it("accepts the Linear toggles and rejects non-booleans", async () => {
-    const { handlers, settingsGateway } = setup();
-
-    await handlers.get("settings:update")!({}, { general: { linearBrief: false, linearRecordReminder: true } });
-    expect(settingsGateway.update).toHaveBeenCalledWith({ general: { linearBrief: false, linearRecordReminder: true } });
-
-    expect(() => handlers.get("settings:update")!({}, { general: { linearBrief: "no" } })).toThrow(/linearBrief/);
-    expect(() => handlers.get("settings:update")!({}, { general: { linearRecordReminder: 1 } })).toThrow(/linearRecordReminder/);
-  });
-
   it("accepts quiet hours and a snooze, and rejects malformed ones", async () => {
     const { handlers, settingsGateway } = setup();
 
@@ -1336,30 +1264,6 @@ describe("main IPC boundary", () => {
   it("has no notion channels any more", () => {
     const { handlers } = setup();
     expect([...handlers.keys()].filter((channel) => channel.startsWith("notion:"))).toEqual([]);
-  });
-
-  it("delegates linear key channels, trims the key and never echoes it back", async () => {
-    const { handlers, linearGateway } = setup();
-
-    await expect(handlers.get("linear:status")!({})).resolves.toEqual({ configured: true, encryptionAvailable: true, lastError: null });
-
-    const saved = await handlers.get("linear:set-key")!({}, "  lin_api_supersecret  ");
-    expect(linearGateway.setKey).toHaveBeenCalledWith("lin_api_supersecret");
-    expect(JSON.stringify(saved)).not.toContain("lin_api_supersecret");
-
-    await expect(handlers.get("linear:clear-key")!({})).resolves.toMatchObject({ configured: false });
-    await expect(handlers.get("linear:set-key")!({}, "  ")).rejects.toThrow(/Linear key/);
-  });
-
-  it("validates the folder ids the flow view asks Linear about", async () => {
-    const { handlers, linearGateway } = setup();
-
-    await expect(handlers.get("linear:flow-summary")!({}, ["a", "b"])).resolves.toMatchObject({ configured: true });
-    expect(linearGateway.flowSummary).toHaveBeenCalledWith(["a", "b"]);
-
-    expect(() => handlers.get("linear:flow-summary")!({}, "a")).toThrow(/Project ids must be an array/);
-    expect(() => handlers.get("linear:flow-summary")!({}, ["a", ""])).toThrow(/Project ids\[1\]/);
-    expect(() => handlers.get("linear:flow-summary")!({}, Array.from({ length: 65 }, (_, index) => `p${index}`))).toThrow(/at most 64/);
   });
 
   it("serves the current updater state so a late renderer does not miss the first check", async () => {

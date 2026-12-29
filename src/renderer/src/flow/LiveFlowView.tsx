@@ -27,7 +27,6 @@ import {
 import {
   useFlowBoard,
   useFlowDriveStatus,
-  useFlowLinear,
   useFlowSessionRecords,
   usePrefersReducedMotion,
   useStoredFlag,
@@ -78,7 +77,6 @@ function NodeIcon({ node, agents }: { node: FlowNode; agents: readonly AgentView
       return <AgentIcon agent={node.agentId ? findAgent(agents, node.agentId) : undefined} size={16} />;
     case "folder":
       return node.folderRole === "docs" ? <GoogleDriveIcon size={15} /> : <GitBranch size={15} aria-hidden="true" />;
-    case "linear":
       return <ListTodo size={15} aria-hidden="true" />;
     case "pc":
       return <Monitor size={15} aria-hidden="true" />;
@@ -166,7 +164,6 @@ export function LiveFlowView({
     [emit],
   );
   const latestJk = useFlowBoard(folderIds, onBoardMessage);
-  const linear = useFlowLinear(folderIds);
 
   const graph = useMemo(
     () =>
@@ -178,10 +175,9 @@ export function LiveFlowView({
         agents,
         excludedWorkProjects,
         pcs,
-        linear: linear.summary,
         progressSuffix: progressSuffixFor(sessionIndicators),
       }),
-    [sessions, projects, workProjects, projectMembership, agents, excludedWorkProjects, pcs, linear.summary, sessionIndicators],
+    [sessions, projects, workProjects, projectMembership, agents, excludedWorkProjects, pcs, sessionIndicators],
   );
 
   const selected = graph.nodes.find((node) => node.id === selectedId) ?? null;
@@ -318,7 +314,6 @@ export function LiveFlowView({
             records={records}
             latestJk={latestJk}
             indicators={sessionIndicators}
-            linear={linear}
             pcs={pcs}
             drive={drive}
             excludedWorkProjects={excludedWorkProjects}

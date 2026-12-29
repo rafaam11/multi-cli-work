@@ -5,7 +5,7 @@ import { LOCAL_HANDOFF_FORMAT, LOCAL_HANDOFF_VERSION, type LocalSessionRecord } 
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FLOW_ANIMATIONS_KEY, LiveFlowView } from "./LiveFlowView";
-import { agents, boardMessage, docsFolder, linearSummary, mcwRepo, membership, sessionFixture, workProject } from "./flow-test-fixtures";
+import { agents, boardMessage, docsFolder, mcwRepo, membership, sessionFixture, workProject } from "./flow-test-fixtures";
 
 afterEach(() => {
   cleanup();
@@ -52,7 +52,6 @@ function installApi() {
         return () => boardListeners.delete(listener);
       }),
     },
-    linear: { flowSummary: vi.fn().mockResolvedValue(linearSummary) },
     projects: {
       gitStatus: vi.fn(async (projectId: string) =>
         projectId === docsFolder.id
@@ -98,10 +97,12 @@ function renderView(overrides: Partial<Parameters<typeof LiveFlowView>[0]> = {})
   return { ...view, onSelectSession };
 }
 
+/** 인계 기록과 보드 목록이 도착할 때까지 한 박자 기다린다. */
+const settled = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 const canvas = (container: HTMLElement) => container.querySelector(".flow-canvas") as HTMLElement;
 
 describe("LiveFlowView", () => {
-  it("draws you, MCW, the sessions, their folder and Linear", async () => {
+  it("draws you, MCW, the sessions and their folder", () => {
     installApi();
     renderView();
     expect(screen.getByRole("button", { name: /^나, 응답 대기 1/ })).toBeInTheDocument();
@@ -109,14 +110,13 @@ describe("LiveFlowView", () => {
     expect(screen.getByRole("button", { name: "Claude Code, 작업 중" })).toHaveClass("tone-working");
     expect(screen.getByRole("button", { name: "Codex, 입력 대기" })).toHaveClass("tone-awaiting-input");
     expect(screen.getByRole("button", { name: /^multi-cli-work, Git 레포/ })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Linear, 열린 이슈 12" })).toBeInTheDocument();
   });
 
   it("opens a session's branch, changes, last prompt, output and jk message", async () => {
     installApi();
     const { onSelectSession } = renderView();
     // Let the handoff record and the board list arrive first.
-    await screen.findByRole("button", { name: "Linear, 열린 이슈 12" });
+    await settled();
     fireEvent.click(screen.getByRole("button", { name: "Claude Code, 작업 중" }));
     const panel = screen.getByRole("complementary", { name: "Claude Code 상세" });
     expect(await within(panel).findByText("feat/flow")).toBeInTheDocument();
@@ -134,7 +134,7 @@ describe("LiveFlowView", () => {
   it("sends one signal per new jk message and ignores a delivery patch of the same message", async () => {
     const { pushBoard } = installApi();
     const { container } = renderView();
-    await screen.findByRole("button", { name: "Linear, 열린 이슈 12" });
+    await settled();
     const message = boardMessage({ id: "fresh", text: "끝났어" });
     pushBoard(message);
     expect(container.querySelectorAll(".flow-signal")).toHaveLength(1);
@@ -145,7 +145,7 @@ describe("LiveFlowView", () => {
   it("shows one signal for a jk send that crossed two folders' boards", async () => {
     const { pushBoard } = installApi();
     const { container } = renderView();
-    await screen.findByRole("button", { name: "Linear, 열린 이슈 12" });
+    await settled();
     const recipient = { sessionId: "s2", name: "codex-2", agent: "codex", deliveryId: "d-9" };
     pushBoard(boardMessage({ id: "copy-a", to: [recipient] }));
     pushBoard(boardMessage({ id: "copy-b", projectId: docsFolder.id, to: [recipient] }));
@@ -162,7 +162,7 @@ describe("LiveFlowView", () => {
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     expect(canvas(container)).toHaveAttribute("data-animate", "off");
     expect(localStorage.getItem(FLOW_ANIMATIONS_KEY)).toBe("0");
-    await screen.findByRole("button", { name: "Linear, 열린 이슈 12" });
+    await settled();
     pushBoard(boardMessage({ id: "quiet" }));
     expect(container.querySelector(".flow-signal")).toBeNull();
     expect(screen.getByRole("button", { name: "Claude Code, 작업 중" })).toHaveClass("signal-hit");
@@ -173,19 +173,6 @@ describe("LiveFlowView", () => {
     const { container } = renderView({ reduceMotion: true });
     expect(screen.getByRole("button", { name: /애니메이션/ })).toHaveAttribute("aria-pressed", "true");
     expect(canvas(container)).toHaveAttribute("data-animate", "off");
-  });
-
-  it("shows Linear open issues per PRJ and opens the project in the browser", async () => {
-    const { api } = installApi();
-    renderView();
-    fireEvent.click(await screen.findByRole("button", { name: "Linear, 열린 이슈 12" }));
-    const panel = screen.getByRole("complementary", { name: "Linear 상세" });
-    expect(within(panel).getByText("PRJ-0017")).toBeInTheDocument();
-    expect(within(panel).getByText("12")).toBeInTheDocument();
-    expect(within(panel).getByText("RAF-1")).toBeInTheDocument();
-    fireEvent.click(within(panel).getByRole("button", { name: /Linear에서 열기/ }));
-    expect(api.shell.openExternal).toHaveBeenCalledWith("https://linear.app/ws/project/brain");
-    expect(api.linear.flowSummary).toHaveBeenCalledWith([mcwRepo.id]);
   });
 
   it("reads a folder's git status when its node opens", async () => {
@@ -217,6 +204,5 @@ describe("LiveFlowView", () => {
     window.multiCliWork = {} as unknown as MultiCliWorkApi;
     renderView({ sessions: [] });
     expect(screen.getByText("세션을 시작하면 여기에 흐름이 그려집니다")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Linear, 연결 안 됨" })).toBeInTheDocument();
   });
 });
