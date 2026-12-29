@@ -85,6 +85,19 @@ describe("Claude conversation", () => {
     expect(brief(build([plan, result("p", { plan: "# 계획" })]))).toEqual(["assistant:# 계획", "user:(계획 승인)"]);
   });
 
+  it("shows a plan opened in the terminal's sidebar once it is written", () => {
+    const write = uses("w", "Write", { file_path: "C:\\Users\\me\\.claude\\plans\\c1-drafts\\plan-for-review.md", content: "# 계획\n- 하나" });
+    expect(brief(build([write, result("w"), says("확인해 주세요")]))).toEqual(["tools:1", "assistant:# 계획\n- 하나", "assistant:확인해 주세요"]);
+    expect(brief(build([write]))).toEqual(["tools:1"]);
+    expect(brief(build([write, result("w", "denied", true)]))).toEqual(["tools:1"]);
+  });
+
+  it("leaves other files to the tools, plan mode's own plan file included", () => {
+    for (const file_path of ["/home/me/.claude/plans/brave-fox.md", "/repo/plan-for-review.md"]) {
+      expect(brief(build([uses("w", "Write", { file_path, content: "# 계획" }), result("w")]))).toEqual(["tools:1"]);
+    }
+  });
+
   it("sends the newest talk within the limits", () => {
     const many = build(Array.from({ length: 100 }, (_, i) => says(`글 ${i}`)));
     expect(many.items).toHaveLength(40);
@@ -178,6 +191,24 @@ describe("ConversationReader", () => {
     expect((await reader.read(file))?.items).toEqual([]);
     await fs.appendFile(file, bytes.subarray(cut));
     expect((await reader.read(file))?.items).toMatchObject([{ text: "가나다" }]);
+  });
+
+  it("shows the plan file as it is now, where it was last touched", async () => {
+    const plan = path.join(dir, "plans", "c1-drafts", "plan-for-review.md");
+    await fs.mkdir(path.dirname(plan), { recursive: true });
+    await fs.writeFile(plan, "# 계획 1\r\n");
+    await fs.writeFile(file, lines(uses("w", "Write", { file_path: plan, content: "# 계획 1\n" }), result("w"), says("확인해 주세요")));
+    const reader = new ConversationReader("claude");
+    const shown = async (from = reader) => brief((await from.read(file))!);
+    expect(await shown()).toEqual(["tools:1", "assistant:# 계획 1", "assistant:확인해 주세요"]);
+    // A shell command leaves no text in the transcript.
+    await fs.writeFile(plan, "# 계획 2\n");
+    await fs.appendFile(file, lines(user("고쳐 줘"), uses("s", "Bash", { command: `sed -i s/1/2/ '${plan}'` }), result("s"), says("고쳤습니다")));
+    const revised = ["tools:1", "assistant:# 계획 1", "assistant:확인해 주세요", "user:고쳐 줘", "tools:1", "assistant:# 계획 2", "assistant:고쳤습니다"];
+    expect(await shown()).toEqual(revised);
+    expect(await shown(new ConversationReader("claude"))).toEqual(revised);
+    await fs.rm(plan);
+    expect(await shown()).toEqual(revised.filter((line) => line !== "assistant:# 계획 2"));
   });
 
   it("starts over for another file or a rewritten one, and has nothing for a missing one", async () => {

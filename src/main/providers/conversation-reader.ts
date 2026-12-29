@@ -1,5 +1,5 @@
 import type { RemoteConversation } from "../../shared/remote-conversation-types";
-import { CONVERSATION_ITEMS_MAX } from "../../shared/remote-conversation-types";
+import { CONVERSATION_ITEMS_MAX, CONVERSATION_TEXT_MAX } from "../../shared/remote-conversation-types";
 import { ConversationBuilder, type ConversationFormat } from "./conversation-parser";
 import { defaultTranscriptIo, type TranscriptIo } from "./transcript-tail";
 import { isZstdPath } from "./zstd";
@@ -35,7 +35,16 @@ export class ConversationReader {
       state.mtimeMs = mtimeMs;
       state.rest = feed(state.builder, Buffer.concat([state.rest, chunk]));
     }
-    return state.builder.build(state.partial);
+    const { planPath } = state.builder;
+    return state.builder.build(state.partial, planPath && (await this.planNow(planPath)));
+  }
+
+  /** The plan file's text, or null when it is gone. One character past what is sent, in UTF-8's longest form, is enough. */
+  private async planNow(path: string): Promise<string | null> {
+    const stat = await this.io.stat(path).catch(() => null);
+    if (!stat?.isFile()) return null;
+    const bytes = await this.io.read(path, 0, Math.min(stat.size, (CONVERSATION_TEXT_MAX + 1) * 4)).catch(() => null);
+    return bytes && bytes.toString("utf8");
   }
 
   private async fromEnd(path: string, size: number, mtimeMs: number) {
