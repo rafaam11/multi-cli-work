@@ -7,6 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runReadOnlyGit } from "../projects/read-only-git";
 import { readGitContext, stripUrlCredentials } from "./git-context";
 
+// 실제 git을 여러 번 띄운다. 느린 러너에서는 한 시험이 기본 5초를 넘긴다(v1.93.0 릴리스 빌드에서 실패).
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
+
 // Real git by default; individual tests override the seam to inspect or fail one call.
 vi.mock("../projects/read-only-git", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../projects/read-only-git")>();

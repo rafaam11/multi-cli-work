@@ -5,7 +5,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   checkoutGitBranch,
   commitGitFiles,
@@ -17,6 +17,9 @@ import {
   readGitFileOriginal,
   readGitPanelData,
 } from "./git-commands";
+
+// 실제 git을 여러 번 띄운다. 느린 러너에서는 한 시험이 기본 5초를 넘긴다(v1.93.0 릴리스 빌드에서 실패).
+vi.setConfig({ testTimeout: 20_000, hookTimeout: 20_000 });
 
 const execFileAsync = promisify(execFile);
 
