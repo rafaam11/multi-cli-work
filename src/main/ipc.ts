@@ -68,7 +68,6 @@ import {
   scanDriveFolders,
 } from "./projects/drive-service";
 import { planDriveAlign, resolveDriveAlign } from "./projects/drive-align";
-import { isLaunchProfileAgent } from "../shared/launch-profile";
 import { isPullRequestReviewAgent } from "../shared/github-types";
 
 export type { IpcRegistrar } from "./ipc-gateways";
@@ -101,12 +100,6 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     return dependencies.workbench;
   };
   ipc.handle("workbench:state", () => workbenchService().state());
-  ipc.handle("workbench:save-launch-profile", (_event, value: unknown) => workbenchService().saveLaunchProfile(value));
-  ipc.handle("workbench:remove-launch-profile", (_event, id: unknown) => workbenchService().removeLaunchProfile(nonEmptyString(id, "Profile id")));
-  ipc.handle("workbench:default-launch-profile", (_event, agent: unknown, id: unknown) => {
-    if (!isLaunchProfileAgent(agent)) throw new Error("Invalid launch profile agent");
-    return workbenchService().setDefaultLaunchProfile(agent, id === null ? null : nonEmptyString(id, "Profile id"));
-  });
   ipc.handle("workbench:save-view", (_event, value: unknown) => workbenchService().saveView(value));
   ipc.handle("workbench:remove-view", (_event, id: unknown) => workbenchService().removeView(nonEmptyString(id, "View preset id")));
   ipc.handle("workbench:save-prompt", (_event, value: unknown) => workbenchService().savePrompt(value));

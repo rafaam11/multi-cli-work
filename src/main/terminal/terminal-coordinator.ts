@@ -33,7 +33,6 @@ import type {
 import { buildAgentLaunch } from "../agents/agent-launch";
 import { parseCodexExitConversationId } from "../providers/codex-resume";
 import { parseAgyExitConversationId } from "../providers/agy-conversation";
-import { isLaunchProfileAgent } from "../../shared/launch-profile";
 import { agentExecutable, buildToolLaunch, type ProviderExecutables } from "../providers/provider-launch";
 import { cleanupProviderStatusFiles, deleteProviderStatusFile } from "../providers/provider-status";
 import type { ProviderStatusEvent } from "../providers/provider-status";
@@ -135,7 +134,6 @@ export interface TerminalCoordinatorOptions {
   claudeSettingsPath: string;
   codexProfileName?: string;
   getProject(projectId: string): Promise<SharedProject | null>;
-  getLaunchProfile?(agentId: string, profileId?: string | null): Promise<import("../../shared/launch-profile").LaunchProfile | null>;
   /** Null when the worktree was removed (from the app or by hand). Absent in tests without worktrees. */
   getWorktree?(worktreeId: string): Promise<SharedWorktree | null>;
   resolveWorkspace?(projectId: string, cwd: string): Promise<{ cwd: string; worktreeId?: string } | null>;
@@ -353,13 +351,7 @@ export class TerminalCoordinator {
     if (!project) throw new Error(`Unknown project: ${input.projectId}`);
     const worktree = input.worktreeId ? await this.requireWorktree(input.worktreeId, project.id) : null;
     const agent = this.requireAgent(input.kind);
-    const profiled = agent.builtin && isLaunchProfileAgent(agent.id);
-    if (input.launchProfileId && !profiled) throw new Error("이 CLI에는 시작 프로필을 적용할 수 없습니다");
-    if (input.launchProfileId && !this.options.getLaunchProfile) throw new Error("시작 프로필을 사용할 수 없습니다");
-    const launchProfile = profiled
-      ? await this.options.getLaunchProfile?.(agent.id, input.launchProfileId) : null;
     return this.launch({
-      launchProfile,
       sessionId: this.options.idFactory(),
       projectId: project.id,
       tool: null,
@@ -933,7 +925,6 @@ export class TerminalCoordinator {
   }
 
   private async launch(input: {
-    launchProfile?: import("../../shared/launch-profile").LaunchProfile | null;
     forkConversationId?: string;
     sessionId: string;
     projectId: string | null;
@@ -971,7 +962,6 @@ export class TerminalCoordinator {
           codexProfileName: this.options.codexProfileName ?? "multi-cli-work",
           resumeConversationId: input.resumeConversationId,
           forkConversationId: input.forkConversationId,
-          launchProfile: input.launchProfile,
           newConversationId: input.newConversationId,
           codexResumePicker: input.codexResumePicker,
           extraArgs,

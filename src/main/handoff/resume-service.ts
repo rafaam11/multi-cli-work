@@ -207,7 +207,7 @@ export class ResumeService {
         ? { projectId: entry.projectId, worktreeId: entry.worktreeId }
         : await this.registerFolder(entry.localPath);
     const prompt = buildResumePrompt(entry.file, { localPath: entry.localPath, here: { ...entry.here, sync } });
-    // No launchProfileId: the session starts with this PC's default profile, not the source PC's.
+
     const input: CreateTerminalInput = {
       projectId: target.projectId,
       kind: agentKind,

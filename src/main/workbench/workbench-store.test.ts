@@ -14,47 +14,22 @@ it.each([["board", "records"], ["deliveries", "records"], ["activity", "records"
 });
 afterEach(async () => { await Promise.all(dirs.map(dir => rm(dir, { recursive: true, force: true }))); dirs.length = 0; });
 async function location() { const dir = await mkdtemp(path.join(os.tmpdir(), "mcw-workbench-test-")); dirs.push(dir); return path.join(dir, "workbench-state.json"); }
-it("persists profiles and named layouts while preserving unrelated workbench data", async () => {
+it("persists named layouts while preserving unrelated workbench data", async () => {
   const file = await location(); const store = await createWorkbenchStore(file, [{ name: "Review", text: "Check changes" }]);
   await store.saveDraft("s", "draft"); await store.recordFork("child", "s");
-  const profile = { id: "codex-review", name: "Review", agentId: "codex" as const, model: "gpt-5.5", effort: "high" };
   const view: SavedViewPreset = { id: "view", name: "Review layout", layoutId: "cols:1-2", sidebarCollapsed: true, rightSidebarCollapsed: false, rightSidebarTab: "records" };
-  await Promise.all([store.saveLaunchProfile(profile), store.saveView(view)]);
-  await store.setDefaultLaunchProfile("codex", profile.id);
+  await store.saveView(view);
   const reopened = await createWorkbenchStore(file, []);
-  expect(await reopened.resolveLaunchProfile("codex")).toEqual(profile);
-  expect(await reopened.resolveLaunchProfile("codex", null)).toBeNull();
-  await expect(reopened.resolveLaunchProfile("claude", profile.id)).rejects.toThrow();
-  await expect(reopened.setDefaultLaunchProfile("claude", profile.id)).rejects.toThrow();
   expect((await reopened.state()).state).toMatchObject({ prompts: [{ name: "Review" }], drafts: { s: "draft" }, forks: { child: "s" }, savedViews: [view] });
-  await reopened.removeLaunchProfile(profile.id);
-  expect(await reopened.resolveLaunchProfile("codex")).toBeNull();
   await reopened.removeView(view.id);
   expect((await reopened.state()).state.savedViews).toEqual([]);
 });
-it("keeps Antigravity profiles out of the list an older version reads, so a rollback still opens the file", async () => {
-  const file = await location();
-  const store = await createWorkbenchStore(file, []);
-  const codex = { id: "c", name: "Codex", agentId: "codex" as const, model: null, effort: "high" };
-  const agy = { id: "a", name: "Gemini", agentId: "agy" as const, model: "gemini-4-neon-high", effort: "max" };
-  await store.saveLaunchProfile(codex);
-  await store.saveLaunchProfile(agy);
-  await store.setDefaultLaunchProfile("agy", "a");
-  const written = JSON.parse(await readFile(file, "utf8"));
-  expect(written.launchProfiles).toEqual([codex]);
-  expect(written.extraLaunchProfiles).toEqual([agy]);
-  // What v1.80 does with the file: it reads only `launchProfiles` and the claude/codex defaults.
-  expect(written.launchProfiles.every((profile: { agentId: string }) => ["codex", "claude"].includes(profile.agentId))).toBe(true);
-  const reopened = await createWorkbenchStore(file, []);
-  expect((await reopened.state()).state.launchProfiles).toEqual([codex, agy]);
-  expect(await reopened.resolveLaunchProfile("agy")).toEqual(agy);
+it("drops launch profiles an older version left in the file and keeps the rest", () => {
+  const parsed = parseWorkbench({ schemaVersion: 1, prompts: [], drafts: { s: "keep" }, launchProfiles: [{ id: "p", name: "P", agentId: "codex", model: null, effort: "high" }], extraLaunchProfiles: [], defaultLaunchProfiles: { codex: "p" } });
+  expect(parsed).toEqual({ schemaVersion: 1, prompts: [], drafts: { s: "keep" } });
 });
-it("rejects malformed layouts and clears incompatible defaults when a profile changes provider", async () => {
+it("rejects malformed layouts", async () => {
   const store = await createWorkbenchStore(await location(), []);
-  const profile = { id: "p", name: "Profile", agentId: "codex" as const, model: null, effort: "high" };
-  await store.saveLaunchProfile(profile); await store.setDefaultLaunchProfile("codex", "p");
-  await store.saveLaunchProfile({ ...profile, agentId: "claude" });
-  expect(await store.resolveLaunchProfile("codex")).toBeNull();
   for (const layoutId of ["cols:3", "cols:1-1-1-1-1-1-1", "arbitrary"]) {
     await expect(store.saveView({ id: "v", name: "Layout", layoutId, sidebarCollapsed: false, rightSidebarCollapsed: false, rightSidebarTab: "files" })).rejects.toThrow();
   }

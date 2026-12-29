@@ -363,7 +363,7 @@ function createApi(options?: {
   };
   const api: MultiCliWorkApi = {
     activity: { list: vi.fn(async () => []) },
-    workbench: { state: vi.fn(), savePrompt: vi.fn(), removePrompt: vi.fn(), saveDraft: vi.fn(), importPrompts: vi.fn(), exportPrompts: vi.fn(), saveLaunchProfile: vi.fn(), removeLaunchProfile: vi.fn(), setDefaultLaunchProfile: vi.fn(), saveView: vi.fn(), removeView: vi.fn() },
+    workbench: { state: vi.fn(), savePrompt: vi.fn(), removePrompt: vi.fn(), saveDraft: vi.fn(), importPrompts: vi.fn(), exportPrompts: vi.fn(), saveView: vi.fn(), removeView: vi.fn() },
     deliveries: { list: vi.fn(async () => []), send: vi.fn(), edit: vi.fn(), drop: vi.fn(), sendNow: vi.fn(), sendAll: vi.fn(async () => []), move: vi.fn() },
     platform: "win32",
     projects: {

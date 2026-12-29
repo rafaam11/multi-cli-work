@@ -1,8 +1,6 @@
 import { AGENT_ARG_TOKENS, type AgentArgToken, type AgentDefinition } from "../../shared/agent-types";
-import { parseLaunchProfile, type LaunchProfile } from "../../shared/launch-profile";
 
 export interface AgentLaunchContext {
-  launchProfile?: LaunchProfile | null;
   forkConversationId?: string;
   cwd: string;
   /** The id the app minted for this session. Also Claude's conversation id. */
@@ -100,28 +98,7 @@ export function buildAgentLaunch(
     ? definition.id === "codex" ? definition.resumeArgs.map(arg => arg === "resume" ? "fork" : arg) : [...definition.resumeArgs, "--fork-session"]
     : resuming ? definition.resumeArgs : definition.newSessionArgs;
   const template = [...(picker ? sessionArgs.filter((arg) => arg !== "{conversationId}") : sessionArgs), ...definition.args];
-  let args = [...template.map((arg) => substituteAgentArg(arg, values)), ...(context.extraArgs ?? [])];
-  if (context.launchProfile) {
-    const profile = parseLaunchProfile(context.launchProfile);
-    if (!definition.builtin || profile.agentId !== definition.id || resuming || forking) throw new AgentLaunchError("시작 프로필은 같은 CLI의 새 대화에만 적용할 수 있습니다");
-    const cleaned: string[] = [];
-    for (let index = 0; index < args.length; index++) {
-      const arg = args[index];
-      if (profile.model && ["--model", "-m"].includes(arg)) { index++; continue; }
-      if (profile.model && arg.startsWith("--model=")) continue;
-      // Claude and Antigravity take a --effort flag; Codex reads it from config.
-      const effortFlag = definition.id !== "codex";
-      if (profile.effort && effortFlag && arg === "--effort") { index++; continue; }
-      if (profile.effort && effortFlag && arg.startsWith("--effort=")) continue;
-      cleaned.push(arg);
-    }
-    args = cleaned;
-    if (profile.model) args.push(`--model=${profile.model}`);
-    if (profile.effort) {
-      if (definition.id === "codex") args.push("-c", `model_reasoning_effort=${JSON.stringify(profile.effort)}`);
-      else args.push(`--effort=${profile.effort}`);
-    }
-  }
+  const args = [...template.map((arg) => substituteAgentArg(arg, values)), ...(context.extraArgs ?? [])];
   return {
     executable,
     args,

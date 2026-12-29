@@ -19,9 +19,6 @@ import type { BoardMessage } from "../shared/board-types";
 const api: MultiCliWorkApi = {
   activity: { list: (sessionId) => ipcRenderer.invoke("activity:list", sessionId) },
   workbench: {
-    saveLaunchProfile: (profile) => ipcRenderer.invoke("workbench:save-launch-profile", profile),
-    removeLaunchProfile: (id) => ipcRenderer.invoke("workbench:remove-launch-profile", id),
-    setDefaultLaunchProfile: (agent, id) => ipcRenderer.invoke("workbench:default-launch-profile", agent, id),
     saveView: (view) => ipcRenderer.invoke("workbench:save-view", view),
     removeView: (id) => ipcRenderer.invoke("workbench:remove-view", id),
     state: () => ipcRenderer.invoke("workbench:state"),

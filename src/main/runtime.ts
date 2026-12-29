@@ -479,7 +479,6 @@ export async function createDesktopRuntime(
     statusDir: claudeIntegration.statusDir,
     claudeSettingsPath: claudeIntegration.settingsPath,
     getProject,
-    getLaunchProfile: (agent, id) => workbench.resolveLaunchProfile(agent, id),
     getWorktree: (worktreeId) => worktrees.get(worktreeId),
     shellIntegrationPath,
     readWorkspace: (transcriptPath, since) => sessionWorkspaceReader.read(transcriptPath, since),

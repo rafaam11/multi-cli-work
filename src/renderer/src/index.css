@@ -8719,74 +8719,7 @@ select.text-field:not([size]) { height: 28px; }
   animation: none;
 }
 
-.profile-editor {
-  display: grid;
-  gap: 10px;
-  margin-top: 12px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-accent-soft);
-}
-
-.profile-editor > label {
-  display: grid;
-  grid-template-columns: 48px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
-.profile-editor input,
-.profile-editor select,
-.profile-editor textarea {
-  box-sizing: border-box;
-  min-width: 0;
-  padding: 5px 8px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  color: var(--text);
-  background: var(--surface-raised);
-  font: var(--type-secondary);
-}
-
-.profile-editor input:focus,
-.profile-editor select:focus,
-.profile-editor textarea:focus {
-  border-color: var(--accent);
-  outline: none;
-}
-
-.profile-editor-actions {
-  display: grid;
-  grid-template-columns: auto 1fr auto auto;
-  align-items: center;
-  gap: 6px;
-}
-
-.profile-editor-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.launch-profile-defaults,
-.launch-profile-fields {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-  margin: 14px 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface-accent-soft);
-}
-
-.launch-profile-default,
-.launch-profile-fields label,
-.saved-view-dialog label,
-.new-session-profiles label {
+.saved-view-dialog label {
   display: grid;
   gap: 6px;
   min-width: 0;
@@ -8794,9 +8727,7 @@ select.text-field:not([size]) { height: 28px; }
   font: var(--type-secondary);
 }
 
-.launch-profile-default select,
-.saved-view-dialog input,
-.new-session-profiles select {
+.saved-view-dialog input {
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
@@ -8806,19 +8737,6 @@ select.text-field:not([size]) { height: 28px; }
   color: var(--text);
   background: var(--surface-raised);
   font: var(--type-secondary);
-}
-
-.launch-profile-list .settings-list-copy {
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-.launch-profile-settings .profile-editor-actions { display: flex; justify-content: flex-end; }
-.new-session-profiles {
-  display: grid;
-  gap: 8px;
-  padding: 6px 10px 12px;
-  border-bottom: 1px solid var(--line);
 }
 
 .new-session-launcher {

@@ -181,7 +181,7 @@ export function harnessStepIds(value: unknown): string[] {
 export function validateCreateInput(value: unknown): CreateTerminalInput {
   const input = exactObject(
     value,
-    ["projectId", "kind", "worktreeId", "cols", "rows", "background", "name", "launchProfileId"],
+    ["projectId", "kind", "worktreeId", "cols", "rows", "background", "name"],
     "Terminal create input",
   );
   if (input.name !== undefined && (typeof input.name !== "string" || input.name.trim().length === 0 || input.name.length > 60)) {
@@ -196,7 +196,6 @@ export function validateCreateInput(value: unknown): CreateTerminalInput {
   if (input.background !== undefined && typeof input.background !== "boolean") {
     throw new Error("Terminal background flag must be a boolean");
   }
-  if (input.launchProfileId !== undefined && input.launchProfileId !== null && (typeof input.launchProfileId !== "string" || !input.launchProfileId.trim() || input.launchProfileId.length > 120)) throw new Error("Launch profile id is invalid");
   return {
     projectId: nonEmptyString(input.projectId, "Project id"),
     kind: input.kind,
@@ -205,7 +204,6 @@ export function validateCreateInput(value: unknown): CreateTerminalInput {
     rows: integer(input.rows, "Terminal rows"),
     ...(input.background !== undefined ? { background: input.background } : {}),
     ...(input.name !== undefined ? { name: input.name.trim() } : {}),
-    ...(input.launchProfileId !== undefined ? { launchProfileId: input.launchProfileId as string | null } : {}),
   };
 }
 

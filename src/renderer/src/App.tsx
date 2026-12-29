@@ -2793,8 +2793,8 @@ export function App() {
           projects={recentProjects(projects, sessions)}
           agents={agents}
           disabledReasonFor={newSessionDisabledReason}
-          onStart={(project, agentId, profileId) =>
-            void startSessionInSlot(project, agentId, null, newSessionSlot.index, profileId)
+          onStart={(project, agentId) =>
+            void startSessionInSlot(project, agentId, null, newSessionSlot.index)
           }
           onClose={() => setNewSessionSlot(null)}
         />

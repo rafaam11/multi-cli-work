@@ -50,18 +50,11 @@ process.stdin.resume();
   } });
   try {
     const page = await app.firstWindow();
-    await page.evaluate(async () => {
-      await window.multiCliWork.workbench.saveLaunchProfile({ id: "probe", name: "Probe", agentId: "codex", model: "codex-probe", effort: "high" });
-      await window.multiCliWork.workbench.setDefaultLaunchProfile("codex", "probe");
-    });
     await page.getByRole("button", { name: "Codex Chips 폴더 선택" }).click();
     await startAgentSession(page, "Codex");
     await expect.poll(() => page.evaluate(async () => (await window.multiCliWork.terminals.list()).length)).toBe(1);
     const session = await page.evaluate(async () => (await window.multiCliWork.terminals.list())[0]);
     await expect.poll(() => page.evaluate(async (id) => (await window.multiCliWork.terminals.attach(id)).replay, session.id)).toContain("HOOKS_READY");
-    const initialArgs = await fs.readFile(path.join(root, `argv-${session.id}.txt`), "utf8");
-    expect(initialArgs).toContain("--model=codex-probe");
-    expect(initialArgs).toContain('model_reasoning_effort="high"');
     await expect(page.getByTestId("pane-chip").filter({ hasText: "codex-probe" })).toHaveCount(1);
     await expect(page.getByTestId("pane-chip").filter({ hasText: "계획" })).toHaveCount(1);
     await expect(page.getByTestId("pane-chip").filter({ hasText: "Bash" })).toHaveCount(1);
@@ -94,7 +87,6 @@ process.stdin.resume();
     expect(child.providerConversationId).not.toBe(`codex-${session.id}`);
     const forkArgs = await fs.readFile(path.join(root, `argv-${child.id}.txt`), "utf8");
     expect(forkArgs.split(/\r?\n/)).toContain("fork");
-    expect(forkArgs).not.toContain("--model=codex-probe");
     expect(await page.evaluate(async id => (await window.multiCliWork.terminals.list()).find(item => item.id === id)?.providerConversationId, session.id)).toBe(`codex-${session.id}`);
     await expect.poll(() => page.evaluate(async id => (await window.multiCliWork.workbench.state()).state.forks?.[id], child.id)).toBe(session.id);
     await expect.poll(() => page.evaluate(async () => (await window.multiCliWork.activity.list()).some(event => event.event === "PreToolUse" && event.toolName === "Bash"))).toBe(true);

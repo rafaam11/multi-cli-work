@@ -192,8 +192,6 @@ export interface TerminalSessionView extends PersistedTerminalSession {
 }
 
 export interface CreateTerminalInput {
-  /** Omitted follows the app's default; null explicitly inherits the CLI's own settings. */
-  launchProfileId?: string | null;
   projectId: string;
   kind: TerminalKind;
   /** When set, the session runs in this worktree's directory instead of the project root. */
@@ -273,9 +271,6 @@ export type UpdaterStatus =
 export interface MultiCliWorkApi {
   activity: { list(sessionId?: string): Promise<import("./activity-types").ProviderActivity[]> };
   workbench: {
-    saveLaunchProfile(profile: import("./launch-profile").LaunchProfile): Promise<import("./workbench-types").WorkbenchState>;
-    removeLaunchProfile(id: string): Promise<import("./workbench-types").WorkbenchState>;
-    setDefaultLaunchProfile(agent: import("./launch-profile").LaunchProfileAgentId, id: string | null): Promise<import("./workbench-types").WorkbenchState>;
     saveView(view: import("./workbench-types").SavedViewPreset): Promise<import("./workbench-types").WorkbenchState>;
     removeView(id: string): Promise<import("./workbench-types").WorkbenchState>;
     state(): Promise<import("./workbench-types").WorkbenchSnapshot>;

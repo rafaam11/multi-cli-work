@@ -885,30 +885,6 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await expect(page.getByRole("region", { name: "폴더 기록" })).toBeVisible();
     await page.getByRole("tab", { name: "파일", exact: true }).click();
   });
-  test("@smoke saves a model profile and selects it as the next-session default", async () => {
-    await expect(page.getByRole("button", { name: "Sample Project 폴더 선택" })).toBeVisible();
-    await page.keyboard.press("Control+,");
-    const dialog = page.getByRole("dialog", { name: "설정", exact: true });
-    await dialog.getByRole("button", { name: "시작 프로필", exact: true }).click();
-    await dialog.getByRole("button", { name: "새 시작 프로필", exact: true }).click();
-    await dialog.getByLabel("프로필 이름", { exact: true }).fill("E2E deep review");
-    await dialog.getByLabel("모델 ID", { exact: true }).fill("gpt-5.5");
-    await dialog.getByLabel("추론 수준", { exact: true }).selectOption("high");
-    await dialog.getByRole("button", { name: "프로필 저장", exact: true }).click();
-    await expect(dialog.getByRole("button", { name: "E2E deep review 편집", exact: true })).toBeVisible();
-    const profile = await page.evaluate(async () => (await window.multiCliWork.workbench.state()).state.launchProfiles?.find(item => item.name === "E2E deep review"));
-    expect(profile).toBeDefined();
-    await dialog.getByLabel("Codex 기본 프로필", { exact: true }).selectOption(profile!.id);
-    await expect(dialog.getByLabel("Codex 기본 프로필", { exact: true })).toHaveValue(profile!.id);
-    await expect.poll(() => page.evaluate(async () => (await window.multiCliWork.workbench.state()).state.defaultLaunchProfiles?.codex)).toBe(profile!.id);
-    await attachScreenshot("launch-profile-settings");
-    await dialog.getByLabel("Codex 기본 프로필", { exact: true }).selectOption("");
-    await dialog.getByRole("button", { name: "E2E deep review 삭제", exact: true }).click();
-    await expect(dialog.getByRole("button", { name: "E2E deep review 편집", exact: true })).toBeHidden();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
-  });
-
   test("@smoke restores a named layout without restarting or creating sessions", async () => {
     await openFolder();
     const live = await page.evaluate(async ({ projectId, kind }) => window.multiCliWork.terminals.create({ projectId, kind, cols: 80, rows: 24, background: true, name: "Layout keepalive" }), { projectId: PROJECT_ID, kind: SHELL_ID });
