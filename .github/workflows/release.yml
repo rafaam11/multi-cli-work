@@ -42,6 +42,18 @@ jobs:
         env:
           ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: echo "$ANDROID_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/mcw-shell.jks"
+      # Only the release build needs lint's own libraries, so main CI never caches them, and one bad
+      # answer from Maven failed the whole release (v1.87.0). Only this step is tried again: a real
+      # lint error fails all three times, and the tests and the signed build below still run once.
+      - name: Fetch the release lint libraries
+        working-directory: android
+        run: |
+          for attempt in 1 2 3; do
+            ./gradlew :app:lintVitalAnalyzeRelease --stacktrace && exit 0
+            echo "::warning::lintVitalAnalyzeRelease failed (attempt ${attempt} of 3)"
+            if [ "${attempt}" -lt 3 ]; then sleep $((attempt * 20)); fi
+          done
+          exit 1
       - name: Test and build the signed shell
         working-directory: android
         env:
@@ -86,6 +98,14 @@ jobs:
           path: build/mobile
       - run: npm test
       - run: npm run test:e2e
+      - name: Keep the E2E traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failure-windows-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       - run: npx electron-builder --win --publish never
       - uses: actions/upload-artifact@v7
         with:
@@ -114,6 +134,14 @@ jobs:
         run: npm run rebuild:native
       - run: npm test
       - run: xvfb-run -a npm run test:e2e
+      - name: Keep the E2E traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failure-linux-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Package Linux assets
         run: npx electron-builder --linux deb AppImage --x64 --publish never
       - uses: actions/upload-artifact@v7

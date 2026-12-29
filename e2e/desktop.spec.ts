@@ -217,6 +217,38 @@ async function dragPaneOnto(label: string, targetLabelPrefix: string): Promise<v
   );
 }
 
+/**
+ * What the delivery queue and the PTY each say about the last messages. A message that never shows
+ * on screen was held, failed, or delivered and not drawn, and the pane's text alone cannot tell
+ * which — a CI failure here left nothing else behind.
+ */
+async function deliveryReport(): Promise<string> {
+  const report = await page.evaluate(async () => {
+    const sessions = await window.multiCliWork.terminals.list();
+    const records = (await window.multiCliWork.deliveries.list()).slice(-6);
+    const tails = await Promise.all(
+      sessions.map(async (session) => ({
+        id: session.id,
+        kind: session.kind,
+        status: session.status,
+        tail: (await window.multiCliWork.terminals.attach(session.id)).replay.slice(-400),
+      })),
+    );
+    return { now: Date.now(), records, tails };
+  });
+  return JSON.stringify(report, null, 1);
+}
+
+/** Waits for a fanned-out marker in a pane, and says where the message got stuck when it is missing. */
+async function expectDelivered(label: string, marker: string): Promise<void> {
+  try {
+    await expect(pane(label).locator(".xterm-rows")).toContainText(marker);
+  } catch (error) {
+    const report = await deliveryReport().catch((reason) => `전송 상태를 읽지 못했습니다: ${String(reason)}`);
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\n\n전송 상태: ${report}`);
+  }
+}
+
 /** Deleting a session for good goes through the pane header's context menu, and takes effect at once. */
 async function removeSessionFromPane(label: string): Promise<void> {
   await pane(label).locator(".pane-header").click({ button: "right" });
@@ -1131,8 +1163,8 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await fanOut.getByRole("button", { name: "2개 세션에 전송" }).click();
     await expect(fanOut).toBeHidden();
     await openFolder();
-    await expect(pane(`${SHELL_LABEL} 2`).locator(".xterm-rows")).toContainText("MCW_FANOUT_OK");
-    await expect(pane("Echo Agent").locator(".xterm-rows")).toContainText("MCW_FANOUT_OK");
+    await expectDelivered(`${SHELL_LABEL} 2`, "MCW_FANOUT_OK");
+    await expectDelivered("Echo Agent", "MCW_FANOUT_OK");
 
     // The tree row's menu reads the diff back and offers no way to remove the worktree.
     await treeRow("feature/외부-변경").click({ button: "right" });

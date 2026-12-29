@@ -49,6 +49,14 @@ jobs:
           python-version: "3.11"
       - run: npm ci
       - run: npm run test:e2e:smoke
+      - name: Keep the E2E traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failure-smoke-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   full-electron-e2e:
     if: github.event_name == 'push'
@@ -76,3 +84,11 @@ jobs:
       - name: Run full Electron E2E on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:e2e
+      - name: Keep the E2E traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failure-${{ matrix.os }}-${{ github.run_attempt }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
