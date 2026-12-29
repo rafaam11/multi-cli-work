@@ -90,8 +90,6 @@ import { createRepoSyncService, harnessManagerRoot } from "./repo-sync/repo-sync
 import { repoSyncForSession } from "./repo-sync/repo-sync-brief";
 import { createNoticeGate, sessionNotice } from "./repo-sync/repo-sync-notice";
 import { resolveWorkProjectRepoPaths } from "./repo-sync/work-project-repos";
-import { readCloudRoots } from "./repo-sync/engine/cloud";
-import { readRepoSyncSettings } from "./repo-sync/engine/settings";
 import { createRepoLock } from "./repo-sync/repo-lock";
 import {
   changedPathsForRoot,

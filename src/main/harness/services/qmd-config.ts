@@ -96,7 +96,7 @@ export function serializeSettings(settings: QmdSettings): string {
 export function toKbConfig(settings: QmdSettings, roots: LogicalRoots, port: number): KbConfig {
   const sources = Object.entries(settings.sources).map(([name, source]) => {
     const local = fromLogicalPath(source.path, roots);
-    if (local === null) throw new Error("이 PC의 Drive 위치를 찾지 못했습니다. 설정 › PC · 프로필에서 지정하세요");
+    if (local === null) throw new Error("이 PC의 Drive 위치를 찾지 못했습니다. 설정 › 이 PC에서 지정하세요");
     return [name, local.replace(/\\/g, "/")] as const;
   });
   const { refreshMinutes, firstRefreshSeconds, denyPaths, denyWords, allow } = settings;

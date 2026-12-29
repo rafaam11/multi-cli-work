@@ -15,7 +15,6 @@ import { useTransientSet } from "../use-transient-set";
 import { FlowDetailPanel } from "./FlowDetailPanel";
 import { layoutFlow, signalPath } from "./flow-layout";
 import {
-  MCW_NODE_ID,
   buildFlowGraph,
   signalsFromBoardMessage,
   type FlowNode,

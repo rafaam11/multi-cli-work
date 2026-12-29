@@ -5,7 +5,6 @@ import { DEFAULT_SETTINGS } from "../../shared/settings-types";
 import type {
   WorkProject,
   WorkProjectLocalFolder,
-  WorkProjectMember,
   WorkProjectRegistryV1,
   WorkProjectRole,
 } from "../../shared/work-project-types";
@@ -75,14 +74,6 @@ function normalizeLocalFolders(folders: WorkProjectLocalFolder[] | undefined): W
       label: folder.label.length === 0 ? path.basename(folder.path) || folder.path : folder.label,
       path: folder.path,
     }));
-}
-
-/** 순서까지 같아야 같은 것으로 본다 — 순서가 흔들리면 사이드바 줄이 이유 없이 뛴다. */
-function sameMembers(left: readonly WorkProjectMember[], right: readonly WorkProjectMember[]): boolean {
-  return (
-    left.length === right.length &&
-    left.every((member, index) => member.projectId === right[index].projectId && member.role === right[index].role)
-  );
 }
 
 export class WorkProjectService {

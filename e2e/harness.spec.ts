@@ -61,7 +61,7 @@ test("compares with another PC and fixes only the chosen setting", async () => {
   try {
     const page = await app.firstWindow();
     await page.getByRole("menuitem", { name: "설정" }).click();
-    await page.getByRole("button", { name: "PC · 프로필" }).click();
+    await page.getByRole("button", { name: "이 PC" }).click();
     const pcClass = page.getByRole("radiogroup", { name: "이 PC의 구분" });
     await expect(pcClass.getByRole("radio", { name: "정하지 않음" })).toBeChecked();
     await pcClass.getByRole("radio", { name: "회사" }).click();

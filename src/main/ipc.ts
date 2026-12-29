@@ -10,7 +10,6 @@ import {
   pcId,
   harnessStepIds,
   harnessToken,
-  agentId,
   integer,
   followUpInput,
   slotViewsInput,
@@ -334,7 +333,7 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
   const requireDriveRoot = () => {
     const root = driveRoot();
     if (root === null) {
-      throw new Error(`이 PC의 문서 루트(${driveKindLabel(driveKind())}) 폴더가 지정되지 않았습니다 (설정 › PC · 프로필)`);
+      throw new Error(`이 PC의 문서 루트(${driveKindLabel(driveKind())}) 폴더가 지정되지 않았습니다 (설정 › 이 PC)`);
     }
     return root;
   };

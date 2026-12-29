@@ -1,11 +1,10 @@
 import type { AgentView } from "@shared/agent-types";
 import type { MultiCliWorkApi, TerminalSessionView, UpdaterStatus } from "@shared/api-types";
-import { emptyLocalHandoffSnapshot, type LocalSessionRecord } from "@shared/handoff-types";
 import type { SharedProject } from "@shared/project-types";
 import type { SharedWorktree } from "@shared/worktree-types";
 import { DEFAULT_PROJECT_CATEGORIES } from "@shared/settings-types";
 import type { WorkProject, WorkProjectRole } from "@shared/work-project-types";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { HOME_VIEW_KEY, HomeDashboard } from "./HomeDashboard";
 

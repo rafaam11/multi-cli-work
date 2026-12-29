@@ -16,7 +16,7 @@ import { DiffView } from "./DiffView";
 import { FanOutDialog } from "./FanOutDialog";
 import { HandoffDialog } from "./HandoffDialog";
 import { ForkDialog } from "./ForkDialog";
-import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
+import { SettingsDialog, type SettingsTab } from "./settings/SettingsDialog";
 import { AuxiliaryToolsDialog, type AuxiliaryTool } from "./AuxiliaryToolsDialog";
 import { RightSidebar, type RightSidebarTab } from "./RightSidebar";
 import { type OpenFileTab } from "./file-tabs";

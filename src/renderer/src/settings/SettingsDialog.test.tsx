@@ -34,6 +34,7 @@ describe("SettingsDialog", () => {
     render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
     fireEvent.click(screen.getByLabelText("창을 닫으면 트레이에 남기기"));
     await waitFor(() => expect(update).toHaveBeenCalledWith({ general: { closeToTray: false } }));
+    fireEvent.click(screen.getByRole("button", { name: "모양" }));
     fireEvent.click(screen.getByLabelText("애니메이션 줄이기"));
     await waitFor(() => expect(update).toHaveBeenCalledWith({ general: { reduceMotion: true } }));
   });
@@ -57,10 +58,13 @@ describe("SettingsDialog", () => {
     expect(onStartTool).toHaveBeenCalledWith("all-update");
   });
 
-  it("알림 탭의 구독 사용량 아래에 이력을 보인다", () => {
+  it("사용량 탭에 게이지 설정과 이력을 보이고, 알림 탭에는 두지 않는다", () => {
     Object.assign(window.multiCliWork, { usage: { history: vi.fn(async () => ({ samples: [] })) } });
     render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
     fireEvent.click(screen.getByRole("button", { name: "알림" }));
+    expect(screen.queryByRole("region", { name: "사용량 이력" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "사용량" }));
+    expect(screen.getByLabelText("상단 바에 사용량 게이지 표시")).toBeChecked();
     expect(screen.getByRole("region", { name: "사용량 이력" })).toBeInTheDocument();
   });
 
@@ -133,29 +137,59 @@ describe("SettingsDialog", () => {
     expect(await screen.findByText(/다른 프로그램이 이미 쓰고 있어/)).toBeInTheDocument();
   });
 
-  it("일반 탭에서 테마를 고른다", async () => {
-    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+  it("모양 탭에서 테마를 고른다", async () => {
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab="appearance" />);
     expect(screen.getByLabelText("테마")).toHaveValue("dark");
     fireEvent.change(screen.getByLabelText("테마"), { target: { value: "system" } });
     await waitFor(() => expect(update).toHaveBeenCalledWith({ appearance: { theme: "system" } }));
   });
 
   it("Claude Code 화면이 앱 테마를 따라가는 것을 끌 수 있다", async () => {
-    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
-    const toggle = screen.getByLabelText("Claude Code 화면도 앱 테마 따라가기 — 새로 시작하는 세션부터");
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab="appearance" />);
+    const toggle = screen.getByLabelText("Claude Code 화면도 앱 테마 따라가기");
+    expect(screen.getByText("새 세션부터")).toBeInTheDocument();
     expect(toggle).toBeChecked();
     fireEvent.click(toggle);
     await waitFor(() => expect(update).toHaveBeenCalledWith({ appearance: { claudeTheme: false } }));
   });
-  it("시각 효과와 화면 밀도를 저장하고 검색으로 다른 분류를 연다", async () => {
-    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
-    fireEvent.change(screen.getByLabelText("시각 효과 · 즉시 적용"), { target: { value: "minimal" } });
+  it("시각 효과와 화면 밀도를 저장한다", async () => {
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab="appearance" />);
+    fireEvent.change(screen.getByLabelText("시각 효과"), { target: { value: "minimal" } });
     await waitFor(() => expect(update).toHaveBeenCalledWith({ appearance: { effects: "minimal" } }));
-    fireEvent.change(screen.getByLabelText("화면 밀도 · 즉시 적용"), { target: { value: "compact" } });
+    fireEvent.change(screen.getByLabelText("화면 밀도"), { target: { value: "compact" } });
     await waitFor(() => expect(update).toHaveBeenCalledWith({ appearance: { density: "compact" } }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "설정 검색어" }), { target: { value: "font" } });
-    fireEvent.click(screen.getByRole("button", { name: /터미널 글꼴/ }));
-    expect(screen.getByLabelText("글꼴")).toBeInTheDocument();
+  });
+
+  it("검색은 탭이 아니라 그 줄로 데려가 포커스를 준다", async () => {
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    const search = screen.getByRole("searchbox", { name: "설정 검색어" });
+    fireEvent.change(search, { target: { value: "scrollback" } });
+    expect(screen.queryByLabelText("창을 닫으면 트레이에 남기기")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /스크롤백.*터미널/ }));
+    const field = screen.getByLabelText("스크롤백(줄)");
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field.closest(".settings-row")).toHaveClass("settings-row-found");
+    expect(search).toHaveValue("");
+
+    fireEvent.change(search, { target: { value: "없는말없는말" } });
+    expect(screen.getByText(/맞는 설정이 없습니다/)).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: "Escape" });
+    expect(search).toHaveValue("");
+    expect(screen.getByRole("dialog", { name: "설정" })).toBeInTheDocument();
+  });
+
+  it("탭을 앱·작업·연결 세 묶음으로 보이고, 없앤 기능의 탭은 없다", () => {
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    const nav = screen.getByRole("navigation", { name: "설정 분류" });
+    const names = (group: string) =>
+      within(within(nav).getByRole("group", { name: group })).getAllByRole("button").map((button) => button.textContent);
+    expect(names("앱")).toEqual(["모양", "일반", "알림", "단축키"]);
+    expect(names("작업")).toEqual(["터미널", "프로젝트", "파일"]);
+    expect(names("연결")).toEqual(["사용량", "원격", "이 PC"]);
+    for (const gone of ["시작 프로필", "워크스페이스", "Linear"]) {
+      expect(within(nav).queryByRole("button", { name: gone })).not.toBeInTheDocument();
+    }
+    for (const gone of [/Duet/, /PC에서 할 일/, /비서 우편함/]) expect(screen.queryByText(gone)).not.toBeInTheDocument();
   });
 
   it("적용되지 않는 언어 선택은 보여 주지 않는다", () => {
@@ -365,7 +399,7 @@ describe("파일 탭", () => {
 
   it("미지원 파일 자동 전환 토글이 부분 패치로 저장된다", async () => {
     openFiles();
-    fireEvent.click(screen.getByLabelText("인앱으로 열 때 미리보기를 지원하지 않는 파일은 연결 프로그램으로 열기"));
+    fireEvent.click(screen.getByLabelText("미리보기가 안 되는 파일은 연결 프로그램으로 열기"));
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith({ files: { unsupportedOpensWithOs: false } }),
     );
@@ -513,7 +547,7 @@ describe("구분 코드", () => {
   });
 });
 
-describe("PC · 프로필 탭", () => {
+describe("이 PC 탭", () => {
   const noRoots = { dev: null, data: null, work: null, drive: null };
   const info = {
     configured: { ...noRoots, dev: "D:\\dev" },
@@ -706,5 +740,34 @@ describe("드라이브 폴더 템플릿", () => {
       expect(update).toHaveBeenLastCalledWith({ projects: { folderTemplates: DEFAULT_SETTINGS.projects.folderTemplates } }),
     );
     expect(screen.getByLabelText("최소 폴더 목록")).toHaveValue(DEFAULT_SETTINGS.projects.folderTemplates[0]!.folders.join("\n"));
+  });
+});
+
+describe("설정 검색 색인", () => {
+  it("가리키는 줄이 실제로 그 탭에 있다", async () => {
+    const roots = { dev: null, data: null, work: null, drive: null };
+    const info = { configured: roots, detected: roots, effective: roots, driveKind: { configured: null, effective: "folder" }, home: "C:\\Users\\u" };
+    Object.assign(window.multiCliWork, {
+      usage: { history: vi.fn(async () => ({ samples: [] })) },
+      pcRoots: { get: vi.fn(async () => info) },
+      profile: { defaultPath: vi.fn(async () => null) },
+    });
+    const { SETTINGS_SEARCH_ENTRIES, SETTINGS_TABS } = await import("./settings-index");
+    const known = new Set(SETTINGS_TABS.map((tab) => tab.id));
+    for (const entry of SETTINGS_SEARCH_ENTRIES) {
+      expect(known.has(entry.tab), `${entry.title}의 탭`).toBe(true);
+      if (!entry.target) continue;
+      render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} initialTab={entry.tab} />);
+      await waitFor(() => expect(document.getElementById(entry.target!), `${entry.title} → #${entry.target}`).not.toBeNull());
+      cleanup();
+    }
+  });
+
+  it("한국어와 영어, 탭 이름으로 모두 찾는다", async () => {
+    const { searchSettings } = await import("./settings-index");
+    expect(searchSettings("tray").map((entry) => entry.target)).toContain("settings-close-to-tray");
+    expect(searchSettings("트레이").map((entry) => entry.target)).toContain("settings-close-to-tray");
+    expect(searchSettings("원격").map((entry) => entry.tab)).toEqual(["mobile"]);
+    expect(searchSettings("  ")).toEqual([]);
   });
 });

@@ -126,7 +126,7 @@ export class HarnessService {
 
   async setPublish(enabled: boolean, removeFile: boolean): Promise<HarnessState> {
     const store = this.store();
-    if (enabled && !store) throw new Error("Google Drive 폴더를 찾지 못했습니다. 설정 › PC · 프로필에서 Drive 위치를 확인하세요.");
+    if (enabled && !store) throw new Error("Google Drive 폴더를 찾지 못했습니다. 설정 › 이 PC에서 Drive 위치를 확인하세요.");
     const before = await this.consent();
     // 끈 뒤에도 어디에 올렸는지는 기억한다. 나중에 지울 때 확인한다.
     const next: Consent = { publish: enabled, spaceId: enabled && store ? await store.ensureSpaceId() : before.spaceId };

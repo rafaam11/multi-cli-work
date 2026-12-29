@@ -261,7 +261,7 @@ export class QmdService {
     if (kind === "personal") return null;
     return kind === "work"
       ? "회사 PC에는 개인 자료 검색을 설치하지 않습니다."
-      : "이 PC가 개인 PC인지 정하지 않았습니다. 설정 › PC · 프로필에서 구분을 고르세요.";
+      : "이 PC가 개인 PC인지 정하지 않았습니다. 설정 › 이 PC에서 구분을 고르세요.";
   }
 
   private assertAllowed(): void {

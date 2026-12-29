@@ -1,7 +1,6 @@
 import type { AgentView } from "@shared/agent-types";
 import type { SharedProject } from "@shared/project-types";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import type { MultiCliWorkApi } from "@shared/api-types";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NewSessionLauncher } from "./NewSessionLauncher";
 

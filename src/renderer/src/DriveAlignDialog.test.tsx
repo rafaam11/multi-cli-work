@@ -168,7 +168,7 @@ describe("DriveAlignDialog", () => {
 
   it("드라이브를 열 수 없으면 어디서 지정하는지 알려 준다", async () => {
     setup([], { available: false, folders: [], categories: [] });
-    expect(await screen.findByText(/설정 › PC · 프로필에서 지정하세요/)).toBeInTheDocument();
+    expect(await screen.findByText(/설정 › 이 PC에서 지정하세요/)).toBeInTheDocument();
     expect(applyButton()).toBeDisabled();
   });
 });

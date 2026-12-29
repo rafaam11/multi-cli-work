@@ -215,7 +215,7 @@ export function WorkProjectCreateDialog({
             {overview === null ? (
               <p className="detail-empty">드라이브를 읽는 중…</p>
             ) : !overview.available ? (
-              <p className="detail-empty">이 PC의 {driveLabel} 폴더를 찾지 못했습니다. 설정 › PC · 프로필에서 지정하세요.</p>
+              <p className="detail-empty">이 PC의 {driveLabel} 폴더를 찾지 못했습니다. 설정 › 이 PC에서 지정하세요.</p>
             ) : unlinked.length === 0 ? (
               <p className="detail-empty">드라이브의 모든 프로젝트 폴더가 이미 업무 프로젝트입니다.</p>
             ) : (

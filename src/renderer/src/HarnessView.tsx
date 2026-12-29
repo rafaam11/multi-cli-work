@@ -263,7 +263,7 @@ export function HarnessView({ onClose }: { onClose(): void }) {
             </button>
           </div>
         ) : null}
-        {state && !state.driveReady ? <p>Google Drive 폴더를 찾지 못해 다른 PC의 목록을 볼 수 없습니다. 설정 › PC · 프로필에서 위치를 지정하세요.</p> : null}
+        {state && !state.driveReady ? <p>Google Drive 폴더를 찾지 못해 다른 PC의 목록을 볼 수 없습니다. 설정 › 이 PC에서 위치를 지정하세요.</p> : null}
         {state?.publishError ? <p role="alert" className="harness-error">올리지 못했습니다: {state.publishError}</p> : null}
 
         {publishPanel === "off" ? (

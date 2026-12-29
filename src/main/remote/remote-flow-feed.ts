@@ -8,7 +8,6 @@ import type {
   RemoteFlowSignal,
   RemoteFlowSnapshot,
 } from "../../shared/remote-flow-types";
-import type { RemoteHostLink } from "../../shared/remote-types";
 import type { WorkProjectRole } from "../../shared/work-project-types";
 
 /**

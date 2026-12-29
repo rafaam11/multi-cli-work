@@ -95,12 +95,6 @@ export function pcId(value: unknown, label: string): string {
   return value;
 }
 
-/** An agent id as the agent registry names it. */
-export function agentId(value: unknown, label: string): string {
-  if (typeof value !== "string" || !AGENT_ID_PATTERN.test(value)) throw new Error(`${label} is invalid`);
-  return value;
-}
-
 export function integer(value: unknown, label: string): number {
   if (!Number.isInteger(value)) throw new Error(`${label} must be an integer`);
   return value as number;

@@ -16,7 +16,6 @@ import {
   graphInput,
   mcwRepo,
   sessionFixture,
-  workProject,
 } from "./flow-test-fixtures";
 
 const edge = (graph: ReturnType<typeof buildFlowGraph>, id: string) => graph.edges.find((candidate) => candidate.id === id);

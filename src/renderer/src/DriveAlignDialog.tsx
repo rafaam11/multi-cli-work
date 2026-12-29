@@ -201,7 +201,7 @@ export function DriveAlignDialog({ categories, defaultCategory, onApply, onClose
           {plan === null ? (
             error === null ? <p className="detail-empty">드라이브를 읽는 중…</p> : null
           ) : !plan.available ? (
-            <p className="detail-empty">이 PC의 {driveLabel} 폴더를 찾지 못했습니다. 설정 › PC · 프로필에서 지정하세요.</p>
+            <p className="detail-empty">이 PC의 {driveLabel} 폴더를 찾지 못했습니다. 설정 › 이 PC에서 지정하세요.</p>
           ) : (
             <div className="drive-align-body">
               {rows.length === 0 ? (

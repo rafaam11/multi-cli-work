@@ -1,7 +1,7 @@
 import { ArrowLeft, GitBranch, LayoutGrid, User, Waypoints, Zap, ZapOff } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { FlowSignal } from "@shared/flow-signals";
-import type { RemoteFlowSignal, RemoteFlowSnapshot } from "@shared/remote-flow-types";
+import type { RemoteFlowSignal } from "@shared/remote-flow-types";
 import { AgentIcon, GoogleDriveIcon } from "../../brand-icons";
 import { layoutFlow, signalPath } from "../../flow/flow-layout";
 import { buildFlowGraph, type FlowNode } from "../../flow/flow-model";
