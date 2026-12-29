@@ -922,9 +922,11 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await page.keyboard.press("Control+,");
     const dialog = page.getByRole("dialog", { name: "설정", exact: true });
     await dialog.getByRole("searchbox", { name: "설정 검색어" }).fill("시각 효과");
+    // 검색은 그 설정이 있는 탭을 열고 그 줄의 컨트롤에 포커스를 준다.
     await dialog.getByRole("button", { name: /시각 효과/ }).click();
-    await dialog.getByLabel("시각 효과 · 즉시 적용").selectOption("minimal");
-    await dialog.getByLabel("화면 밀도 · 즉시 적용").selectOption("compact");
+    await expect(dialog.getByLabel("시각 효과", { exact: true })).toBeFocused();
+    await dialog.getByLabel("시각 효과", { exact: true }).selectOption("minimal");
+    await dialog.getByLabel("화면 밀도", { exact: true }).selectOption("compact");
     await expect(page.locator("html")).toHaveAttribute("data-effects", "minimal");
     await expect(page.locator("html")).toHaveAttribute("data-density", "compact");
     await attachScreenshot("workbench-appearance-settings");
@@ -946,7 +948,7 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
       return { top: rect.top, height: Math.round(rect.height) };
     });
     expect(geometry).toEqual({ top: 0, height: 35 });
-    for (const label of ["파일", "보기", "세션", "도움말"]) {
+    for (const label of ["파일", "보기", "세션", "도구", "도움말"]) {
       await expect(titleBar.getByRole("menuitem", { name: label })).toBeVisible();
     }
     for (const label of ["최소화", "최대화", "닫기"]) {
@@ -967,9 +969,9 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menu", { name: "도움말" })).toBeHidden();
 
-    const commandCentre = titleBar.getByRole("button", { name: "빠른 열기" });
-    await expect(commandCentre).toContainText("Sample Project");
-    await commandCentre.click();
+    // 가운데는 지금 위치를 글자로만 말하고, 빠른 열기는 메뉴 옆 돋보기 버튼이 연다.
+    await expect(titleBar.locator(".title-bar-location")).toContainText("Sample Project");
+    await titleBar.getByRole("button", { name: "빠른 열기" }).click();
     await expect(page.getByRole("dialog", { name: "빠른 열기" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "빠른 열기" })).toBeHidden();
