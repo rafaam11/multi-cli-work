@@ -29,6 +29,14 @@ describe("HumanInputTracker", () => {
     expect(tracker.draft("s").length).toBe(5);
   });
 
+  it("does not count the body of a terminal's DCS reply as typing", () => {
+    const tracker = new HumanInputTracker(() => 0);
+    tracker.note("s", "\u001bP1$r0m\u001b\\");
+    expect(tracker.draft("s").length).toBe(0);
+    tracker.note("s", "\u001bP1$r2 q\u001b\\ab");
+    expect(tracker.draft("s").length).toBe(2);
+  });
+
   it("never goes below zero, keeps sessions apart, forgets, and notifies", () => {
     const tracker = new HumanInputTracker(() => 0);
     const changed: string[] = [];

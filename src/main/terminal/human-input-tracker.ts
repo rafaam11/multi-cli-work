@@ -71,8 +71,9 @@ function skipEscapeSequence(data: string, start: number): number {
     }
     return data.length - 1;
   }
-  if (next === "]") {
-    // OSC runs to BEL or ST; the phone never sends one, but a paste could carry one.
+  if (next === "]" || next === "P") {
+    // OSC and DCS run to BEL or ST. The phone never sends one, but a paste could carry one, and
+    // xterm answers a setting query with a DCS whose body would otherwise read as a stuck draft.
     let index = start + 2;
     while (index < data.length) {
       if (data.charCodeAt(index) === 0x07) return index;
