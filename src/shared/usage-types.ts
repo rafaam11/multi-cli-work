@@ -83,3 +83,23 @@ export function tightestWindows(windows: readonly UsageWindow[]): UsageWindow[] 
   }
   return [...tightest.values()].sort((a, b) => WINDOW_ORDER[a.kind] - WINDOW_ORDER[b.kind]);
 }
+
+/** Percent used from which the title bar brings a hidden window back — where the gauge turns amber. */
+export const BAR_WARNING_PERCENT = 60;
+
+/**
+ * What the title bar itself shows for a provider: the five-hour window, and the week only once it is
+ * worth a warning. A provider without a five-hour window shows the one nearest its limit instead of
+ * nothing. The popover still lists every window.
+ */
+export function barWindows(windows: readonly UsageWindow[]): UsageWindow[] {
+  const tightest = tightestWindows(windows);
+  if (!tightest.some((window) => window.kind === "5h")) {
+    const nearest = tightest.reduce<UsageWindow | null>(
+      (best, window) => (!best || window.usedPercent > best.usedPercent ? window : best),
+      null,
+    );
+    return nearest ? [nearest] : [];
+  }
+  return tightest.filter((window) => window.kind === "5h" || (window.kind === "weekly" && window.usedPercent >= BAR_WARNING_PERCENT));
+}

@@ -1,4 +1,5 @@
 import {
+  barWindows,
   orderedWindows,
   tightestWindows,
   type ProviderUsage,
@@ -32,7 +33,8 @@ function summary(name: string, usage: ProviderUsage): string {
 
 /**
  * Subscription usage in the title bar: a battery-like meter per limit window, filled by how much is
- * left with the percentage inside, amber and then red as it runs out. A subscription with several quota groups (Antigravity) shows the group nearest
+ * left with the percentage inside, amber and then red as it runs out. The bar keeps to the five-hour
+ * window and shows the week only once it is running low (`barWindows`). A subscription with several quota groups (Antigravity) shows the group nearest
  * its limit and lists every group in the popover. Opening it asks for fresh figures and shows each
  * window as a bar of what is left with the time until it resets.
  */
@@ -111,7 +113,7 @@ export function UsageGauge({
         {shown.map(({ id, Icon, usage: figures }) => (
           <span key={id} className="usage-provider">
             <Icon size={11} />
-            {tightestWindows(figures.windows).map((window) => (
+            {barWindows(figures.windows).map((window) => (
               <span key={window.kind} className="usage-figure" data-level={gaugeLevel(window.usedPercent)}>
                 <span className="usage-figure-label">{windowLabel(window.kind)} </span>
                 <span className="usage-meter">

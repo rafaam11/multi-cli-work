@@ -36,6 +36,20 @@ describe("UsageGauge", () => {
     expect(fills.map((fill) => fill.style.width)).toEqual(["57.6%", "12%", "46%"]);
   });
 
+  it("keeps a calm week out of the bar but still says it aloud and lists it in the popover", () => {
+    const calm: UsageSnapshot = {
+      ...snapshot,
+      claude: { ...snapshot.claude!, windows: [{ kind: "5h", usedPercent: 42.4, resetsAt: null }, { kind: "weekly", usedPercent: 30, resetsAt: null }] },
+      codex: null,
+    };
+    const { container } = render(<UsageGauge usage={calm} {...handlers()} />);
+    expect([...container.querySelectorAll(".usage-figure")].map((figure) => figure.textContent)).toEqual(["5시간 58%"]);
+    const button = screen.getByRole("button", { name: /구독 사용량/ });
+    expect(button.getAttribute("aria-label")).toBe("구독 사용량 남은 한도: Claude 5시간 58% · 주간 70%");
+    fireEvent.click(button);
+    expect(screen.getByRole("region", { name: "Claude 사용량" })).toHaveTextContent("70% 남음");
+  });
+
   it("opens a popover with bars, reset times and freshness, asking for fresh figures", () => {
     const { onOpen, onRefresh } = handlers();
     render(<UsageGauge usage={snapshot} onOpen={onOpen} onRefresh={onRefresh} />);
