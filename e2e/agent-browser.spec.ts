@@ -273,6 +273,29 @@ test("a session drives its own browser through the MCP tools, and the user can w
     await page.evaluate(() => window.multiCliWork.settings.update({ browser: { enabled: false } }));
     expect((await tool("browser_open", { url: localUrl })).error).toContain("꺼져 있습니다");
     await tool("exit", {}, false);
+  } catch (error) {
+    // What the hidden page looked like when a step failed: is it alive, did the click land?
+    const state = await app.evaluate(async ({ BaseWindow, WebContentsView }) => {
+      const views = BaseWindow.getAllWindows().flatMap((window) =>
+        window.contentView.children
+          .filter((view): view is Electron.WebContentsView => view instanceof WebContentsView)
+          .map((view) => ({ window, view })));
+      return Promise.all(views.map(async ({ window, view }) => {
+        const contents = view.webContents;
+        const probe = (code: string) => Promise.race([
+          contents.executeJavaScript(code).then((value) => String(value), (reason) => `threw ${String(reason)}`),
+          new Promise<string>((resolve) => setTimeout(() => resolve("no answer in 3s"), 3_000)),
+        ]);
+        return {
+          url: contents.getURL(), windowVisible: window.isVisible(), bounds: view.getBounds(), crashed: contents.isCrashed(),
+          loading: contents.isLoading(), debuggerAttached: contents.debugger.isAttached(), focused: contents.isFocused(),
+          out: await probe("document.getElementById('out') ? document.getElementById('out').textContent : 'no #out'"),
+          visibility: await probe("document.visibilityState + ' ' + innerWidth + 'x' + innerHeight + ' focus=' + document.hasFocus()"),
+        };
+      }));
+    }).catch((reason) => `could not inspect: ${String(reason)}`);
+    console.log("AGENT_BROWSER_STATE " + JSON.stringify(state));
+    throw error;
   } finally {
     // The shell session is still alive: teardown must not wait on the quit confirmation.
     await app.evaluate(({ dialog }) => {
