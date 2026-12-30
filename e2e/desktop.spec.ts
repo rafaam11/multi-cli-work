@@ -1,5 +1,5 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -1851,7 +1851,8 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     const gauge = page.locator(".title-bar").getByRole("button", { name: /^구독 사용량 남은 한도: Codex 5시간 9% · 주간 60%$/ });
     await expect(gauge).toBeVisible();
     await expect(page.locator(".project-sidebar").getByRole("button", { name: /^구독 사용량/ })).toHaveCount(0);
-    await expect(gauge.locator(".usage-figure")).toHaveText(["5시간 9%", "주간 60%"]);
+    // The week is only 40% used, so the bar keeps to the five-hour window; the popover still lists it.
+    await expect(gauge.locator(".usage-figure")).toHaveText(["5시간 9%"]);
     await expect(gauge.locator(".usage-figure").first()).toHaveAttribute("data-level", "high");
     const gaugeBox = await gauge.boundingBox();
     const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
@@ -1880,6 +1881,91 @@ else { process.stderr.write("unsupported fake gh command: " + args.join(" ")); p
     await attachScreenshot("usage-gauge");
     await page.keyboard.press("Escape");
     await expect(popover).toBeHidden();
+  });
+
+  test("shows CPU and memory in the title bar and ends a process from the list on the second press", async () => {
+    test.skip(!WINDOWS, "The process list reads the Windows process table.");
+    const gauge = page.locator(".title-bar").getByRole("button", { name: /^시스템 사용량: CPU \d+%, 메모리 \d+%$/ });
+    await expect(gauge).toBeVisible({ timeout: 15_000 });
+    await expect(gauge.locator(".usage-figure")).toHaveText([/^CPU\d+%$/, /^RAM\d+%$/]);
+
+    // A session with something running under it, so the list has a session line to show.
+    await openFolder();
+    const known = await page.evaluate(async () => (await window.multiCliWork.terminals.list()).map((session) => session.id));
+    await startAgentSession(page, SHELL_LABEL);
+    // Written straight to the new session: by now the page shows several terminals.
+    const sessionId = await expect
+      .poll(() =>
+        page.evaluate(
+          async (before) => (await window.multiCliWork.terminals.list()).find((item) => !before.includes(item.id) && item.pid !== null)?.id ?? null,
+          known,
+        ),
+      )
+      .not.toBeNull()
+      .then(() =>
+        page.evaluate(
+          async (before) => (await window.multiCliWork.terminals.list()).find((item) => !before.includes(item.id))!.id,
+          known,
+        ),
+      );
+    await page.evaluate((id) => window.multiCliWork.terminals.write(id, "ping -t 127.0.0.1 | Out-Null\r"), sessionId);
+
+    const victim = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { stdio: "ignore", windowsHide: true });
+    const victimExit = new Promise<void>((resolve) => victim.once("exit", () => resolve()));
+    try {
+      await gauge.click();
+      const list = page.getByRole("dialog", { name: "시스템 상태" });
+      await expect(list.locator(".system-group").first()).toBeVisible({ timeout: 30_000 });
+      const box = await list.boundingBox();
+      const viewport = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width);
+      expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height);
+
+      // The app itself is listed and cannot be ended from here.
+      const self = list.locator('.system-group[data-kind="self"]');
+      await expect(self).toBeVisible();
+      await expect(self.locator(".system-kill")).toHaveCount(0);
+
+      const node = list.locator(".system-group", { has: page.locator("> .system-row .system-label", { hasText: /^node$/ }) });
+      await node.locator("> .system-row button.system-name").click();
+      const row = node.locator(".system-process", { hasText: `PID ${victim.pid}` });
+      await expect(row).toBeVisible({ timeout: 15_000 });
+      await attachScreenshot("system-process-list");
+      // The first press only arms the button, and it disarms after three seconds.
+      await row.getByRole("button", { name: /\d 종료$/ }).click();
+      await expect(row.getByRole("button", { name: /정말 종료\?$/ })).toBeVisible();
+      expect(victim.exitCode).toBeNull();
+      await row.getByRole("button", { name: /정말 종료\?$/ }).click();
+      await victimExit;
+      await expect(row).toHaveCount(0, { timeout: 15_000 });
+
+      // What the session started sits on the session's line; ending it leaves the session running.
+      const session = list.locator(`.system-group[data-group="session:${sessionId}"]`);
+      await expect(session).toHaveCount(1);
+      await session.locator("> .system-row button.system-name").click();
+      const ping = session.locator(".system-process", { hasText: /PING\.EXE/i });
+      await expect(ping).toBeVisible({ timeout: 15_000 });
+      await expect(session.locator(".system-process", { hasText: "세션" }).locator(".system-kill")).toHaveCount(0);
+      await ping.getByRole("button", { name: /\d 종료$/ }).click();
+      await ping.getByRole("button", { name: /정말 종료\?$/ }).click();
+      await expect(ping).toHaveCount(0, { timeout: 15_000 });
+      await expect(session).toHaveCount(1);
+
+      // The session's own line ends the session itself.
+      await session.locator("> .system-row").getByRole("button", { name: /세션 종료$/ }).click();
+      await session.locator("> .system-row").getByRole("button", { name: /정말 종료\?$/ }).click();
+      await expect(session).toHaveCount(0, { timeout: 15_000 });
+      await page.keyboard.press("Escape");
+      await expect(list).toBeHidden();
+    } finally {
+      victim.kill();
+      await page.evaluate(async (before) => {
+        for (const session of await window.multiCliWork.terminals.list()) {
+          if (!before.includes(session.id)) await window.multiCliWork.terminals.remove(session.id);
+        }
+      }, known);
+    }
   });
 
   test("removes a folder from the list through the context menu without deleting it from disk", async () => {

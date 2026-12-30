@@ -178,6 +178,11 @@ export interface UsageSettings {
   notifyAt90: boolean;
 }
 
+/** 타이틀바의 CPU·RAM 막대와 프로세스 목록. Windows에서만 보인다. */
+export interface SystemMonitorSettings {
+  enabled: boolean;
+}
+
 export interface AppSettings {
   /** 지금은 선택 저장만 한다 — i18n 도입은 별도 작업. */
   language: "ko" | "en";
@@ -193,6 +198,7 @@ export interface AppSettings {
   appearance: AppearanceSettings;
   remote: RemoteSettings;
   usage: UsageSettings;
+  systemMonitor: SystemMonitorSettings;
   pcRoots: PcRootsSettings;
   /** 이 PC 문서 루트의 종류(아이콘·이름). null이면 경로로 짐작한다. pcRoots처럼 PC마다 다르다. */
   driveKind: DriveKind | null;
@@ -242,6 +248,7 @@ export interface AppSettingsPatch {
   appearance?: Partial<AppearanceSettings>;
   remote?: Partial<RemoteSettings>;
   usage?: Partial<UsageSettings>;
+  systemMonitor?: Partial<SystemMonitorSettings>;
   pcRoots?: Partial<PcRootsSettings>;
   driveKind?: DriveKind | null;
   pcClass?: PcClass | null;
@@ -297,6 +304,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   appearance: { theme: "dark", effects: "rich", density: "comfortable", claudeTheme: true },
   remote: { enabled: false, port: DEFAULT_REMOTE_PORT },
   usage: { enabled: true, notifyAt90: true },
+  systemMonitor: { enabled: true },
   pcRoots: { dev: null, data: null, work: null, drive: null },
   driveKind: null,
   pcClass: null,
@@ -467,6 +475,7 @@ export function parseSettings(value: unknown): AppSettings {
   const statuses = isRecord(notifications.statuses) ? notifications.statuses : {};
   const quietHours = isRecord(notifications.quietHours) ? notifications.quietHours : {};
   const usage = isRecord(raw.usage) ? raw.usage : {};
+  const systemMonitor = isRecord(raw.systemMonitor) ? raw.systemMonitor : {};
   const pcRoots = isRecord(raw.pcRoots) ? raw.pcRoots : {};
   const handoff = isRecord(raw.handoff) ? raw.handoff : {};
 
@@ -595,6 +604,7 @@ export function parseSettings(value: unknown): AppSettings {
       enabled: readBoolean(usage.enabled, defaults.usage.enabled),
       notifyAt90: readBoolean(usage.notifyAt90, defaults.usage.notifyAt90),
     },
+    systemMonitor: { enabled: readBoolean(systemMonitor.enabled, defaults.systemMonitor.enabled) },
     pcRoots: {
       dev: readRootPath(pcRoots.dev),
       data: readRootPath(pcRoots.data),
@@ -647,6 +657,7 @@ export function mergeSettingsPatch(current: AppSettings, patch: AppSettingsPatch
     appearance: { ...current.appearance, ...patch.appearance },
     remote: { ...current.remote, ...patch.remote },
     usage: { ...current.usage, ...patch.usage },
+    systemMonitor: { ...current.systemMonitor, ...patch.systemMonitor },
     pcRoots: { ...current.pcRoots, ...patch.pcRoots },
     driveKind: patch.driveKind !== undefined ? patch.driveKind : current.driveKind,
     pcClass: patch.pcClass !== undefined ? patch.pcClass : current.pcClass,

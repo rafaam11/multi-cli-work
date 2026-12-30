@@ -20,6 +20,8 @@ interface TitleBarProps {
   onJumpToWaiting?(): void;
   /** 창 버튼 왼쪽에 놓이는 구독 사용량 게이지. */
   usageGauge?: ReactNode;
+  /** 사용량 게이지 왼쪽의 CPU·RAM 막대. */
+  systemGauge?: ReactNode;
 }
 
 export interface TitleBarWaiting {
@@ -52,6 +54,7 @@ export function TitleBar({
   onOpenSettings,
   onJumpToWaiting,
   usageGauge,
+  systemGauge,
 }: TitleBarProps) {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [openSubmenuId, setOpenSubmenuId] = useState<string | null>(null);
@@ -280,7 +283,10 @@ export function TitleBar({
         ) : null}
       </div>
 
-      {usageGauge}
+      <div className="title-bar-gauges">
+        {systemGauge}
+        {usageGauge}
+      </div>
 
       <div className="window-controls">
         <button type="button" aria-label="최소화" onClick={() => void window.multiCliWork.window.minimize()}>

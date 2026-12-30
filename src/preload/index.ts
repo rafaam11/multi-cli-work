@@ -9,6 +9,7 @@ import type {
 } from "../shared/api-types";
 import type { RemoteHostView, RemoteShelf } from "../shared/remote-types";
 import type { SessionIndicatorsUpdate, TerminalEvent } from "../shared/terminal-types";
+import type { ProcessListSnapshot, SystemMonitorState } from "../shared/system-monitor-types";
 import type { UsageSnapshot } from "../shared/usage-types";
 import type { RepoSyncSessionNotice } from "../shared/repo-sync-types";
 import type { RemoteControlSnapshot } from "../shared/remote-control-types";
@@ -287,6 +288,22 @@ const api: MultiCliWorkApi = {
       ipcRenderer.on("terminals:indicators", handler);
       return () => ipcRenderer.removeListener("terminals:indicators", handler);
     },
+  },
+  systemMonitor: {
+    state: () => ipcRenderer.invoke("system:state"),
+    onChange(listener) {
+      const handler = (_event: Electron.IpcRendererEvent, state: SystemMonitorState) => listener(state);
+      ipcRenderer.on("system:changed", handler);
+      return () => ipcRenderer.removeListener("system:changed", handler);
+    },
+    openProcesses: () => ipcRenderer.invoke("system:processes-open"),
+    closeProcesses: () => ipcRenderer.invoke("system:processes-close"),
+    onProcesses(listener) {
+      const handler = (_event: Electron.IpcRendererEvent, snapshot: ProcessListSnapshot) => listener(snapshot);
+      ipcRenderer.on("system:processes-changed", handler);
+      return () => ipcRenderer.removeListener("system:processes-changed", handler);
+    },
+    kill: (request) => ipcRenderer.invoke("system:kill", request),
   },
   usage: {
     history: () => ipcRenderer.invoke("usage:history"),

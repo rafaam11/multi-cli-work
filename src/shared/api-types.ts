@@ -280,6 +280,16 @@ export interface MultiCliWorkApi {
     move(id: string, direction: "up" | "down"): Promise<import("./delivery-types").DeliveryRecord | null>;
   };
   /** Claude·Codex·Antigravity 구독 사용량(타이틀바 게이지). */
+  /** 타이틀바의 CPU·RAM 수치와 그 뒤의 프로세스 목록. */
+  systemMonitor: {
+    state(): Promise<import("./system-monitor-types").SystemMonitorState>;
+    onChange(listener: (state: import("./system-monitor-types").SystemMonitorState) => void): () => void;
+    /** 목록을 연다. 열려 있는 동안 주기적으로 다시 불러야 닫히지 않는다. */
+    openProcesses(): Promise<import("./system-monitor-types").ProcessListSnapshot | null>;
+    closeProcesses(): Promise<void>;
+    onProcesses(listener: (snapshot: import("./system-monitor-types").ProcessListSnapshot) => void): () => void;
+    kill(request: import("./system-monitor-types").ProcessKillRequest): Promise<import("./system-monitor-types").ProcessKillResult>;
+  };
   usage: {
     history(): Promise<import("./usage-types").UsageHistorySnapshot>;
     state(): Promise<UsageSnapshot>;

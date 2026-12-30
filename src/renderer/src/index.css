@@ -535,11 +535,200 @@ button:focus-visible {
 }
 
 /* Subscription usage: a meter filled by what is left of each limit window, turning amber → red as it runs out. */
-.usage-gauges {
-  position: relative;
+/* Column 3 of the title bar: the system meters, then the subscription meters. Each opens its own
+   popover, so each is its own positioning box. */
+.title-bar-gauges {
+  display: flex;
   grid-column: 3;
+  align-items: center;
   padding: 0 6px;
+}
+
+.usage-gauges,
+.system-gauges {
+  position: relative;
   -webkit-app-region: no-drag;
+}
+
+.system-gauge-button {
+  gap: 8px;
+}
+
+.system-figure-label {
+  color: var(--muted);
+  font: var(--type-caption);
+}
+
+/* The process list: wider than the usage popover, and it scrolls inside so the head stays put. */
+.usage-popover.system-popover {
+  width: 520px;
+  overflow: hidden;
+  gap: 6px;
+}
+
+.system-summary {
+  display: flex;
+  margin: 0;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--muted);
+}
+
+.system-summary strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.system-loading {
+  margin: 0;
+  color: var(--quiet);
+}
+
+.system-list,
+.system-processes {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.system-list {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.system-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 52px 62px 92px;
+  align-items: center;
+  column-gap: 6px;
+  min-height: 24px;
+}
+
+.system-row[data-columns="5"] {
+  grid-template-columns: minmax(0, 1fr) 52px 62px 48px 92px;
+}
+
+.system-head {
+  padding-right: 8px;
+  border-bottom: 1px solid var(--line);
+  color: var(--quiet);
+  font: var(--type-caption);
+}
+
+.system-list .system-row {
+  padding-right: 8px;
+}
+
+.system-group + .system-group {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.system-sort {
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: none;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+
+.system-sort[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.system-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  color: var(--text);
+  background: none;
+  font: inherit;
+  text-align: left;
+}
+
+button.system-name {
+  cursor: pointer;
+}
+
+.system-process .system-name {
+  padding-left: 17px;
+  color: var(--muted);
+}
+
+.system-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.system-group[data-kind="session"] > .system-row .system-label {
+  font-weight: 600;
+}
+
+.system-detail {
+  flex: 0 0 auto;
+  color: var(--quiet);
+  font: var(--type-caption);
+  white-space: nowrap;
+}
+
+.system-orphan {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 8px;
+  color: var(--amber);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+  font: var(--type-caption);
+  white-space: nowrap;
+}
+
+.system-cell {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.system-cell[data-level="warn"] {
+  color: var(--amber);
+}
+
+.system-cell[data-level="high"] {
+  color: var(--red);
+}
+
+.system-kill {
+  justify-self: end;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  background: transparent;
+  font: var(--type-caption);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.system-kill:hover {
+  border-color: var(--line-strong);
+  color: var(--text);
+}
+
+.system-kill[data-armed] {
+  border-color: var(--red);
+  color: var(--surface-raised);
+  background: var(--red);
+}
+
+.system-failure {
+  margin: 0 0 3px 17px;
+  color: var(--red);
+  font: var(--type-caption);
 }
 
 .usage-gauge-button {

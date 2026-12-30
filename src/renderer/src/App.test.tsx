@@ -388,6 +388,14 @@ function createApi(options?: {
       setNotify: vi.fn().mockResolvedValue(undefined),
       onChanged: vi.fn(() => () => undefined),
     },
+    systemMonitor: {
+      state: vi.fn().mockResolvedValue({ supported: false, totals: null }),
+      onChange: vi.fn(() => () => undefined),
+      openProcesses: vi.fn().mockResolvedValue(null),
+      closeProcesses: vi.fn().mockResolvedValue(undefined),
+      onProcesses: vi.fn(() => () => undefined),
+      kill: vi.fn().mockResolvedValue({ ok: true, failed: [] }),
+    },
     usage: {
       history: vi.fn(async () => ({ samples: [] })),
       state: vi.fn().mockResolvedValue({ claude: null, codex: null }),

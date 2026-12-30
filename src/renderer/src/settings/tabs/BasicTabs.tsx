@@ -380,7 +380,7 @@ export function UsageTab({ settings, update }: TabProps) {
     <>
       <h2>사용량</h2>
       <p className="settings-hint">
-        상단 바 오른쪽에 Claude·Codex·Antigravity의 5시간·주간 한도가 몇 퍼센트 남았는지 보입니다.
+        상단 바 오른쪽에 Claude·Codex·Antigravity의 5시간 한도가 몇 퍼센트 남았는지 보입니다. 주간 한도는 60% 넘게 썼을 때만 나타나고, 게이지를 누르면 전부 보입니다.
       </p>
       <SettingSection title="게이지">
         <ToggleRow
@@ -395,6 +395,17 @@ export function UsageTab({ settings, update }: TabProps) {
           checked={usage.notifyAt90}
           onChange={(notifyAt90) => update({ usage: { notifyAt90 } })}
         />
+      </SettingSection>
+      <SettingSection title="시스템 상태">
+        <ToggleRow
+          id="settings-system-monitor-enabled"
+          label="상단 바에 CPU·RAM 막대 표시"
+          checked={settings.systemMonitor.enabled}
+          onChange={(enabled) => update({ systemMonitor: { enabled } })}
+        />
+        <p className="settings-hint">
+          Windows에서만 보입니다. 막대를 누르면 CPU·메모리·GPU를 많이 쓰는 순서로 앱과 세션이 나오고, 거기서 바로 종료할 수 있습니다.
+        </p>
       </SettingSection>
       <details className="settings-details">
         <summary>사용량을 읽는 방법</summary>

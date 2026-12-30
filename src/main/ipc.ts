@@ -62,6 +62,7 @@ import {
 } from "./projects/drive-service";
 import { planDriveAlign, resolveDriveAlign } from "./projects/drive-align";
 import { isPullRequestReviewAgent } from "../shared/github-types";
+import { parseProcessKillRequest } from "./system-monitor/process-kill";
 
 export type { IpcRegistrar } from "./ipc-gateways";
 
@@ -765,6 +766,14 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     dependencies.board.list(nonEmptyString(projectId, "Project id")),
   );
   ipc.handle("board:post", (_event, input: unknown) => dependencies.board.post(validateBoardPostInput(input)));
+  ipc.handle("system:state", () => dependencies.systemMonitor?.state() ?? { supported: false, totals: null });
+  ipc.handle("system:processes-open", () => dependencies.systemMonitor?.openProcesses() ?? null);
+  ipc.handle("system:processes-close", () => dependencies.systemMonitor?.closeProcesses());
+  ipc.handle("system:kill", async (_event, request: unknown) => {
+    const parsed = parseProcessKillRequest(request);
+    if (!parsed || !dependencies.systemMonitor) return { ok: false, failed: [] };
+    return dependencies.systemMonitor.kill(parsed);
+  });
   ipc.handle("usage:state", () => dependencies.usage.state());
   ipc.handle("usage:history", () => dependencies.usageHistory?.list() ?? { samples: [] });
   ipc.handle("usage:refresh", (_event, options?: { force?: unknown }) => dependencies.usage.refresh(options?.force === true));

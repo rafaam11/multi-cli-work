@@ -170,6 +170,7 @@ import { USAGE_PROVIDER_NAMES } from "../shared/usage-types";
 import { HandoffService } from "./handoff/handoff-service";
 import { DriveBase } from "./harness/drive-base";
 import { parseUsageSnapshot, UsageService, type ClaudeReading } from "./usage/usage-service";
+import { createSystemMonitor } from "./system-monitor/system-monitor";
 import { aggregateTaskbarProgress, type TaskbarProgress } from "./window-progress";
 import { PcRootsProvider } from "./settings/pc-roots";
 import { createProfileGateway } from "./profile/profile-gateway";
@@ -1145,6 +1146,12 @@ export async function createDesktopRuntime(
       recordDirect: (record) => board.recordDirect(record, undefined, { kind: "user" }),
     },
     usage: { state: () => usageService.snapshot(), refresh: (force) => usageService.refresh(force ? "forced" : "opened") },
+    systemMonitor: {
+      state: () => systemMonitor.gateway.state(),
+      openProcesses: () => systemMonitor.gateway.openProcesses(),
+      closeProcesses: () => systemMonitor.gateway.closeProcesses(),
+      kill: (request) => systemMonitor.gateway.kill(request),
+    },
     remoteControl: { snapshot: () => remoteControl.snapshot() },
     harness,
     qmd,
@@ -1453,6 +1460,20 @@ export async function createDesktopRuntime(
   });
   void usageService.start().catch((error) => console.error("Failed to start usage tracking", error));
 
+  const systemMonitor = createSystemMonitor({
+    platform: process.platform,
+    enabled: () => settingsService.current().systemMonitor.enabled,
+    visible: () => {
+      const window = host.getMainWindow();
+      return Boolean(window && !window.isDestroyed() && window.isVisible() && !window.isMinimized());
+    },
+    sessions: () => coordinator.list(),
+    stopSession: (sessionId) => coordinator.stop(sessionId),
+    publishState: (state) => sendToMainWindow(host.getMainWindow(), "system:changed", state),
+    publishProcesses: (snapshot) => sendToMainWindow(host.getMainWindow(), "system:processes-changed", snapshot),
+  });
+  systemMonitor.start();
+
   coordinator.onEvent((event: TerminalEvent) => {
     sendToMainWindow(host.getMainWindow(), "terminal:event", event);
     indicators.handle(event);
@@ -1480,6 +1501,7 @@ export async function createDesktopRuntime(
     () => void nativeTheme.off("updated", syncClaudeTheme),
     () => activity.stop(),
     () => usageService.stop(),
+    () => systemMonitor.stop(),
     createShutdownStage({
       beginShutdown: () => handoff.beginShutdown(),
       shutdownCoordinator: () => coordinator.shutdown(),

@@ -184,6 +184,15 @@ export interface WorktreeGateway {
   ownerForPath(rootPath: string, projects: SharedProject[]): Promise<{ projectId: string; worktreeId: string | null } | null>;
 }
 
+/** The title bar's CPU and memory figures and the process list behind them. */
+export interface SystemMonitorGateway {
+  state(): import("../shared/system-monitor-types").SystemMonitorState;
+  /** Opens the process list, or keeps it open; the last reading if there is one. */
+  openProcesses(): import("../shared/system-monitor-types").ProcessListSnapshot | null;
+  closeProcesses(): void;
+  kill(request: import("../shared/system-monitor-types").ProcessKillRequest): Promise<import("../shared/system-monitor-types").ProcessKillResult>;
+}
+
 export interface UsageGateway {
   state(): UsageSnapshot;
   /** Reads again — held to once a minute, unless forced. */
@@ -318,6 +327,7 @@ export interface MainIpcDependencies {
   deliveries?: Pick<import("./control/delivery-queue").DeliveryQueue, "list" | "enqueue" | "edit" | "drop" | "sendNow" | "sendAllNow" | "move">;
   indicators: SessionIndicatorsGateway;
   usage: UsageGateway;
+  systemMonitor?: SystemMonitorGateway;
   handoff?: {
     local(): LocalHandoffSnapshot;
   };

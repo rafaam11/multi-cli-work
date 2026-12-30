@@ -117,6 +117,8 @@ import { useFolderTree } from "./app/use-folder-tree";
 import { useRemoteSizeOwners } from "./app/use-remote-size-owners";
 import { useSessionIndicators } from "./app/use-session-indicators";
 import { useUsage } from "./app/use-usage";
+import { useSystemMonitor } from "./app/use-system-monitor";
+import { SystemGauge } from "./SystemGauge";
 import { usePaneZoom } from "./app/use-pane-zoom";
 import { useDiffNotes } from "./app/use-diff-notes";
 import type { LocalDiffNote } from "./app/diff-notes";
@@ -176,6 +178,7 @@ export function App() {
   const sessionIndicators = useSessionIndicators();
   const lastPrompts = useLocalHandoff();
   const subscriptionUsage = useUsage();
+  const systemLoad = useSystemMonitor(appSettings.systemMonitor.enabled);
   const { keymap, handleMenuActionRef, keyActionEnabledRef } = useAppShortcuts(appSettings.keybindings);
   const [auxiliaryTool, setAuxiliaryTool] = useState<AuxiliaryTool | null>(null);
   const [rightSidebarTab, setRightSidebarTab] = useState<RightSidebarTab>("files");
@@ -2201,6 +2204,7 @@ export function App() {
         onQuickOpen={() => handleMenuAction("view.quick-open")}
         onOpenSettings={() => handleMenuAction("settings.open")}
         onJumpToWaiting={jumpToNextWaiting}
+        systemGauge={appSettings.systemMonitor.enabled ? <SystemGauge state={systemLoad} api={window.multiCliWork.systemMonitor} /> : null}
         usageGauge={
           appSettings.usage.enabled ? (
             <UsageGauge

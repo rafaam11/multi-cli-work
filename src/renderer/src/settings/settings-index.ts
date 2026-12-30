@@ -89,6 +89,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { tab: "files", title: "단일 하위 폴더 한 줄로 접기", keywords: "compact folders 탐색기", target: "settings-compact-folders" },
   { tab: "usage", title: "사용량 게이지", keywords: "usage 구독 한도 5시간 주간", target: "settings-usage-enabled" },
   { tab: "usage", title: "한도 90% 알림", keywords: "usage 경고", target: "settings-usage-notify" },
+  { tab: "usage", title: "CPU·RAM 막대와 프로세스 목록", keywords: "system monitor cpu ram gpu 메모리 작업 관리자 강제 종료 프로세스", target: "settings-system-monitor-enabled" },
   { tab: "mobile", title: "원격 · 모바일 연결", keywords: "remote tailscale pairing 페어링 폰 호스트 다른 PC" },
   { tab: "pc", title: "이 PC의 루트", keywords: "dev data work drive 문서 폴더 경로 google drive onedrive nas" },
   { tab: "pc", title: "PC 이름", keywords: "pc name 컴퓨터 이름", target: "settings-handoff-pc-name" },
