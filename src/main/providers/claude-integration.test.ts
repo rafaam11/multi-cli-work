@@ -159,6 +159,58 @@ describe("Claude app-owned integration", () => {
     expect(status).toMatchObject({ provider: "claude", generation: "generation-1", cwd: root, providerConversationId: "claude-1", transcriptPath: path.join(root, "claude.jsonl") });
   }, 20_000);
 
+  it("hands Claude the peer digest once when a turn starts, and together with the brief at SessionStart", async () => {
+    const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-claude-digest-"));
+    roots.push(root);
+    const integration = await ensureClaudeIntegration(root, process.platform);
+    const digestDir = path.join(root, "peer-digests");
+    await fs.mkdir(digestDir);
+    const digestPath = path.join(digestDir, "session-digest.md");
+    const briefPath = path.join(root, "brief.md");
+    await fs.writeFile(briefPath, "# 업무 프로젝트: 테스트\n", "utf8");
+    const command = process.platform === "win32" ? "powershell.exe" : "python3";
+    const args =
+      process.platform === "win32"
+        ? ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", integration.hookPath]
+        : [integration.hookPath];
+    const run = async (eventName: string, env: Record<string, string> = {}) => {
+      const child = execFileAsync(command, args, {
+        env: {
+          ...process.env,
+          MULTI_CLI_WORK_PROJECT_BRIEF: "",
+          MULTI_CLI_WORK_TURN_DIR: "",
+          MULTI_CLI_WORK_SESSION_ID: "session-digest",
+          MULTI_CLI_WORK_STATUS_DIR: path.join(root, "status"),
+          MULTI_CLI_WORK_PEER_DIGEST_DIR: digestDir,
+          ...env,
+        },
+      });
+      child.child.stdin?.end(JSON.stringify({ hook_event_name: eventName, session_id: "claude-1", cwd: root, prompt: "안녕" }));
+      return (await child).stdout;
+    };
+
+    await fs.writeFile(digestPath, "[MCW 동료 현황]\n- 빌더 (claude, 작업 중)\n", "utf8");
+    const first = await run("UserPromptSubmit");
+    expect(first).toMatch(/^[\x20-\x7e]*$/);
+    expect(JSON.parse(first)).toEqual({
+      hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "[MCW 동료 현황]\n- 빌더 (claude, 작업 중)\n" },
+    });
+    // Taken: the next turn hears nothing until the app writes a new digest.
+    expect(await fs.readdir(digestDir)).toEqual([]);
+    expect(await run("UserPromptSubmit")).toBe("");
+
+    await fs.writeFile(digestPath, "[MCW 동료 현황]\n", "utf8");
+    const start = JSON.parse(await run("SessionStart", { MULTI_CLI_WORK_PROJECT_BRIEF: briefPath }));
+    expect(start.hookSpecificOutput).toEqual({
+      hookEventName: "SessionStart",
+      additionalContext: "# 업무 프로젝트: 테스트\n\n\n[MCW 동료 현황]\n",
+    });
+    // Other events leave the digest for the turn that will read it.
+    await fs.writeFile(digestPath, "[MCW 동료 현황]\n", "utf8");
+    await run("PreToolUse");
+    expect(await fs.readdir(digestDir)).toEqual(["session-digest.md"]);
+  }, 60_000);
+
   it("leaves no temp file behind when many hooks race for the same status file", async () => {
     const root = await fs.mkdtemp(path.join(process.env.TEMP ?? process.cwd(), "mcw-claude-race-"));
     roots.push(root);

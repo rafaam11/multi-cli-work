@@ -43,6 +43,11 @@ export interface GeneralSettings {
    * 싣는다(최대 3초 대기). 꺼도 업무 프로젝트 화면의 "모든 레포 최신화" 버튼은 동작한다.
    */
   repoSyncOnSessionStart: boolean;
+  /**
+   * 같은 업무 프로젝트의 에이전트 세션끼리 서로 무슨 일을 하는지 알려 주고(턴 시작 때 동료 현황), 맡긴 일이
+   * 끝나면 맡긴 세션에 알린다. 끄면 현황 파일과 완료 알림이 모두 멈춘다.
+   */
+  peerAwareness: boolean;
 }
 
 export interface TerminalSettings {
@@ -308,7 +313,7 @@ const MAX_FILE_OPEN_WITH_ENTRIES = 200;
 
 export const DEFAULT_SETTINGS: AppSettings = {
   language: "ko",
-  general: { closeToTray: true, autoResumeSessions: true, autoCheckUpdates: true, summonShortcut: null, taskbarProgress: true, reduceMotion: false, jkMcp: true, repoSyncOnSessionStart: true },
+  general: { closeToTray: true, autoResumeSessions: true, autoCheckUpdates: true, summonShortcut: null, taskbarProgress: true, reduceMotion: false, jkMcp: true, repoSyncOnSessionStart: true, peerAwareness: true },
   terminal: {
     fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
     fontSize: 13,
@@ -541,6 +546,7 @@ export function parseSettings(value: unknown): AppSettings {
       taskbarProgress: readBoolean(general.taskbarProgress, defaults.general.taskbarProgress),
       jkMcp: readBoolean(general.jkMcp, defaults.general.jkMcp),
       repoSyncOnSessionStart: readBoolean(general.repoSyncOnSessionStart, defaults.general.repoSyncOnSessionStart),
+      peerAwareness: readBoolean(general.peerAwareness, defaults.general.peerAwareness),
       summonShortcut:
         typeof general.summonShortcut === "string" &&
         general.summonShortcut.length > 0 &&

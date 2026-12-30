@@ -3,7 +3,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { TerminalSessionView } from "../../shared/api-types";
 import type { SessionIndicators, StatusChip, TerminalEvent } from "../../shared/terminal-types";
-import { handleControlCommand, type ControlCommandContext } from "./control-commands";
+import { TopicBus } from "../bus/topic-bus";
+import { handleControlCommand, type ControlCommandContext, type PeerControl } from "./control-commands";
 import type { DeliveryRecord, DeliveryRequest } from "./delivery-queue";
 
 function session(overrides: Partial<TerminalSessionView>): TerminalSessionView {
@@ -539,5 +540,122 @@ describe("progress", () => {
     expect(await run({ value: 1.5 })).toMatchObject({ ok: false });
     expect(await run({ value: 5, state: "done" })).toMatchObject({ ok: false });
     expect(context.setProgress).not.toHaveBeenCalled();
+  });
+});
+
+describe("session bus", () => {
+  function makePeers(overrides: Partial<PeerControl> = {}): PeerControl {
+    const bus = new TopicBus(() => Date.parse("2026-12-30T10:00:00Z"));
+    return {
+      enabled: () => true,
+      cards: vi.fn(async () => [
+        {
+          card: { sessionId: "session-1", label: "a", kind: "claude", status: "working" as const, projectId: "project-1", folder: "Atlas", doing: "설정 검색 고치기", since: "2026-12-30T10:00:00.000Z" },
+          scope: { key: "wp", name: "P" },
+        },
+        {
+          card: { sessionId: "session-2", label: "b", kind: "codex", status: "idle" as const, projectId: "project-1", folder: "Atlas", doing: null, since: null },
+          scope: { key: "wp", name: "P" },
+        },
+        {
+          card: { sessionId: "session-far", label: "far", kind: "claude", status: "idle" as const, projectId: "project-9", folder: "Other", doing: null, since: null },
+          scope: { key: "other", name: "Q" },
+        },
+      ]),
+      watch: vi.fn(),
+      watchDelivery: vi.fn(),
+      noteDirectSend: vi.fn(),
+      waitingOn: vi.fn((sessionId: string) => (sessionId === "session-2" ? ["session-1"] : [])),
+      bus,
+      subscriptions: {
+        subscribe: vi.fn((_sessionId: string, pattern: string, once: boolean) => ({ id: "sub-1", pattern, once })),
+        unsubscribe: vi.fn(() => 1),
+        list: vi.fn(() => [{ id: "sub-1", pattern: "note/build", once: true }]),
+      },
+      ...overrides,
+    };
+  }
+  const sessions = () => [session({}), session({ id: "session-2", kind: "codex" })];
+  const call = (context: ControlCommandContext, command: string, args: Record<string, unknown>, callerSessionId: string | null = "session-1") =>
+    handleControlCommand({ ...TOKEN, command, args, ...(callerSessionId ? { callerSessionId } : {}) }, context);
+
+  it("lists what each session is doing and whom it waits on", async () => {
+    const { context } = makeContext({ sessions, peers: makePeers() });
+    expect(await call(context, "list", {})).toMatchObject({
+      ok: true,
+      result: {
+        sessions: [
+          { id: "session-1", doing: "설정 검색 고치기", since: "2026-12-30T10:00:00.000Z" },
+          { id: "session-2", waitingOn: ["session-1"] },
+        ],
+      },
+    });
+    const off = makeContext({ sessions, peers: makePeers({ enabled: () => false }) });
+    const result = (await call(off.context, "list", {})) as { ok: true; result: { sessions: Array<Record<string, unknown>> } };
+    expect(result.result.sessions[0]).not.toHaveProperty("doing");
+  });
+
+  it("watches the peer a session sends to, unless told not to, and notes the send as a possible answer", async () => {
+    const peers = makePeers();
+    const { context } = makeContext({ sessions, peers });
+    await call(context, "send", { sessionId: "session-2", text: "리뷰해 줘" });
+    expect(peers.noteDirectSend).toHaveBeenCalledWith("session-1", "session-2");
+    expect(peers.watch).toHaveBeenCalledWith("session-1", expect.objectContaining({ to: "session-2", state: "delivered" }));
+
+    await call(context, "send", { sessionId: "session-2", text: "참고만", notify: false });
+    expect(peers.watch).toHaveBeenCalledTimes(1);
+    // A send from outside the app has nobody to notify.
+    await call(context, "send", { sessionId: "session-2", text: "밖에서" }, null);
+    expect(peers.watch).toHaveBeenCalledTimes(1);
+    expect(await call(context, "send", { sessionId: "session-2", text: "x", notify: "no" })).toMatchObject({ ok: false });
+  });
+
+  it("watches a spawned session's first prompt and a board post's recipients", async () => {
+    const peers = makePeers();
+    const { context } = makeContext({ sessions, peers });
+    await call(context, "spawn", { projectId: "project-1", kind: "codex", prompt: "테스트 돌려 줘" });
+    expect(peers.watch).toHaveBeenCalledWith("session-1", expect.objectContaining({ to: "session-spawned" }));
+    await call(context, "spawn", { projectId: "project-1", kind: "codex" });
+    expect(peers.watch).toHaveBeenCalledTimes(1);
+
+    (context.board.post as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: "post-1",
+      to: [{ sessionId: "session-2", name: "b", agent: "codex", deliveryId: "delivery-9" }],
+    });
+    await call(context, "post", { text: "확인 부탁", to: ["session-2"] });
+    expect(peers.watchDelivery).toHaveBeenCalledWith("session-1", "delivery-9");
+  });
+
+  it("publishes notes under note/ only, remembers them, and shows topics inside the caller's scope", async () => {
+    const peers = makePeers();
+    const { context } = makeContext({ sessions, peers });
+    expect(await call(context, "pub", { topic: "note/build", text: " 통과 " })).toMatchObject({ ok: true, result: { topic: "note/build" } });
+    expect(await call(context, "pub", { topic: "session/session-2/status", text: "x" })).toMatchObject({ ok: false });
+    expect(await call(context, "pub", { topic: "note/a/b/c", text: "x" })).toMatchObject({ ok: false });
+    expect(await call(context, "pub", { topic: "note/build", text: "x" }, null)).toMatchObject({ ok: false });
+
+    peers.bus.publish("session/session-1/status", "working");
+    peers.bus.publish("session/session-2/status", "idle");
+    peers.bus.publish("session/session-far/status", "working");
+    const response = (await call(context, "topics", {})) as { ok: true; result: { topics: Array<{ topic: string; value: string }> } };
+    // Not the caller's own topics, not another project's.
+    expect(response.result.topics.map((item) => [item.topic, item.value]).sort()).toEqual([
+      ["note/build", "통과 (from claude-sess)"],
+      ["session/session-2/status", "idle"],
+    ]);
+    expect(response.result).toMatchObject({ subscriptions: [{ id: "sub-1" }], waitingOn: [] });
+  });
+
+  it("subscribes once by default and refuses when the setting is off", async () => {
+    const peers = makePeers();
+    const { context } = makeContext({ sessions, peers });
+    expect(await call(context, "sub", { topic: "session/*/status" })).toEqual({ ok: true, result: { id: "sub-1", pattern: "session/*/status", once: true } });
+    await call(context, "sub", { topic: "note/build", once: false });
+    expect(peers.subscriptions.subscribe).toHaveBeenLastCalledWith("session-1", "note/build", false);
+    expect(await call(context, "sub", { topic: "note//x" })).toMatchObject({ ok: false });
+    expect(await call(context, "unsub", { topic: "sub-1" })).toEqual({ ok: true, result: { removed: 1 } });
+
+    const off = makeContext({ sessions, peers: makePeers({ enabled: () => false }) });
+    expect(await call(off.context, "sub", { topic: "note/build" })).toMatchObject({ ok: false, error: expect.stringContaining("꺼져") });
   });
 });

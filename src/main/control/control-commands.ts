@@ -10,8 +10,12 @@ import type {
 } from "../../shared/terminal-types";
 import { stripSizeMarkers } from "../../shared/terminal-replay";
 import type { BoardService } from "../board/board-service";
-import type { DeliveryQueue, DeliveryRecord } from "./delivery-queue";
+import { sessionLabel, type DeliveryQueue, type DeliveryRecord } from "./delivery-queue";
 import { spawnWithFirstPrompt } from "./spawn-first-prompt";
+import type { PeerCard, PeerScope } from "../bus/peer-directory";
+import { sessionOfTopic } from "../bus/session-topics";
+import { isTopicName, isTopicPattern, type TopicBus } from "../bus/topic-bus";
+import { renderSampleValue, type TopicSubscriptions } from "../bus/topic-subscriptions";
 
 /**
  * The jk-coding-cli commands, expressed against a narrow gateway so they can be tested without
@@ -66,6 +70,25 @@ export interface ControlCommandContext {
   setProgress(sessionId: string, progress: SessionProgress | null): void;
   /** The in-app browser the `browser-*` commands drive. Absent where the app has none (tests). */
   browser?: BrowserCommandTarget;
+  /** The session bus: who does what, who waits on whom, and the topics. Absent in tests without it. */
+  peers?: PeerControl;
+}
+
+/** What the commands need of the session bus (`src/main/bus`). */
+export interface PeerControl {
+  /** The `general.peerAwareness` setting. */
+  enabled(): boolean;
+  /** Every live agent session's card and the scope it is seen in. */
+  cards(): Promise<Array<{ card: PeerCard; scope: PeerScope | null }>>;
+  /** The caller handed work to a peer with this delivery: tell it when that peer's turn ends. */
+  watch(subscriber: string, record: DeliveryRecord): void;
+  watchDelivery(subscriber: string, deliveryId: string): void;
+  /** A session sent to another itself — an answer the automatic notice would only repeat. */
+  noteDirectSend(from: string, to: string): void;
+  /** Ids of the sessions this one waits on. */
+  waitingOn(sessionId: string): string[];
+  bus: Pick<TopicBus, "publish" | "last" | "forget">;
+  subscriptions: Pick<TopicSubscriptions, "subscribe" | "unsubscribe" | "list">;
 }
 
 class ControlCommandError extends Error {}
@@ -100,18 +123,30 @@ async function list(args: Record<string, unknown>, context: ControlCommandContex
       names.set(session.projectId, await context.projectName(session.projectId));
     }
   }
+  // What each session was last asked to do, and whose answer it waits for — so one call tells an
+  // agent what its peers are busy with.
+  const cards = new Map<string, PeerCard>();
+  if (context.peers?.enabled()) {
+    for (const { card } of await context.peers.cards().catch(() => [])) cards.set(card.sessionId, card);
+  }
   return {
-    sessions: sessions.map((session) => ({
-      id: session.id,
-      kind: session.kind,
-      status: session.status,
-      projectId: session.projectId,
-      projectName: session.projectId === null ? null : names.get(session.projectId) ?? null,
-      ...(session.worktreeId !== undefined ? { worktreeId: session.worktreeId } : {}),
-      name: session.name,
-      title: session.title,
-      cwd: session.cwd,
-    })),
+    sessions: sessions.map((session) => {
+      const card = cards.get(session.id);
+      const waitingOn = context.peers?.enabled() ? context.peers.waitingOn(session.id) : [];
+      return {
+        id: session.id,
+        kind: session.kind,
+        status: session.status,
+        projectId: session.projectId,
+        projectName: session.projectId === null ? null : names.get(session.projectId) ?? null,
+        ...(session.worktreeId !== undefined ? { worktreeId: session.worktreeId } : {}),
+        name: session.name,
+        title: session.title,
+        cwd: session.cwd,
+        ...(card?.doing ? { doing: card.doing, since: card.since } : {}),
+        ...(waitingOn.length > 0 ? { waitingOn } : {}),
+      };
+    }),
   };
 }
 
@@ -119,6 +154,13 @@ function optionalFlag(value: unknown, label: string): boolean {
   if (value === undefined) return false;
   if (typeof value !== "boolean") throw new ControlCommandError(`${label}은(는) true/false입니다.`);
   return value;
+}
+
+/** `notify: false` opts a hand-over out of the "your peer finished" notice. */
+function wantsNotice(args: Record<string, unknown>): boolean {
+  if (args.notify === undefined) return true;
+  if (typeof args.notify !== "boolean") throw new ControlCommandError("notify은(는) true/false입니다.");
+  return args.notify;
 }
 
 function deliveryResult(record: DeliveryRecord) {
@@ -163,6 +205,10 @@ async function send(args: Record<string, unknown>, callerSessionId: string | nul
     urgent: optionalFlag(args.now, "now"),
   });
   await onBoard(context, record);
+  if (callerSessionId !== null && context.peers) {
+    context.peers.noteDirectSend(callerSessionId, sessionId);
+    if (wantsNotice(args)) context.peers.watch(callerSessionId, record);
+  }
   if (record.state === "held" && waitSeconds > 0) record = await context.delivery.waitFor(record.id, waitSeconds * 1000);
   return deliveryResult(record);
 }
@@ -208,6 +254,12 @@ async function post(args: Record<string, unknown>, callerSessionId: string | nul
   const to = args.to === undefined ? [] : Array.isArray(args.to) ? args.to : [args.to];
   const mentions = to.flatMap((entry) => requireString(entry, "to").split(",")).map((id) => id.trim()).filter(Boolean);
   const message = await context.board.post({ projectId, text, mentions, from: callerSessionId });
+  if (callerSessionId !== null && context.peers) {
+    for (const recipient of message.to) {
+      context.peers.noteDirectSend(callerSessionId, recipient.sessionId);
+      if (recipient.deliveryId) context.peers.watchDelivery(callerSessionId, recipient.deliveryId);
+    }
+  }
   return { id: message.id, projectId, to: message.to.map((recipient) => recipient.sessionId) };
 }
 
@@ -328,7 +380,9 @@ async function spawn(args: Record<string, unknown>, callerSessionId: string | nu
     cols: SPAWN_COLS,
     rows: SPAWN_ROWS,
   };
+  const notice = wantsNotice(args);
   const { session, delivery } = await spawnWithFirstPrompt(context, input, prompt, callerSessionId);
+  if (delivery && callerSessionId !== null && notice) context.peers?.watch(callerSessionId, delivery);
   return {
     sessionId: session.id,
     projectId: session.projectId,
@@ -403,6 +457,96 @@ function progress(args: Record<string, unknown>, caller: string | null, context:
   return { sessionId };
 }
 
+const MAX_NOTE = 2000;
+const MAX_NOTES = 200;
+const NOTE_PATTERNS = ["note/*", "note/*/*"];
+
+function requirePeers(context: ControlCommandContext): PeerControl {
+  if (!context.peers) throw new ControlCommandError("이 앱에는 세션 버스가 없습니다.");
+  if (!context.peers.enabled()) throw new ControlCommandError("설정의 '세션끼리 서로 알리기'가 꺼져 있습니다.");
+  return context.peers;
+}
+
+function requireCaller(caller: string | null, context: ControlCommandContext): TerminalSessionView {
+  if (caller === null) throw new ControlCommandError("앱 세션 안에서만 쓸 수 있습니다.");
+  return requireSession(context, caller);
+}
+
+/** The ids of the sessions the caller may hear about: those in its own scope. */
+async function visibleSessions(peers: PeerControl, caller: string): Promise<Set<string>> {
+  const entries = await peers.cards();
+  const scope = entries.find((entry) => entry.card.sessionId === caller)?.scope ?? null;
+  return new Set(
+    scope === null ? [] : entries.filter((entry) => entry.scope?.key === scope.key).map((entry) => entry.card.sessionId),
+  );
+}
+
+/** `pub`: a note any session can leave for the others — "build is green", "schema changed". */
+function pub(args: Record<string, unknown>, caller: string | null, context: ControlCommandContext) {
+  const peers = requirePeers(context);
+  const session = requireCaller(caller, context);
+  const topic = requireString(args.topic, "topic");
+  if (!isTopicName(topic) || !/^note\/[^/]+(\/[^/]+)?$/.test(topic)) {
+    throw new ControlCommandError("발행은 note/<이름> 또는 note/<이름>/<세부> 토픽에만 할 수 있습니다(영문·숫자·._-).");
+  }
+  const clean = requireString(args.text, "text").replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, "").trim();
+  if (!clean) throw new ControlCommandError("text가 비어 있습니다.");
+  if (clean.length > MAX_NOTE) throw new ControlCommandError(`노트는 ${MAX_NOTE}자까지입니다.`);
+  const sample = peers.bus.publish(topic, { text: clean, from: sessionLabel(session), sessionId: session.id });
+  // Notes are remembered, so they are capped: the oldest make room.
+  const notes = NOTE_PATTERNS.flatMap((pattern) => peers.bus.last(pattern)).sort((left, right) => left.at - right.at);
+  for (const old of notes.slice(0, Math.max(0, notes.length - MAX_NOTES))) peers.bus.forget(old.topic);
+  return { topic, at: new Date(sample.at).toISOString() };
+}
+
+function sub(args: Record<string, unknown>, caller: string | null, context: ControlCommandContext) {
+  const peers = requirePeers(context);
+  const session = requireCaller(caller, context);
+  const topic = requireString(args.topic, "topic");
+  if (!isTopicPattern(topic)) throw new ControlCommandError(`토픽 패턴이 올바르지 않습니다: ${topic}`);
+  const once = args.once === undefined ? true : args.once;
+  if (typeof once !== "boolean") throw new ControlCommandError("once은(는) true/false입니다.");
+  try {
+    return peers.subscriptions.subscribe(session.id, topic, once);
+  } catch (error) {
+    throw new ControlCommandError(error instanceof Error ? error.message : String(error));
+  }
+}
+
+function unsub(args: Record<string, unknown>, caller: string | null, context: ControlCommandContext) {
+  const peers = requirePeers(context);
+  const session = requireCaller(caller, context);
+  return { removed: peers.subscriptions.unsubscribe(session.id, requireString(args.topic, "topic")) };
+}
+
+/** `topics`: the last value of every topic the caller may see, and what it is subscribed to. */
+async function topics(args: Record<string, unknown>, caller: string | null, context: ControlCommandContext) {
+  const peers = requirePeers(context);
+  const session = requireCaller(caller, context);
+  const patterns =
+    args.topic === undefined ? ["session/*/status", "session/*/turn", ...NOTE_PATTERNS] : [requireString(args.topic, "topic")];
+  for (const pattern of patterns) {
+    if (!isTopicPattern(pattern)) throw new ControlCommandError(`토픽 패턴이 올바르지 않습니다: ${pattern}`);
+  }
+  const visible = await visibleSessions(peers, session.id);
+  const samples = patterns
+    .flatMap((pattern) => peers.bus.last(pattern))
+    .filter((sample) => {
+      const about = sessionOfTopic(sample.topic);
+      return about === null || (about !== session.id && visible.has(about));
+    })
+    .sort((left, right) => left.at - right.at);
+  return {
+    topics: samples.map((sample) => ({
+      topic: sample.topic,
+      value: renderSampleValue(sample.value),
+      at: new Date(sample.at).toISOString(),
+    })),
+    subscriptions: peers.subscriptions.list(session.id),
+    waitingOn: peers.waitingOn(session.id),
+  };
+}
+
 export async function handleControlCommand(
   request: ControlRequest,
   context: ControlCommandContext,
@@ -439,6 +583,14 @@ export async function handleControlCommand(
         return { ok: true, result: status(args, caller, context) };
       case "progress":
         return { ok: true, result: progress(args, caller, context) };
+      case "pub":
+        return { ok: true, result: pub(args, caller, context) };
+      case "sub":
+        return { ok: true, result: sub(args, caller, context) };
+      case "unsub":
+        return { ok: true, result: unsub(args, caller, context) };
+      case "topics":
+        return { ok: true, result: await topics(args, caller, context) };
       default:
         throw new ControlCommandError(`알 수 없는 명령: ${command || "(비어 있음)"}`);
     }

@@ -92,6 +92,19 @@ describe("the agy hook", () => {
     return { root, script: path.join(pluginDir!, "agy-hook.cjs"), env, event };
   }
 
+  it("adds the peer digest to the brief when a conversation starts, and takes the file", async () => {
+    const { root, script, env, event } = await setup();
+    const digestDir = path.join(root, "peer-digests");
+    await fs.mkdir(digestDir);
+    await fs.writeFile(path.join(digestDir, "session-1.md"), "[MCW 동료 현황]\n- 빌더\n", "utf8");
+    const result = runHook(script, { ...event, hookEventName: "SessionStart" }, { ...env, MULTI_CLI_WORK_PEER_DIGEST_DIR: digestDir });
+    expect(JSON.parse(result.stdout)).toEqual({
+      injectSteps: [{ systemMessage: { systemMessage: "# 업무 프로젝트\n규칙\n\n[MCW 동료 현황]\n- 빌더\n" } }],
+    });
+    expect(result.stdout).not.toMatch(/[^\x00-\x7f]/);
+    expect(await fs.readdir(digestDir)).toEqual([]);
+  });
+
   it("links the session and hands agy the brief when a conversation starts", async () => {
     const { root, script, env, event } = await setup();
     const result = runHook(script, { ...event, hookEventName: "SessionStart" }, env);

@@ -48,6 +48,12 @@ import {
 import { jkMcpLaunchArgs, removeJkMcpConfig } from "./control/jk-mcp-launch";
 import { handleControlCommand, type ControlCommandContext } from "./control/control-commands";
 import { DeliveryQueue, sessionLabel } from "./control/delivery-queue";
+import { TopicBus } from "./bus/topic-bus";
+import { PeerDigestService } from "./bus/peer-digest";
+import type { PeerScope } from "./bus/peer-directory";
+import { TurnPublisher, statusTopic } from "./bus/session-topics";
+import { TaskWatcher } from "./bus/task-watcher";
+import { TopicSubscriptions } from "./bus/topic-subscriptions";
 import { createWorkbenchStore } from "./workbench/workbench-store";
 import { ActivityJournal } from "./workbench/activity-journal";
 import { UsageHistoryStore } from "./usage/usage-history";
@@ -365,6 +371,9 @@ export async function createDesktopRuntime(
       }) as RestartableTerminalWorkerTransport,
   );
   const sessionTurnDir = path.join(userData, "session-turns");
+  const peerDigestDir = path.join(userData, "peer-digests");
+  // Digests describe the sessions of a run that is over: none of them may reach a new session.
+  await fs.rm(peerDigestDir, { recursive: true, force: true }).catch(() => undefined);
   const agyLinkDir = path.join(userData, "agy-links");
   const sessionEnvironment = prependPath(
     {
@@ -376,6 +385,8 @@ export async function createDesktopRuntime(
       ...(settingsService.current().handoff.turnRecord ? { MULTI_CLI_WORK_TURN_DIR: sessionTurnDir } : {}),
       [CONTROL_PIPE_ENV]: controlPipeName,
       [CONTROL_TOKEN_ENV]: controlToken,
+      // Where each session's hook finds what its peers are doing (bus/peer-digest.ts).
+      MULTI_CLI_WORK_PEER_DIGEST_DIR: peerDigestDir,
     },
     controlCli.binDir,
   );
@@ -561,6 +572,75 @@ export async function createDesktopRuntime(
     clearChips: (sessionId, key) => indicators.clearChips(sessionId, key),
     idFactory: () => crypto.randomUUID(),
   });
+  // The session bus: what the app knows about its sessions, as topics. The peer digest tells each
+  // agent what the others are doing, the task watcher sends a peer's answer back to whoever handed
+  // it the work, and `jk_sub` lets an agent subscribe to a topic itself.
+  const peerAwareness = () => settingsService.current().general.peerAwareness;
+  // The turn records come from the handoff service, which is made further down; sessions restored
+  // before it exists are simply described without their last prompt until its first refresh.
+  let handoffRecords: Pick<HandoffService, "record"> | null = null;
+  const sessionBus = new TopicBus();
+  const turnPublisher = new TurnPublisher(sessionBus);
+  const peerScopes = new Map<string, string>();
+  const peerDigests = new PeerDigestService({
+    dir: peerDigestDir,
+    enabled: peerAwareness,
+    sessions: () => coordinator.list(),
+    turns: (sessionId) => handoffRecords?.record(sessionId) ?? null,
+    workProjectScopes: async () => {
+      const { workProjects } = await readWorkProjectRegistry({
+        ...(workProjectRegistryPath ? { registryPath: workProjectRegistryPath } : {}),
+      });
+      const scopes = new Map<string, PeerScope>();
+      for (const workProject of Object.values(workProjects)) {
+        for (const member of workProject.members) scopes.set(member.projectId, { key: workProject.id, name: workProject.name });
+      }
+      return scopes;
+    },
+    folderName: async (projectId) => (await getProject(projectId))?.displayName ?? null,
+    isAgent: isCodingAgentId,
+    waitingOn: (sessionId) => taskWatcher.waitingOn(sessionId),
+    onScopes: (scopes) => {
+      peerScopes.clear();
+      for (const [sessionId, key] of scopes) peerScopes.set(sessionId, key);
+    },
+  });
+  const taskWatcher = new TaskWatcher({
+    bus: sessionBus,
+    sessions: () => coordinator.list(),
+    delivery,
+    enabled: peerAwareness,
+    isAgent: isCodingAgentId,
+    setChip: (sessionId, chip) => indicators.setChip(sessionId, chip),
+    clearChips: (sessionId, key) => indicators.clearChips(sessionId, key),
+    onChange: () => peerDigests.schedule(),
+  });
+  const topicSubscriptions = new TopicSubscriptions({
+    bus: sessionBus,
+    sessions: () => coordinator.list(),
+    delivery,
+    isAgent: isCodingAgentId,
+    sameScope: (subscriber, other) => {
+      const scope = peerScopes.get(subscriber);
+      return peerAwareness() && scope !== undefined && scope === peerScopes.get(other);
+    },
+    idFactory: () => crypto.randomUUID(),
+  });
+  coordinator.onEvent((event) => {
+    if (event.type !== "status" && event.type !== "exit" && event.type !== "removed") return;
+    try {
+      const topic = statusTopic(event.sessionId);
+      sessionBus.publish(topic, event.type === "status" ? event.status : event.type === "exit" ? "exited" : "removed");
+      if (event.type === "removed") {
+        sessionBus.forget(`session/${event.sessionId}/*`);
+        turnPublisher.forget(event.sessionId);
+      }
+    } catch (error) {
+      console.error("Failed to publish a session status", error);
+    }
+    if (event.type !== "status") topicSubscriptions.dropSession(event.sessionId);
+    peerDigests.schedule();
+  });
   // 폰 원격 흐름 보기의 피드. 보드·인계·Drive·다른 PC의 바뀜이 여기로도 온다(아래 remoteHub 옆에서 만든다).
   let remoteFlow: RemoteFlowFeed | null = null;
   const board = new BoardService({
@@ -610,6 +690,19 @@ export async function createDesktopRuntime(
     setChip: (sessionId, chip) => indicators.setChip(sessionId, chip),
     clearChips: (sessionId, key) => indicators.clearChips(sessionId, key),
     setProgress: (sessionId, progress) => indicators.setProgress(sessionId, progress),
+    peers: {
+      enabled: peerAwareness,
+      cards: () => peerDigests.cards(),
+      watch: (subscriber, record) => taskWatcher.watch(subscriber, record),
+      watchDelivery: (subscriber, deliveryId) => {
+        const record = delivery.get(deliveryId);
+        if (record) taskWatcher.watch(subscriber, record);
+      },
+      noteDirectSend: (from, to) => taskWatcher.noteDirectSend(from, to),
+      waitingOn: (sessionId) => taskWatcher.targetsOf(sessionId),
+      bus: sessionBus,
+      subscriptions: topicSubscriptions,
+    },
   };
   const controlServer = await startControlServer({
     pipeName: controlPipeName,
@@ -629,12 +722,17 @@ export async function createDesktopRuntime(
     storePath: path.join(userData, "handoff", "local.json"),
     listSessions: () => coordinator.list(),
     onCoordinatorEvent: (listener) => coordinator.onEvent(listener),
-    onChange: () => {
+    onChange: (sessionId) => {
       sendToMainWindow(host.getMainWindow(), "handoff:local-changed");
       remoteFlow?.notify();
       remoteTurnsChanged?.();
+      // A prompt arrived or a turn ended: onto the bus, and into the peers' digests.
+      const record = sessionId === undefined ? null : handoff.record(sessionId);
+      if (record && record.closedAt === null) turnPublisher.publish(record);
+      peerDigests.schedule();
     },
   });
+  handoffRecords = handoff;
   void handoff.start().catch((error) => console.error("[handoff] start failed", error));
 
   const reviewRegistryPath = process.env.MULTI_CLI_WORK_PR_REVIEWS_PATH;
@@ -1096,6 +1194,7 @@ export async function createDesktopRuntime(
       if (next.handoff.turnRecord) sessionEnvironment.MULTI_CLI_WORK_TURN_DIR = sessionTurnDir;
       else delete sessionEnvironment.MULTI_CLI_WORK_TURN_DIR;
     }
+    if (patch.general?.peerAwareness !== undefined) void peerDigests.refresh();
     if (patch.pcRoots) void driveBase.refresh();
     sendToMainWindow(host.getMainWindow(), "settings:changed", next);
     return next;

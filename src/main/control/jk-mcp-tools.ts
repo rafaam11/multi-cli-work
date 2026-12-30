@@ -26,7 +26,8 @@ const SPECS: ToolSpec[] = [
   {
     name: "jk_list",
     command: "list",
-    description: "멀티 터미널 작업기에서 실행 중인 세션 목록(id, kind, status, 폴더, 이름)을 돌려준다. 다른 세션에 보내기 전에 id를 찾을 때 쓴다.",
+    description:
+      "멀티 터미널 작업기에서 실행 중인 세션 목록(id, kind, status, 폴더, 이름)을 돌려준다. 에이전트 세션은 지금 맡은 일(doing)과 답을 기다리는 세션(waitingOn)도 나온다. 일을 시작하기 전에 겹치는 세션이 없는지 볼 때, 다른 세션에 보내기 전에 id를 찾을 때 쓴다.",
     inputSchema: { type: "object", properties: { projectId: string("이 폴더(프로젝트) id의 세션만") }, additionalProperties: false },
   },
   {
@@ -42,6 +43,7 @@ const SPECS: ToolSpec[] = [
         now: boolean("대상이 작업 중이어도 바로 넣는다(사람이 입력 중이거나 승인 대기면 여전히 보류)"),
         raw: boolean("보낸 세션 표기를 붙이지 않는다"),
         waitSeconds: integer("전달될 때까지 기다릴 최대 초", 0, 1800),
+        notify: boolean("상대가 그 턴을 마치면 답변을 내 프롬프트로 받는다(기본 true). 답이 필요 없으면 false"),
       },
       required: ["sessionId", "text"],
       additionalProperties: false,
@@ -113,6 +115,7 @@ const SPECS: ToolSpec[] = [
         worktreeId: string("이 워크트리에서"),
         name: string("패인 이름"),
         prompt: string("첫 프롬프트"),
+        notify: boolean("첫 프롬프트의 턴이 끝나면 답변을 내 프롬프트로 받는다(기본 true)"),
       },
       required: ["projectId", "agent"],
       additionalProperties: false,
@@ -178,6 +181,50 @@ const SPECS: ToolSpec[] = [
         sinceId: string("이 메시지 이후만"),
         projectId: string("다른 폴더의 보드"),
       },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "jk_topics",
+    command: "topics",
+    description:
+      "세션 버스의 토픽과 마지막 값을 본다. 같은 업무 프로젝트 세션의 상태(session/<id>/status)·턴(session/<id>/turn)과 세션들이 남긴 노트(note/…), 그리고 내 구독과 내가 답을 기다리는 세션이 나온다.",
+    inputSchema: {
+      type: "object",
+      properties: { topic: string("이 패턴만. *는 한 단계를 뜻한다. 예: session/*/status, note/*") },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "jk_sub",
+    command: "sub",
+    description:
+      "토픽을 구독한다. 값이 올라오면 내가 한가할 때 프롬프트로 '[topic …] 값'이 들어온다. 기본은 한 번 받고 끝난다. jk_send·jk_spawn으로 맡긴 일의 완료는 따로 구독하지 않아도 알림이 온다.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        topic: string("토픽 또는 패턴. 예: session/<id>/status, note/build"),
+        once: boolean("한 번 받고 끝낸다(기본 true). false면 계속 받되 30초에 한 번, 가장 최근 값만 온다"),
+      },
+      required: ["topic"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "jk_unsub",
+    command: "unsub",
+    description: "구독을 끊는다. jk_sub가 돌려준 id나 구독한 패턴을 준다.",
+    inputSchema: { type: "object", properties: { topic: string("구독 id 또는 패턴") }, required: ["topic"], additionalProperties: false },
+  },
+  {
+    name: "jk_pub",
+    command: "pub",
+    description:
+      "다른 세션이 알아야 할 사실을 note/<이름> 토픽에 남긴다(예: note/build에 '통과', note/schema에 '컬럼 추가됨'). 구독한 세션에게 전달되고, 마지막 값은 jk_topics로 누구나 읽는다.",
+    inputSchema: {
+      type: "object",
+      properties: { topic: string("note/<이름> 또는 note/<이름>/<세부>. 영문·숫자·._-"), text: string("남길 내용(2000자까지)") },
+      required: ["topic", "text"],
       additionalProperties: false,
     },
   },
@@ -279,6 +326,8 @@ export const JK_MCP_INSTRUCTIONS = [
   "이 서버는 멀티 터미널 작업기(Multi CLI Work) 안에서 함께 돌고 있는 다른 CLI 세션과 협업하는 도구다.",
   "다른 세션에 일을 맡기거나 결과를 넘길 때는 jk_list로 id를 찾고 jk_send로 보낸다. 보낸 메시지는 상대가 한가해질 때 들어간다.",
   "사용자와 팀 전체가 봐야 할 진행 상황·결론은 board_post로 팀 보드에 남긴다.",
+  "턴이 시작될 때 '[MCW 동료 현황]'이 맥락으로 올 수 있다. 같은 업무 프로젝트의 다른 세션이 지금 하는 일이다. 내 일과 겹치면 먼저 그 세션과 조율한다.",
+  "jk_send·jk_spawn으로 일을 맡기면 상대가 그 턴을 마칠 때 '[done 이름] 답변'이 내 프롬프트로 온다. 결과를 기다려야 하면 jk_wait로 붙잡지 말고 턴을 끝내고 기다려도 된다.",
 ].join("\n");
 
 export const JK_MCP_BROWSER_INSTRUCTIONS = [

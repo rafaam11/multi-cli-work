@@ -422,7 +422,7 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.general !== undefined) {
     const general = exactObject(
       raw.general,
-      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart"],
+      ["closeToTray", "autoResumeSessions", "autoCheckUpdates", "summonShortcut", "taskbarProgress", "reduceMotion", "jkMcp", "repoSyncOnSessionStart", "peerAwareness"],
       "Settings general",
     );
     patch.general = {};
@@ -437,6 +437,9 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
       patch.general.taskbarProgress = booleanValue(general.taskbarProgress, "Settings taskbarProgress");
     }
     if (general.jkMcp !== undefined) patch.general.jkMcp = booleanValue(general.jkMcp, "Settings jkMcp");
+    if (general.peerAwareness !== undefined) {
+      patch.general.peerAwareness = booleanValue(general.peerAwareness, "Settings peerAwareness");
+    }
     if (general.repoSyncOnSessionStart !== undefined) {
       patch.general.repoSyncOnSessionStart = booleanValue(general.repoSyncOnSessionStart, "Settings repoSyncOnSessionStart");
     }

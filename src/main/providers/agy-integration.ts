@@ -115,6 +115,19 @@ function brief() {
   const text = fs.readFileSync(file, "utf8");
   return text.trim() ? text : null;
 }
+// The peer digest: what the other sessions of the same work project are doing. agy has no hook at the
+// start of a turn, so this is read once, when the session starts. Taking the file (rename, read,
+// delete) keeps a resumed session from reading a stale one.
+function takePeerDigest(sessionId) {
+  const dir = process.env.MULTI_CLI_WORK_PEER_DIGEST_DIR;
+  if (!dir) return null;
+  const taken = path.join(dir, sessionId + ".md." + process.pid + ".taken");
+  try { fs.renameSync(path.join(dir, sessionId + ".md"), taken); } catch { return null; }
+  try {
+    const text = fs.readFileSync(taken, "utf8");
+    return text.trim() ? text : null;
+  } finally { fs.rmSync(taken, { force: true }); }
+}
 // Non-ASCII goes out as \uXXXX, so no code page on the way can mangle it.
 function answer(value) {
   process.stdout.write(JSON.stringify(value).replace(/[\u007f-\uffff]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")));
@@ -130,10 +143,10 @@ process.stdin.on("end", () => {
       try { link(sessionId, event); } catch {}
       if (event.hookEventName === "Stop") { try { writeTurns(sessionId, event); } catch {} }
       if (event.hookEventName === "SessionStart") {
-        try {
-          const text = brief();
-          if (text) output.injectSteps = [{ systemMessage: { systemMessage: text } }];
-        } catch {}
+        const parts = [];
+        try { const text = brief(); if (text) parts.push(text); } catch {}
+        try { const digest = takePeerDigest(sessionId); if (digest) parts.push(digest); } catch {}
+        if (parts.length > 0) output.injectSteps = [{ systemMessage: { systemMessage: parts.join("\n\n") } }];
       }
     }
   } catch {}

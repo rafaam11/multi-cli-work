@@ -35,6 +35,7 @@ describe("parseSettings", () => {
       reduceMotion: false,
       jkMcp: true,
       repoSyncOnSessionStart: true,
+      peerAwareness: true,
     });
     expect(DEFAULT_SETTINGS.notifications).toEqual({
       desktop: true,

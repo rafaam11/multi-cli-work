@@ -221,19 +221,41 @@ if ($turnDir -and $eventName -in @("UserPromptSubmit", "Stop", "StopFailure")) {
 # On SessionStart, hand the work-project brief to Claude as additional context. The app sets
 # MULTI_CLI_WORK_PROJECT_BRIEF only for sessions whose folder belongs to a work project; any
 # failure here degrades to a session without context, never to a failed hook (exit stays 0).
-if ($eventName -eq "SessionStart") {
+#
+# When a turn starts (and at SessionStart), also hand over the peer digest: what the other sessions of
+# the same work project are doing. The app writes <dir>/<session>.md only when that changed; taking
+# the file (rename, read, delete) means the next turn gets nothing until the app writes a new one.
+if ($eventName -in @("SessionStart", "UserPromptSubmit")) {
+  $contextParts = @()
   $briefPath = $env:MULTI_CLI_WORK_PROJECT_BRIEF
-  if (-not [string]::IsNullOrWhiteSpace($briefPath)) {
+  if ($eventName -eq "SessionStart" -and -not [string]::IsNullOrWhiteSpace($briefPath)) {
     try {
       $brief = [IO.File]::ReadAllText($briefPath, [Text.UTF8Encoding]::new($false))
-      if (-not [string]::IsNullOrWhiteSpace($brief)) {
-        $hookOutput = @{ hookSpecificOutput = @{ hookEventName = "SessionStart"; additionalContext = $brief } }
-        # Windows PowerShell 5.1 leaves Korean unescaped and the console writes it in the ANSI code page
-        # (CP949), which Claude then reads as broken UTF-8. Escaping to \uXXXX keeps stdout pure ASCII.
-        $json = $hookOutput | ConvertTo-Json -Compress -Depth 4
-        $json = [regex]::Replace($json, '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
-        [Console]::Out.Write($json)
+      if (-not [string]::IsNullOrWhiteSpace($brief)) { $contextParts += $brief }
+    } catch { }
+  }
+  $digestDir = $env:MULTI_CLI_WORK_PEER_DIGEST_DIR
+  if (-not [string]::IsNullOrWhiteSpace($digestDir)) {
+    try {
+      $digestPath = Join-Path $digestDir ($sessionId + ".md")
+      if (Test-Path -LiteralPath $digestPath) {
+        $digestTaken = $digestPath + "." + $PID + ".taken"
+        Move-Item -LiteralPath $digestPath -Destination $digestTaken -Force -ErrorAction Stop
+        try {
+          $digest = [IO.File]::ReadAllText($digestTaken, [Text.UTF8Encoding]::new($false))
+          if (-not [string]::IsNullOrWhiteSpace($digest)) { $contextParts += $digest }
+        } finally { Remove-Item -LiteralPath $digestTaken -Force -ErrorAction SilentlyContinue }
       }
+    } catch { }
+  }
+  if ($contextParts.Count -gt 0) {
+    try {
+      $hookOutput = @{ hookSpecificOutput = @{ hookEventName = $eventName; additionalContext = ($contextParts -join ([string][char]10 + [char]10)) } }
+      # Windows PowerShell 5.1 leaves Korean unescaped and the console writes it in the ANSI code page
+      # (CP949), which Claude then reads as broken UTF-8. Escaping to \uXXXX keeps stdout pure ASCII.
+      $json = $hookOutput | ConvertTo-Json -Compress -Depth 4
+      $json = [regex]::Replace($json, '[^\x00-\x7F]', { param($m) '\u{0:x4}' -f [int][char]$m.Value })
+      [Console]::Out.Write($json)
     } catch { }
   }
 }
@@ -385,13 +407,31 @@ if turn_dir and event in ("UserPromptSubmit", "Stop", "StopFailure"):
     except Exception: pass
 # On SessionStart, hand the work-project brief to Claude as additional context. Failures degrade
 # to a session without context, never to a failed hook.
-if event == "SessionStart":
+#
+# When a turn starts (and at SessionStart), also hand over the peer digest: what the other sessions of
+# the same work project are doing. Taking the file (rename, read, delete) means the next turn gets
+# nothing until the app writes a new one.
+if event in ("SessionStart", "UserPromptSubmit"):
+    context_parts = []
     brief_path = os.environ.get("MULTI_CLI_WORK_PROJECT_BRIEF", "")
-    if brief_path:
+    if event == "SessionStart" and brief_path:
         try:
             with open(brief_path, "r", encoding="utf-8") as brief_file: brief = brief_file.read()
-            if brief.strip():
-                json.dump(dict(hookSpecificOutput=dict(hookEventName="SessionStart", additionalContext=brief)), sys.stdout)
+            if brief.strip(): context_parts.append(brief)
+        except Exception: pass
+    digest_dir = os.environ.get("MULTI_CLI_WORK_PEER_DIGEST_DIR", "")
+    if digest_dir:
+        try:
+            digest_path = os.path.join(digest_dir, session_id + ".md")
+            digest_taken = digest_path + "." + str(os.getpid()) + ".taken"
+            os.replace(digest_path, digest_taken)
+            try:
+                with open(digest_taken, "r", encoding="utf-8") as digest_file: digest = digest_file.read()
+                if digest.strip(): context_parts.append(digest)
+            finally: os.remove(digest_taken)
+        except Exception: pass
+    if context_parts:
+        try: json.dump(dict(hookSpecificOutput=dict(hookEventName=event, additionalContext="\n\n".join(context_parts))), sys.stdout)
         except Exception: pass
 `;
 

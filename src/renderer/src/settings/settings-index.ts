@@ -74,6 +74,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { tab: "general", title: "업데이트 자동 확인", keywords: "update 시작", target: "settings-auto-updates" },
   { tab: "general", title: "이전 세션 자동 재개", keywords: "resume 시작 복원", target: "settings-auto-resume" },
   { tab: "general", title: "jk 도구(MCP)", keywords: "jk mcp 세션 제어 팀 보드", target: "settings-jk-mcp" },
+  { tab: "general", title: "세션끼리 서로 알리기", keywords: "동료 현황 오케스트레이션 완료 알림 peer bus 토픽", target: "settings-peer-awareness" },
   { tab: "general", title: "세션 시작 때 레포 최신화", keywords: "repo sync 동기화 fast-forward pull", target: "settings-repo-sync-on-start" },
   { tab: "general", title: "인앱 브라우저", keywords: "browser 브라우저 웹 디버깅 허용 사이트 로그인 쿠키 aside", target: "settings-browser" },
   { tab: "general", title: "CLI 업데이트", keywords: "claude codex agy antigravity update 도구" },

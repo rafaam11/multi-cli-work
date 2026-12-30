@@ -30,7 +30,8 @@ export interface HandoffServiceOptions {
   storePath: string;
   listSessions(): TerminalSessionView[];
   onCoordinatorEvent(listener: (event: TerminalEvent) => void): () => void;
-  onChange?(): void;
+  /** The session whose record changed; absent for the first load. */
+  onChange?(sessionId?: string): void;
   now?(): number;
   readGit?(cwd: string): Promise<GitContext | null>;
   watch?(dir: string, listener: (filename: string) => void, onError: (error: unknown) => void): { close(): void };
@@ -235,9 +236,9 @@ export class HandoffService {
   }
 
   /** A throwing listener must not reject the refresh run or skip its rerun. */
-  private notifyChange(): void {
+  private notifyChange(sessionId?: string): void {
     try {
-      this.options.onChange?.();
+      this.options.onChange?.(sessionId);
     } catch (error) {
       this.log("handoff: change listener failed", error);
     }
@@ -319,7 +320,7 @@ export class HandoffService {
         // The write belongs to the pass, so a call made while it is pending still reruns below.
         if (persist && passChanged && !this.stopped) {
           await this.persist();
-          if (!this.stopped) this.notifyChange();
+          if (!this.stopped) this.notifyChange(sessionId);
         }
       } while (this.rerun.has(sessionId) && !this.stopped);
       return changed;

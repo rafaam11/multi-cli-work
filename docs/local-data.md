@@ -49,6 +49,7 @@
 | `claude-settings.json` | 위 훅만 얹은 Claude 설정 오버레이 |
 | `bin/` | jk-coding-cli 클라이언트와 명령 shim. 앱이 띄운 세션의 PATH 앞에 붙는다 |
 | `Partitions/agent-browser/` | 세션이 조종하는 인앱 브라우저의 프로필(쿠키·저장 데이터·캐시). 로그인 상태가 여기 있고 모든 세션이 같이 쓴다. 설정 › 일반 › 인앱 브라우저 › 로그인 데이터 지우기로 비운다 |
+| `peer-digests/` | 에이전트 세션마다 한 파일(`<sessionId>.md`)로, 같은 업무 프로젝트의 다른 세션이 하는 일 몇 줄. 내용이 바뀔 때만 앱이 쓰고, 그 세션의 훅이 턴 시작 때 읽고 지운다. 다른 세션의 마지막 프롬프트 첫 줄(120자)이 들어간다. 앱을 시작할 때 폴더째 지운다 |
 | `browser-shots/` | `browser_screenshot`이 저장한 PNG(세션별 폴더). 세션을 제거할 때와 앱을 시작할 때 지운다 |
 | `usage-snapshot.json` | 마지막으로 읽은 Claude·Codex·Antigravity 구독 사용량(퍼센트·초기화 시각·플랜). 토큰은 담지 않는다 |
 

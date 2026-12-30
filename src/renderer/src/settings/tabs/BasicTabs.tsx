@@ -201,6 +201,13 @@ export function GeneralTab({ settings, update, agents, toolsBusy, onStartTool }:
           onChange={(jkMcp) => update({ general: { jkMcp } })}
         />
         <ToggleRow
+          id="settings-peer-awareness"
+          label="세션끼리 서로 알리기"
+          hint="같은 업무 프로젝트의 에이전트 세션에게 다른 세션이 하는 일을 턴 시작 때 알려 주고, 맡긴 일이 끝나면 맡긴 세션에 알립니다."
+          checked={general.peerAwareness}
+          onChange={(peerAwareness) => update({ general: { peerAwareness } })}
+        />
+        <ToggleRow
           id="settings-repo-sync-on-start"
           label="세션 시작 때 레포 최신화"
           hint="업무 프로젝트의 레포를 fast-forward로만 받고 결과를 세션에 알립니다. 최대 3초 기다립니다."

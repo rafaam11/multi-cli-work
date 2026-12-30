@@ -127,12 +127,32 @@ function writeTurn(event) {
 }
 // The work-project brief, in the same SessionStart shape the Claude hook prints. Non-ASCII goes out as
 // \\uXXXX so the console code page cannot mangle Korean on the way to Codex.
-function emitBrief() {
+function readBrief() {
   const briefPath = process.env.MULTI_CLI_WORK_PROJECT_BRIEF;
-  if (!briefPath) return;
+  if (!briefPath) return null;
   const brief = fs.readFileSync(briefPath, "utf8");
-  if (!brief.trim()) return;
-  const json = JSON.stringify({ hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: brief } });
+  return brief.trim() ? brief : null;
+}
+// The peer digest: what the other sessions of the same work project are doing. The app writes
+// <dir>/<session>.md only when that changed; taking the file (rename, read, delete) means the next
+// turn gets nothing until the app writes a new one.
+function takePeerDigest() {
+  const dir = process.env.MULTI_CLI_WORK_PEER_DIGEST_DIR;
+  const sessionId = process.env.MULTI_CLI_WORK_SESSION_ID;
+  if (!dir || !sessionId || !/^[a-zA-Z0-9-]+$/.test(sessionId)) return null;
+  const taken = path.join(dir, sessionId + ".md." + process.pid + ".taken");
+  try { fs.renameSync(path.join(dir, sessionId + ".md"), taken); } catch { return null; }
+  try {
+    const digest = fs.readFileSync(taken, "utf8");
+    return digest.trim() ? digest : null;
+  } finally { fs.rmSync(taken, { force: true }); }
+}
+function emitContext(eventName) {
+  const parts = [];
+  if (eventName === "SessionStart") { try { const brief = readBrief(); if (brief) parts.push(brief); } catch {} }
+  try { const digest = takePeerDigest(); if (digest) parts.push(digest); } catch {}
+  if (parts.length === 0) return;
+  const json = JSON.stringify({ hookSpecificOutput: { hookEventName: eventName, additionalContext: parts.join("\\n\\n") } });
   process.stdout.write(json.replace(/[\\u007f-\\uffff]/g, (c) => "\\\\u" + c.charCodeAt(0).toString(16).padStart(4, "0")));
 }
 // No process.exit: it can cut stdout short before Codex has read the brief.
@@ -142,7 +162,7 @@ process.stdin.on("end", () => {
   if (!event || !["SessionStart", "UserPromptSubmit", "PreToolUse", "PermissionRequest", "PostToolUse", "Stop", "Interrupt"].includes(event.hook_event_name)) return;
   try { writeStatus(event); } catch {}
   try { writeTurn(event); } catch {}
-  if (event.hook_event_name === "SessionStart") { try { emitBrief(); } catch {} }
+  if (["SessionStart", "UserPromptSubmit"].includes(event.hook_event_name)) { try { emitContext(event.hook_event_name); } catch {} }
   if (["Stop", "Interrupt"].includes(event.hook_event_name)) process.stdout.write("{}");
 });
 `;
