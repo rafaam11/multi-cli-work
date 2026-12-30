@@ -48,6 +48,8 @@
 | `handoff/local.json` | 세션별 마지막 턴과 git 요약(브랜치·HEAD·변경 파일 50개까지·ahead/behind·origin, 주소의 사용자 정보는 지움). 턴 파일과 git에서 다시 만들 수 있는 캐시다. 닫힌 세션은 14일 보존하고 최대 200개 |
 | `claude-settings.json` | 위 훅만 얹은 Claude 설정 오버레이 |
 | `bin/` | jk-coding-cli 클라이언트와 명령 shim. 앱이 띄운 세션의 PATH 앞에 붙는다 |
+| `Partitions/agent-browser/` | 세션이 조종하는 인앱 브라우저의 프로필(쿠키·저장 데이터·캐시). 로그인 상태가 여기 있고 모든 세션이 같이 쓴다. 설정 › 일반 › 인앱 브라우저 › 로그인 데이터 지우기로 비운다 |
+| `browser-shots/` | `browser_screenshot`이 저장한 PNG(세션별 폴더). 세션을 제거할 때와 앱을 시작할 때 지운다 |
 | `usage-snapshot.json` | 마지막으로 읽은 Claude·Codex·Antigravity 구독 사용량(퍼센트·초기화 시각·플랜). 토큰은 담지 않는다 |
 
 ## 설정 프로필 — Google Drive

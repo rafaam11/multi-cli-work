@@ -53,6 +53,7 @@ const handle = createMcpHandler({
   call,
   write: (line) => process.stdout.write(`${line}\n`),
   version: env.MULTI_CLI_WORK_VERSION ?? "0",
+  browser: env.MULTI_CLI_WORK_BROWSER !== "0",
 });
 
 const pending = new Set<Promise<void>>();

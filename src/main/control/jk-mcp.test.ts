@@ -49,11 +49,44 @@ describe("jk MCP protocol", () => {
   });
 });
 
+describe("jk MCP protocol with the browser turned off", () => {
+  it("neither lists nor runs the browser tools, and says nothing about them", async () => {
+    const out: Array<{ result?: { tools?: Array<{ name: string }>; instructions?: string }; error?: { message: string } }> = [];
+    const call = vi.fn<ControlCall>(async () => ({ ok: true as const, result: {} }));
+    const handle = createMcpHandler({ call, write: (line) => out.push(JSON.parse(line)), version: "1", browser: false });
+    await handle(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }));
+    await handle(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+    await handle(JSON.stringify({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "browser_open", arguments: { url: "localhost" } } }));
+    expect(out[0].result?.instructions).not.toContain("browser_");
+    expect(out[1].result?.tools?.some((tool) => tool.name.startsWith("browser_"))).toBe(false);
+    expect(out[1].result?.tools?.some((tool) => tool.name === "jk_send")).toBe(true);
+    expect(out[2].error?.message).toBe("Unknown tool: browser_open");
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("lists them and explains them when it is on", async () => {
+    const out: Array<{ result?: { tools?: Array<{ name: string }>; instructions?: string } }> = [];
+    const handle = createMcpHandler({ call: vi.fn<ControlCall>(), write: (line) => out.push(JSON.parse(line)), version: "1" });
+    await handle(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }));
+    await handle(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }));
+    expect(out[0].result?.instructions).toContain("browser_open");
+    expect(out[1].result?.tools?.some((tool) => tool.name === "browser_open")).toBe(true);
+  });
+});
+
 describe("jk MCP tools", () => {
   it("renames the arguments the control commands spell differently and drops nulls", () => {
     expect(controlCallFor("jk_spawn", { projectId: "p", agent: "codex", name: null })).toEqual({ command: "spawn", args: { projectId: "p", kind: "codex" } });
     expect(controlCallFor("board_read", { limit: 5 })).toEqual({ command: "board", args: { limit: 5 } });
     expect(controlCallFor("missing", {})).toBeNull();
+  });
+
+  it("maps the browser tools onto browser commands", () => {
+    expect(controlCallFor("browser_open", { url: "localhost:3000" })).toEqual({ command: "browser-open", args: { url: "localhost:3000" } });
+    expect(controlCallFor("browser_type", { ref: 2, text: "hi", submit: true })).toEqual({ command: "browser-type", args: { ref: 2, text: "hi", submit: true } });
+    expect(JK_MCP_TOOLS.filter((tool) => tool.name.startsWith("browser_")).map((tool) => tool.name)).toEqual([
+      "browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_key", "browser_eval", "browser_logs", "browser_screenshot", "browser_show", "browser_close",
+    ]);
   });
 
   it("describes every tool with a closed object schema", () => {

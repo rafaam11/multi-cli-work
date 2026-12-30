@@ -74,6 +74,7 @@ import { GitGraphWindows, hasGitGraph } from "./git-graph/git-graph-windows";
 import { resolveRendererTarget } from "./window-security";
 import { HtmlPreviewController } from "./providers/html-preview-controller";
 import { HtmlPreviewView } from "./providers/html-preview-view";
+import { AgentBrowser } from "./browser/agent-browser";
 import { ProjectService } from "./projects/project-service";
 import { PROJECT_REGISTRY_PATH, readProjectRegistry, restoreProjectRegistryFromBackup } from "./projects/project-registry";
 import { WorkProjectService } from "./projects/work-project-service";
@@ -223,6 +224,8 @@ export async function createDesktopRuntime(
   const recoveryMarkerPath = path.join(userData, "shutdown-recovery.json");
   await consumeRecoveryMarker(recoveryMarkerPath, statePath);
   const settingsService = await createSettingsService(path.join(userData, "settings.json"));
+  // Set once updateSettings exists below: a saved browser site must reach the window like any other change.
+  let runtimeUpdateSettings: (patch: AppSettingsPatch) => Promise<AppSettings> = (patch) => settingsService.update(patch);
   const workbench = await createWorkbenchStore(path.join(userData, "workbench-state.json"), settingsService.current().fanOut.templates);
   const usageHistory = new UsageHistoryStore(path.join(userData, "usage-history.json"));
   const pcRoots = new PcRootsProvider(
@@ -472,6 +475,7 @@ export async function createDesktopRuntime(
             environment: () => ({
               [CONTROL_PIPE_ENV]: controlPipeName,
               [CONTROL_TOKEN_ENV]: controlToken,
+              ...(settingsService.current().browser.enabled ? {} : { MULTI_CLI_WORK_BROWSER: "0" }),
               ...(sessionEnvironment[CONTROL_ENDPOINT_ENV] ? { [CONTROL_ENDPOINT_ENV]: sessionEnvironment[CONTROL_ENDPOINT_ENV] } : {}),
             }),
             version: app.getVersion(),
@@ -480,7 +484,11 @@ export async function createDesktopRuntime(
     // agy takes MCP servers only from plugins; the app's plugin starts jk where this names its script.
     extraLaunchEnv: (agent): Record<string, string> =>
       agent.id === "agy" && controlCli.mcpScriptPath && settingsService.current().general.jkMcp
-        ? { [AGY_JK_MCP_SCRIPT_ENV]: controlCli.mcpScriptPath, MULTI_CLI_WORK_VERSION: app.getVersion() }
+        ? {
+            [AGY_JK_MCP_SCRIPT_ENV]: controlCli.mcpScriptPath,
+            MULTI_CLI_WORK_VERSION: app.getVersion(),
+            ...(settingsService.current().browser.enabled ? {} : { MULTI_CLI_WORK_BROWSER: "0" }),
+          }
         : {},
     toolSessionCwd: () => os.homedir(),
     codexProfileName: codexIntegration.profileName,
@@ -566,7 +574,31 @@ export async function createDesktopRuntime(
       remoteFlow?.boardMessage(message);
     },
   });
+  // The browser each session drives with its browser_* tools: hidden until the user opens its pane.
+  const agentBrowserShots = path.join(userData, "browser-shots");
+  await fs.rm(agentBrowserShots, { recursive: true, force: true }).catch(() => undefined);
+  const agentBrowser = new AgentBrowser({
+    getMainWindow: () => host.getMainWindow(),
+    cwdOf: (sessionId) => coordinator.list().find((session) => session.id === sessionId)?.cwd ?? null,
+    enabled: () => settingsService.current().browser.enabled,
+    allowedSites: () => settingsService.current().browser.allowedSites,
+    allowSite: async (site) => {
+      const sites = settingsService.current().browser.allowedSites;
+      if (!sites.includes(site)) await runtimeUpdateSettings({ browser: { allowedSites: [...sites, site] } });
+    },
+    screenshotDir: agentBrowserShots,
+    setChip: (sessionId, chip) => indicators.setChip(sessionId, chip),
+    clearChip: (sessionId, key) => indicators.clearChips(sessionId, key),
+    publish: (state) => sendToMainWindow(host.getMainWindow(), "agent-browser:changed", state),
+    idFactory: () => crypto.randomUUID(),
+  });
+  coordinator.onEvent((event) => {
+    // An exited session can be resumed, but its page was the old process's: start clean either way.
+    if (event.type === "exit") agentBrowser.close(event.sessionId);
+    if (event.type === "removed") void agentBrowser.forget(event.sessionId);
+  });
   const controlContext: ControlCommandContext = {
+    browser: agentBrowser,
     sessions: () => coordinator.list(),
     delivery,
     board,
@@ -1040,6 +1072,7 @@ export async function createDesktopRuntime(
     console.error(`Summon shortcut ${savedSummon} could not be registered; another program may hold it.`);
   }
 
+  runtimeUpdateSettings = (patch) => updateSettings(patch);
   const updateSettings = async (patch: AppSettingsPatch): Promise<AppSettings> => {
     const wanted = patch.general?.summonShortcut;
     const previous = summonShortcut.current();
@@ -1322,6 +1355,19 @@ export async function createDesktopRuntime(
       reload: (viewId) => htmlPreviewController.reload(viewId),
       close: (viewId) => htmlPreviewController.close(viewId),
     },
+    agentBrowser: {
+      state: () => agentBrowser.state(),
+      attach: (sessionId, bounds) => agentBrowser.attach(sessionId, bounds),
+      setBounds: (sessionId, bounds) => agentBrowser.setBounds(sessionId, bounds),
+      detach: (sessionId) => agentBrowser.detach(sessionId),
+      navigate: (sessionId, url) => agentBrowser.navigateByUser(sessionId, url),
+      back: (sessionId) => agentBrowser.back(sessionId),
+      forward: (sessionId) => agentBrowser.forward(sessionId),
+      reload: (sessionId) => agentBrowser.reload(sessionId),
+      close: (sessionId) => void agentBrowser.close(sessionId),
+      answerApproval: (id, answer) => agentBrowser.answerApproval(id, answer),
+      clearData: () => agentBrowser.clearData(),
+    },
     shell: {
       openExternal: (url) => shell.openExternal(url),
     },
@@ -1490,6 +1536,7 @@ export async function createDesktopRuntime(
     () => void summonShortcut.apply(null),
     () => harness.stop(),
     () => htmlPreviewController.dispose(),
+    () => agentBrowser.dispose(),
     () => controlServer?.close(),
     () => hostStatusLinks.closeAll(),
     () => remoteWindows.closeAll(),

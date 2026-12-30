@@ -1,3 +1,4 @@
+import { BROWSER_COMMAND_PREFIX, handleBrowserCommand, type BrowserCommandTarget } from "../browser/browser-commands";
 import type { CreateTerminalInput, TerminalSessionView } from "../../shared/api-types";
 import type {
   SessionIndicators,
@@ -63,6 +64,8 @@ export interface ControlCommandContext {
   setChip(sessionId: string, chip: StatusChip): void;
   clearChips(sessionId: string, key?: string): void;
   setProgress(sessionId: string, progress: SessionProgress | null): void;
+  /** The in-app browser the `browser-*` commands drive. Absent where the app has none (tests). */
+  browser?: BrowserCommandTarget;
 }
 
 class ControlCommandError extends Error {}
@@ -408,6 +411,11 @@ export async function handleControlCommand(
     const command = typeof request.command === "string" ? request.command : "";
     const args = isRecord(request.args) ? request.args : {};
     const caller = typeof request.callerSessionId === "string" ? request.callerSessionId : null;
+    if (command.startsWith(BROWSER_COMMAND_PREFIX)) {
+      // The caller must be a session this app is running: its browser is found by that id alone.
+      const session = caller === null ? null : context.sessions().find((candidate) => candidate.id === caller) ?? null;
+      return { ok: true, result: await handleBrowserCommand(command, args, session?.id ?? null, context.browser) };
+    }
     switch (command) {
       case "list":
         return { ok: true, result: await list(args, context) };

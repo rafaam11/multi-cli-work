@@ -195,6 +195,19 @@ function setup(
     reload: vi.fn(() => undefined),
     close: vi.fn(() => undefined),
   };
+  const agentBrowserGateway = {
+    state: vi.fn(() => ({ pages: [], approvals: [] })),
+    attach: vi.fn(() => undefined),
+    setBounds: vi.fn(() => undefined),
+    detach: vi.fn(() => undefined),
+    navigate: vi.fn(async () => undefined),
+    back: vi.fn(() => undefined),
+    forward: vi.fn(() => undefined),
+    reload: vi.fn(() => undefined),
+    close: vi.fn(() => undefined),
+    answerApproval: vi.fn(() => undefined),
+    clearData: vi.fn(async () => undefined),
+  };
   const windowControls = {
     minimize: vi.fn(),
     toggleMaximize: vi.fn(),
@@ -277,6 +290,7 @@ function setup(
     github: githubGateway,
     gitGraph: gitGraphGateway,
     htmlPreview: htmlPreviewGateway,
+    agentBrowser: agentBrowserGateway,
     shell: shellGateway,
     clipboard,
     windowControls,
@@ -336,6 +350,7 @@ function setup(
     gitGraphGateway,
     githubGateway,
     htmlPreviewGateway,
+    agentBrowserGateway,
     readRegistry,
     shellGateway,
     clipboard,

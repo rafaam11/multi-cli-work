@@ -85,6 +85,26 @@ interface GeneralTabProps extends TabProps {
   onStartTool?(tool: ToolCommand): void;
 }
 
+function BrowserDataButton() {
+  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  return (
+    <button
+      type="button"
+      className="text-button"
+      disabled={state === "busy"}
+      onClick={() => {
+        setState("busy");
+        window.multiCliWork.agentBrowser.clearData().then(
+          () => setState("done"),
+          () => setState("failed"),
+        );
+      }}
+    >
+      {state === "done" ? "지웠습니다" : state === "failed" ? "지우지 못했습니다 — 다시" : "지우기"}
+    </button>
+  );
+}
+
 export function GeneralTab({ settings, update, agents, toolsBusy, onStartTool }: GeneralTabProps) {
   const { general } = settings;
   const [capturing, setCapturing] = useState(false);
@@ -187,6 +207,41 @@ export function GeneralTab({ settings, update, agents, toolsBusy, onStartTool }:
           checked={general.repoSyncOnSessionStart}
           onChange={(repoSyncOnSessionStart) => update({ general: { repoSyncOnSessionStart } })}
         />
+      </SettingSection>
+      <SettingSection title="인앱 브라우저">
+        <ToggleRow
+          id="settings-browser"
+          label="세션에 인앱 브라우저 제공"
+          when={NEW_SESSIONS}
+          hint="Claude·Codex 세션이 페이지를 열어 조작하고 콘솔·네트워크 오류를 읽습니다. localhost와 세션 폴더의 파일은 바로 열리고, 다른 사이트는 처음 열 때 묻습니다."
+          checked={settings.browser.enabled}
+          onChange={(enabled) => update({ browser: { enabled } })}
+        />
+        <SettingRow
+          label="허용한 사이트"
+          hint={
+            settings.browser.allowedSites.length === 0
+              ? "아직 없습니다. 세션이 새 사이트를 열 때 '허용'을 누르면 여기에 쌓입니다."
+              : "묻지 않고 여는 사이트입니다. 누르면 목록에서 뺍니다."
+          }
+        >
+          <span className="browser-site-list">
+            {settings.browser.allowedSites.map((site) => (
+              <button
+                key={site}
+                type="button"
+                className="text-button compact"
+                title={`${site} 허용 취소`}
+                onClick={() => update({ browser: { allowedSites: settings.browser.allowedSites.filter((other) => other !== site) } })}
+              >
+                {site} ✕
+              </button>
+            ))}
+          </span>
+        </SettingRow>
+        <SettingRow label="로그인 데이터" hint="인앱 브라우저의 쿠키·저장 데이터·캐시를 지웁니다. 모든 세션의 브라우저에서 로그아웃됩니다.">
+          <BrowserDataButton />
+        </SettingRow>
       </SettingSection>
       {onStartTool ? (
         <SettingSection title="CLI 업데이트">
