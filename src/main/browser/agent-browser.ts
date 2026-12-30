@@ -26,6 +26,8 @@ const MAX_LOGS = 200;
 const LOAD_TIMEOUT_MS = 30_000;
 const APPROVAL_TIMEOUT_MS = 5 * 60_000;
 const EVAL_TIMEOUT_MS = 15_000;
+/** A page that stops answering must fail the tool call, not hang it: the agent can reload or reopen. */
+const COMMAND_TIMEOUT_MS = 25_000;
 const MAX_RESULT_CHARS = 20_000;
 const SHOW_CHIP_KEY = "browser";
 
@@ -597,7 +599,20 @@ export class AgentBrowser {
 
   private async send(page: Page, method: string, params?: Record<string, unknown>): Promise<unknown> {
     await this.ensureDebugger(page);
-    return page.view.webContents.debugger.sendCommand(method, params);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        page.view.webContents.debugger.sendCommand(method, params),
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new BrowserError(`페이지가 ${COMMAND_TIMEOUT_MS / 1000}초 동안 응답하지 않았습니다(${method}). browser_open으로 다시 열어 보세요.`)),
+            COMMAND_TIMEOUT_MS,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   private async evaluateValue(page: Page, expression: string): Promise<unknown> {
