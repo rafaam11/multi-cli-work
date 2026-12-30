@@ -49,9 +49,11 @@ import { jkMcpLaunchArgs, removeJkMcpConfig } from "./control/jk-mcp-launch";
 import { handleControlCommand, type ControlCommandContext } from "./control/control-commands";
 import { DeliveryQueue, sessionLabel } from "./control/delivery-queue";
 import { TopicBus } from "./bus/topic-bus";
-import { PeerDigestService } from "./bus/peer-digest";
+import { OVERLAP_CHIP_KEY, PeerDigestService } from "./bus/peer-digest";
 import type { PeerScope } from "./bus/peer-directory";
 import { TurnPublisher, statusTopic } from "./bus/session-topics";
+import { EditOverlapTracker } from "./bus/edit-overlap";
+import { buildBusSnapshot } from "./bus/bus-snapshot";
 import { TaskWatcher } from "./bus/task-watcher";
 import { TopicSubscriptions } from "./bus/topic-subscriptions";
 import { createWorkbenchStore } from "./workbench/workbench-store";
@@ -364,6 +366,9 @@ export async function createDesktopRuntime(
     now: () => new Date().toISOString(),
   });
 
+  // Made with the session bus further down; the coordinator's edit reader reports into them.
+  let editOverlaps: EditOverlapTracker | null = null;
+  let schedulePeerDigests: (() => void) | null = null;
   const worker = new RestartingTerminalWorker(
     () =>
       utilityProcess.fork(path.join(__dirname, "terminal-worker.js"), [], {
@@ -519,7 +524,7 @@ export async function createDesktopRuntime(
     readAgentEdits: async (session, agent, transcriptPath) => {
       const resolvedTranscript =
         transcriptPath ?? (agent.id === "agy" ? (await readAgyTranscriptLink(agyLinkDir, session.id)) ?? undefined : undefined);
-      return agentEditReader.refresh(
+      const edited = await agentEditReader.refreshPaths(
         {
           agentId: agent.id,
           titleSource: agent.titleSource,
@@ -532,6 +537,12 @@ export async function createDesktopRuntime(
           ...(codexSessionsDirectory ? { codexSessionsDirectory } : {}),
         },
       );
+      if (edited.length > 0) {
+        // Who edited what: two sessions on one file are told about each other (bus/edit-overlap.ts).
+        editOverlaps?.note(session.id, edited, session.cwd);
+        schedulePeerDigests?.();
+      }
+      return edited.length > 0;
     },
     env: sessionEnvironment,
     idFactory: () => crypto.randomUUID(),
@@ -581,6 +592,8 @@ export async function createDesktopRuntime(
   let handoffRecords: Pick<HandoffService, "record"> | null = null;
   const sessionBus = new TopicBus();
   const turnPublisher = new TurnPublisher(sessionBus);
+  const editTracker = new EditOverlapTracker({ bus: sessionBus });
+  editOverlaps = editTracker;
   const peerScopes = new Map<string, string>();
   const peerDigests = new PeerDigestService({
     dir: peerDigestDir,
@@ -604,7 +617,13 @@ export async function createDesktopRuntime(
       peerScopes.clear();
       for (const [sessionId, key] of scopes) peerScopes.set(sessionId, key);
     },
+    editOverlaps: (sessionId, peerIds) => editTracker.overlaps(sessionId, peerIds),
+    onOverlapCount: (sessionId, count) => {
+      if (count > 0) indicators.setChip(sessionId, { key: OVERLAP_CHIP_KEY, text: `겹침 ${count}`, color: "amber" });
+      else indicators.clearChips(sessionId, OVERLAP_CHIP_KEY);
+    },
   });
+  schedulePeerDigests = () => peerDigests.schedule();
   const taskWatcher = new TaskWatcher({
     bus: sessionBus,
     sessions: () => coordinator.list(),
@@ -634,6 +653,7 @@ export async function createDesktopRuntime(
       if (event.type === "removed") {
         sessionBus.forget(`session/${event.sessionId}/*`);
         turnPublisher.forget(event.sessionId);
+        editTracker.forget(event.sessionId);
       }
     } catch (error) {
       console.error("Failed to publish a session status", error);
@@ -700,6 +720,8 @@ export async function createDesktopRuntime(
       },
       noteDirectSend: (from, to) => taskWatcher.noteDirectSend(from, to),
       waitingOn: (sessionId) => taskWatcher.targetsOf(sessionId),
+      scopeKeyOf: (sessionId) => peerDigests.scopeKeyOf(sessionId),
+      overlaps: (sessionId) => peerDigests.overlapsOf(sessionId),
       bus: sessionBus,
       subscriptions: topicSubscriptions,
     },
@@ -1226,6 +1248,19 @@ export async function createDesktopRuntime(
     activity: { list: sessionId => { if (activityError) throw new Error(activityError); return activity.list(sessionId); } },
     workbench,
     deliveries: delivery,
+    bus: {
+      snapshot: () =>
+        buildBusSnapshot({
+          enabled: peerAwareness,
+          cards: () => peerDigests.cards(),
+          waitingOn: (sessionId) => taskWatcher.targetsOf(sessionId),
+          subscriptions: (sessionId) => topicSubscriptions.list(sessionId),
+          overlaps: (sessionId) => peerDigests.overlapsOf(sessionId),
+          notes: () => [...sessionBus.last("note/*"), ...sessionBus.last("note/*/*")],
+        }),
+      cancelWait: (subscriber, target) => taskWatcher.cancel(subscriber, target),
+      unsubscribe: (sessionId, id) => topicSubscriptions.unsubscribe(sessionId, id),
+    },
     projectService,
     workProjectService,
     readWorkProjectRegistry: () =>

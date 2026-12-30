@@ -2,7 +2,16 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { TerminalSessionView } from "../../shared/api-types";
 import { writeFileAtomic } from "../storage/atomic-write";
-import { buildPeerCard, isLivePeer, renderPeerDigest, type PeerCard, type PeerScope, type PeerTurns } from "./peer-directory";
+import {
+  buildPeerCard,
+  isLivePeer,
+  renderPeerDigest,
+  type PeerCard,
+  type PeerOverlap,
+  type PeerScope,
+  type PeerTurns,
+} from "./peer-directory";
+import type { EditOverlap } from "./edit-overlap";
 
 /**
  * Keeps one small file per agent session — `<dir>/<sessionId>.md` — holding what its peers are
@@ -25,15 +34,22 @@ export interface PeerDigestServiceOptions {
   waitingOn?(sessionId: string): string[];
   /** Session id → scope key, as of the latest look: who may hear about whom. */
   onScopes?(scopes: Map<string, string>): void;
+  /** The files this session and one of these peers both edited lately (bus/edit-overlap.ts). */
+  editOverlaps?(sessionId: string, peerIds: string[]): EditOverlap[];
+  /** How many files a session shares with its peers changed — the pane header shows it. */
+  onOverlapCount?(sessionId: string, count: number): void;
   now?(): number;
   debounceMs?: number;
   log?(message: string, error?: unknown): void;
 }
 
 const SESSION_ID = /^[a-zA-Z0-9-]+$/;
+/** The pane header chip that says a session shares files with a peer. */
+export const OVERLAP_CHIP_KEY = "jk-overlap";
 
 export class PeerDigestService {
   private readonly written = new Map<string, string>();
+  private readonly overlapping = new Map<string, PeerOverlap[]>();
   private timer: NodeJS.Timeout | null = null;
   private running: Promise<void> | null = null;
   private again = false;
@@ -97,11 +113,31 @@ export class PeerDigestService {
     return result;
   }
 
+  /** The scope any session is seen in — a shell has no card, but it runs in a folder all the same. */
+  async scopeKeyOf(sessionId: string): Promise<string | null> {
+    const projectId = this.options.sessions().find((session) => session.id === sessionId)?.projectId ?? null;
+    if (projectId === null) return null;
+    const scopes = await this.options.workProjectScopes().catch(() => new Map<string, PeerScope>());
+    return scopes.get(projectId)?.key ?? `folder:${projectId}`;
+  }
+
+  /** The files a session shares with its peers, as of the last refresh. */
+  overlapsOf(sessionId: string): PeerOverlap[] {
+    return this.overlapping.get(sessionId) ?? [];
+  }
+
   async dispose(): Promise<void> {
     this.disposed = true;
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     await this.running?.catch(() => undefined);
+  }
+
+  private setOverlaps(sessionId: string, overlaps: PeerOverlap[]): void {
+    const before = this.overlapping.get(sessionId)?.length ?? 0;
+    if (overlaps.length > 0) this.overlapping.set(sessionId, overlaps);
+    else this.overlapping.delete(sessionId);
+    if (before !== overlaps.length) this.options.onOverlapCount?.(sessionId, overlaps.length);
   }
 
   private async refreshOnce(): Promise<void> {
@@ -116,10 +152,19 @@ export class PeerDigestService {
           : entries
               .filter((other) => other.card.sessionId !== card.sessionId && other.scope?.key === scope.key)
               .map((other) => other.card);
+      const overlaps: PeerOverlap[] = (this.options.editOverlaps?.(card.sessionId, peers.map((peer) => peer.sessionId)) ?? []).map(
+        (overlap) => ({
+          path: overlap.path,
+          with: peers.find((peer) => peer.sessionId === overlap.sessionId)?.label ?? overlap.sessionId.slice(0, 8),
+          at: overlap.at,
+        }),
+      );
+      this.setOverlaps(card.sessionId, overlaps);
       const digest = renderPeerDigest({
         scopeName: scope?.name ?? null,
         peers,
         waitingOn: this.options.waitingOn?.(card.sessionId) ?? [],
+        overlaps,
         now: this.now(),
       });
       const signature = digest?.signature ?? "";
@@ -133,6 +178,7 @@ export class PeerDigestService {
       }
     }
     // Sessions that left, and everyone once the setting is off: no stale file for a later hook to read.
+    for (const sessionId of [...this.overlapping.keys()]) if (!live.has(sessionId)) this.setOverlaps(sessionId, []);
     for (const sessionId of [...this.written.keys()]) {
       if (live.has(sessionId)) continue;
       this.written.delete(sessionId);

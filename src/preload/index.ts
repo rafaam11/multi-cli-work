@@ -40,6 +40,11 @@ const api: MultiCliWorkApi = {
         : ipcRenderer.invoke("deliveries:send-all", sessionId),
     move: (id, direction) => ipcRenderer.invoke("deliveries:move", id, direction),
   },
+  bus: {
+    snapshot: () => ipcRenderer.invoke("bus:snapshot"),
+    cancelWait: (subscriber, target) => ipcRenderer.invoke("bus:cancel-wait", subscriber, target),
+    unsubscribe: (sessionId, id) => ipcRenderer.invoke("bus:unsubscribe", sessionId, id),
+  },
   platform: process.platform,
   clipboard: {
     readText: () => ipcRenderer.invoke("clipboard:read-text"),

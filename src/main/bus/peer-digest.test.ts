@@ -54,6 +54,32 @@ describe("renderPeerDigest", () => {
     expect(lines).toContain("- 외 12개 세션");
   });
 
+  it("names the files the reader and a peer are both editing, three at most, inside the twelve lines", () => {
+    const overlap = (file: string, minutesAgo: number) => ({ path: file, with: "빌더", at: NOW - minutesAgo * 60_000 });
+    const digest = renderPeerDigest({
+      scopeName: null,
+      peers: [card("빌더", "working", "일")],
+      waitingOn: [],
+      overlaps: [overlap("src/a.ts", 0), overlap("src/b.ts", 12)],
+      now: NOW,
+    });
+    expect(digest?.text).toContain("- 같은 파일 수정 중: src/a.ts (빌더, 방금)\n- 같은 파일 수정 중: src/b.ts (빌더, 12분 전)\n");
+    // The clock is not part of the signature; the files are.
+    expect(digest?.signature).toContain("- 같은 파일 수정 중: src/b.ts (빌더)");
+
+    const crowd = renderPeerDigest({
+      scopeName: "큰 프로젝트",
+      peers: Array.from({ length: 20 }, (_, index) => card(`s${String(index).padStart(2, "0")}`, "working", "일")),
+      waitingOn: ["s00"],
+      overlaps: Array.from({ length: 5 }, (_, index) => overlap(`f${index}.ts`, index)),
+      now: NOW,
+    });
+    const lines = crowd?.text.trimEnd().split("\n") ?? [];
+    expect(lines.length).toBeLessThanOrEqual(12);
+    expect(lines).toContain("- 같은 파일 외 2개");
+    expect(lines.filter((line) => line.startsWith("- 같은 파일 수정 중"))).toHaveLength(3);
+  });
+
   it("takes the first non-empty line of a prompt, without control characters, clipped", () => {
     expect(firstLine("\n\n  빌드를\t고쳐 줘 \u001b[31m\n둘째 줄")).toBe("빌드를 고쳐 줘 [31m");
     expect(firstLine("   \n ")).toBeNull();
@@ -149,6 +175,35 @@ describe("PeerDigestService", () => {
     state.enabled = false;
     await digests.refresh();
     expect(await read("a")).toBeNull();
+  });
+
+  it("tells both sessions about a file they share, reports the count, and clears it when the overlap ends", async () => {
+    let shared = true;
+    const counts: Array<[string, number]> = [];
+    const digests = new PeerDigestService({
+      dir,
+      enabled: () => true,
+      sessions: () => [session("a", "p1"), session("b", "p1")],
+      turns: () => null,
+      workProjectScopes: async () => new Map(),
+      folderName: async () => "repo",
+      isAgent: () => true,
+      editOverlaps: (sessionId, peerIds) =>
+        shared ? peerIds.map((peerId) => ({ path: "src/runtime.ts", sessionId: peerId, at: NOW - 60_000 * (sessionId === "a" ? 3 : 5) })) : [],
+      onOverlapCount: (sessionId, count) => counts.push([sessionId, count]),
+      now: () => NOW,
+    });
+    await digests.refresh();
+    expect(await read("a")).toContain("- 같은 파일 수정 중: src/runtime.ts (b, 3분 전)");
+    expect(await read("b")).toContain("- 같은 파일 수정 중: src/runtime.ts (a, 5분 전)");
+    expect(digests.overlapsOf("a")).toEqual([{ path: "src/runtime.ts", with: "b", at: NOW - 180_000 }]);
+    expect(counts).toEqual([["a", 1], ["b", 1]]);
+
+    shared = false;
+    await digests.refresh();
+    expect(await read("a")).not.toContain("같은 파일");
+    expect(digests.overlapsOf("a")).toEqual([]);
+    expect(counts.slice(2)).toEqual([["a", 0], ["b", 0]]);
   });
 
   it("mentions who the session is waiting on even when it has no other peer", async () => {

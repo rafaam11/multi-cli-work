@@ -72,6 +72,11 @@
 .delivery-card pre { white-space: pre-wrap; overflow-wrap: anywhere; font: var(--type-ui); max-height: 180px; overflow: auto; }
 .delivery-card textarea { width: 100%; min-height: 100px; resize: vertical; }
 .delivery-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.bus-group h3 { margin: 12px 0 6px; font: var(--type-caption); color: var(--muted); }
+.bus-doing { overflow-wrap: anywhere; font: var(--type-ui); color: var(--text); }
+.bus-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.bus-line span { min-width: 0; overflow-wrap: anywhere; }
+.bus-overlap { color: var(--amber); }
 .prompt-workbench label { display: grid; gap: 5px; margin-block: 12px; font: var(--type-caption); }
 .prompt-workbench input, .prompt-workbench select, .prompt-workbench textarea { width: 100%; min-width: 0; padding: 8px; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
 .prompt-workbench textarea { min-height: 150px; resize: vertical; }

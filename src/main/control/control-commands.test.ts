@@ -566,6 +566,8 @@ describe("session bus", () => {
       watchDelivery: vi.fn(),
       noteDirectSend: vi.fn(),
       waitingOn: vi.fn((sessionId: string) => (sessionId === "session-2" ? ["session-1"] : [])),
+      scopeKeyOf: vi.fn(async (sessionId: string) => (sessionId === "session-far" ? "other" : "wp")),
+      overlaps: vi.fn((sessionId: string) => (sessionId === "session-1" ? [{ path: "src/runtime.ts", with: "b", at: 5 }] : [])),
       bus,
       subscriptions: {
         subscribe: vi.fn((_sessionId: string, pattern: string, once: boolean) => ({ id: "sub-1", pattern, once })),
@@ -585,7 +587,7 @@ describe("session bus", () => {
       ok: true,
       result: {
         sessions: [
-          { id: "session-1", doing: "설정 검색 고치기", since: "2026-12-30T10:00:00.000Z" },
+          { id: "session-1", doing: "설정 검색 고치기", since: "2026-12-30T10:00:00.000Z", overlaps: [{ path: "src/runtime.ts", with: "b" }] },
           { id: "session-2", waitingOn: ["session-1"] },
         ],
       },
@@ -644,6 +646,37 @@ describe("session bus", () => {
       ["session/session-2/status", "idle"],
     ]);
     expect(response.result).toMatchObject({ subscriptions: [{ id: "sub-1" }], waitingOn: [] });
+  });
+
+  it("echo returns the next value on a topic, skipping the caller's own and other scopes' sessions", async () => {
+    const peers = makePeers();
+    const { context } = makeContext({ sessions, peers });
+    const waiting = call(context, "echo", { topic: "session/*/status" });
+    await Promise.resolve();
+    peers.bus.publish("session/session-1/status", "working");
+    peers.bus.publish("session/session-far/status", "working");
+    peers.bus.publish("session/session-2/status", "awaiting-input");
+    expect(await waiting).toMatchObject({ ok: true, result: { topic: "session/session-2/status", value: "awaiting-input" } });
+
+    const note = call(context, "echo", { topic: "note/build" });
+    await Promise.resolve();
+    await Promise.resolve();
+    peers.bus.publish("note/build", { text: "통과", from: "빌더" });
+    expect(await note).toMatchObject({ ok: true, result: { value: "통과 (from 빌더)" } });
+  });
+
+  it("echo gives up after its timeout and needs a caller", async () => {
+    vi.useFakeTimers();
+    try {
+      const { context } = makeContext({ sessions, peers: makePeers() });
+      const waiting = call(context, "echo", { topic: "note/never", timeoutSeconds: 2 });
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(await waiting).toMatchObject({ ok: false, error: expect.stringContaining("시간 초과") });
+      expect(await call(context, "echo", { topic: "note/x" }, null)).toMatchObject({ ok: false });
+      expect(await call(context, "echo", { topic: "note//x" })).toMatchObject({ ok: false });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("subscribes once by default and refuses when the setting is off", async () => {

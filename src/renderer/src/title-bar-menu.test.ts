@@ -115,6 +115,7 @@ describe("buildTitleBarMenus", () => {
       null,
       "session.prompts",
       "session.deliveries",
+      "session.bus",
     ]);
     expect(idsOf("tools")).toEqual([
       "tools.all-update",

@@ -2179,6 +2179,7 @@ export function App() {
         break;
       case "session.prompts": setAuxiliaryTool("prompts"); break;
       case "session.deliveries": setAuxiliaryTool("deliveries"); break;
+      case "session.bus": setAuxiliaryTool("bus"); break;
       case "notifications.snooze": {
         // The tray and 설정 › 알림 write the same value, so all three read each other's choice.
         const snoozedUntil = notificationsSnoozed({ ...commandContext, now: Date.now() })

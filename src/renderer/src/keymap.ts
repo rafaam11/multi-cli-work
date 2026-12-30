@@ -81,6 +81,7 @@ export const KEYMAP_ACTIONS: readonly KeymapAction[] = [
   action("session.remove", "제거", "세션", null),
   action("session.prompts", "프롬프트 라이브러리", "세션", null),
   action("session.deliveries", "보류 메시지 관리", "세션", null),
+  action("session.bus", "세션 버스 현황", "세션", null),
   // 도구 — 세션 하나가 아니라 앱과 CLI 전체에 하는 일.
   action("tools.all-update", "CLI 모두 업데이트", "도구", null),
   action("tools.claude-update", "Claude Code 업데이트", "도구", null),

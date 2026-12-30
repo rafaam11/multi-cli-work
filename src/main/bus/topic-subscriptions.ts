@@ -48,6 +48,8 @@ export function renderSampleValue(value: unknown, limit = MAX_VALUE): string {
   if (typeof value === "string") text = value;
   else if (turn && typeof turn === "object" && (turn.phase === "prompt" || turn.phase === "reply")) {
     text = `${turn.phase === "prompt" ? "프롬프트 받음" : "턴 끝남"}: ${turn.text ?? "(내용 없음)"}`;
+  } else if (value && typeof value === "object" && Array.isArray((value as { paths?: unknown }).paths)) {
+    text = `고친 파일: ${(value as { paths: unknown[] }).paths.map(String).join(", ")}`;
   } else if (value && typeof value === "object" && typeof (value as { text?: unknown }).text === "string") {
     const note = value as { text: string; from?: unknown };
     text = typeof note.from === "string" ? `${note.text} (from ${note.from})` : note.text;

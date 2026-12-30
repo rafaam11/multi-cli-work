@@ -70,6 +70,7 @@ const MENU_LAYOUT: { id: string; label: string; slots: Slot[] }[] = [
       "-",
       "session.prompts",
       "session.deliveries",
+      "session.bus",
     ],
   },
   {

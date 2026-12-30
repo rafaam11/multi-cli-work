@@ -87,7 +87,11 @@ export interface PeerControl {
   noteDirectSend(from: string, to: string): void;
   /** Ids of the sessions this one waits on. */
   waitingOn(sessionId: string): string[];
-  bus: Pick<TopicBus, "publish" | "last" | "forget">;
+  /** Files this session and a peer are both editing, as of the last digest refresh. */
+  overlaps(sessionId: string): Array<{ path: string; with: string }>;
+  /** The scope a session — agent or shell — is seen in; null for one outside every folder. */
+  scopeKeyOf(sessionId: string): Promise<string | null>;
+  bus: Pick<TopicBus, "publish" | "last" | "forget" | "subscribe">;
   subscriptions: Pick<TopicSubscriptions, "subscribe" | "unsubscribe" | "list">;
 }
 
@@ -133,6 +137,7 @@ async function list(args: Record<string, unknown>, context: ControlCommandContex
     sessions: sessions.map((session) => {
       const card = cards.get(session.id);
       const waitingOn = context.peers?.enabled() ? context.peers.waitingOn(session.id) : [];
+      const overlaps = context.peers?.enabled() ? context.peers.overlaps(session.id) : [];
       return {
         id: session.id,
         kind: session.kind,
@@ -145,6 +150,7 @@ async function list(args: Record<string, unknown>, context: ControlCommandContex
         cwd: session.cwd,
         ...(card?.doing ? { doing: card.doing, since: card.since } : {}),
         ...(waitingOn.length > 0 ? { waitingOn } : {}),
+        ...(overlaps.length > 0 ? { overlaps: overlaps.map((overlap) => ({ path: overlap.path, with: overlap.with })) } : {}),
       };
     }),
   };
@@ -524,7 +530,7 @@ async function topics(args: Record<string, unknown>, caller: string | null, cont
   const peers = requirePeers(context);
   const session = requireCaller(caller, context);
   const patterns =
-    args.topic === undefined ? ["session/*/status", "session/*/turn", ...NOTE_PATTERNS] : [requireString(args.topic, "topic")];
+    args.topic === undefined ? ["session/*/status", "session/*/turn", "session/*/edits", ...NOTE_PATTERNS] : [requireString(args.topic, "topic")];
   for (const pattern of patterns) {
     if (!isTopicPattern(pattern)) throw new ControlCommandError(`토픽 패턴이 올바르지 않습니다: ${pattern}`);
   }
@@ -545,6 +551,51 @@ async function topics(args: Record<string, unknown>, caller: string | null, cont
     subscriptions: peers.subscriptions.list(session.id),
     waitingOn: peers.waitingOn(session.id),
   };
+}
+
+const DEFAULT_ECHO_SECONDS = 300;
+
+/**
+ * `echo`: waits for the next value on a topic and returns it — the answer goes to the caller's
+ * stdout, not into a prompt, so a shell script can wait on a note as well as an agent can.
+ */
+async function echo(args: Record<string, unknown>, caller: string | null, context: ControlCommandContext) {
+  const peers = requirePeers(context);
+  const session = requireCaller(caller, context);
+  const topic = requireString(args.topic, "topic");
+  if (!isTopicPattern(topic)) throw new ControlCommandError(`토픽 패턴이 올바르지 않습니다: ${topic}`);
+  let timeoutSeconds = DEFAULT_ECHO_SECONDS;
+  if (args.timeoutSeconds !== undefined) {
+    if (typeof args.timeoutSeconds !== "number" || !Number.isFinite(args.timeoutSeconds) || args.timeoutSeconds <= 0) {
+      throw new ControlCommandError("timeout은 양수(초)여야 합니다.");
+    }
+    timeoutSeconds = Math.min(args.timeoutSeconds, MAX_WAIT_SECONDS);
+  }
+  const scope = await peers.scopeKeyOf(session.id);
+  // Checked as each sample arrives: the session it is about may not have existed when the wait began.
+  const visible = async (about: string): Promise<boolean> =>
+    about !== session.id && scope !== null && (await peers.scopeKeyOf(about).catch(() => null)) === scope;
+  const sample = await new Promise<{ topic: string; value: unknown; at: number }>((resolve, reject) => {
+    let done = false;
+    let unsubscribe: () => void = () => undefined;
+    const timer = setTimeout(() => {
+      done = true;
+      unsubscribe();
+      reject(new ControlCommandError(`시간 초과(${timeoutSeconds}초): ${topic}에 값이 올라오지 않았습니다.`));
+    }, timeoutSeconds * 1000);
+    timer.unref?.();
+    unsubscribe = peers.bus.subscribe(topic, (received) => {
+      const about = sessionOfTopic(received.topic);
+      void (about === null ? Promise.resolve(true) : visible(about)).then((ok) => {
+        if (!ok || done) return;
+        done = true;
+        clearTimeout(timer);
+        unsubscribe();
+        resolve(received);
+      });
+    });
+  });
+  return { topic: sample.topic, value: renderSampleValue(sample.value), at: new Date(sample.at).toISOString() };
 }
 
 export async function handleControlCommand(
@@ -591,6 +642,8 @@ export async function handleControlCommand(
         return { ok: true, result: unsub(args, caller, context) };
       case "topics":
         return { ok: true, result: await topics(args, caller, context) };
+      case "echo":
+        return { ok: true, result: await echo(args, caller, context) };
       default:
         throw new ControlCommandError(`알 수 없는 명령: ${command || "(비어 있음)"}`);
     }

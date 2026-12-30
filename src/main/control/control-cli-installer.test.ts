@@ -83,6 +83,21 @@ describe("ensureControlCli", () => {
   });
 });
 
+describe("topic commands", () => {
+  it("are in both clients: topics, pub, echo, sub, unsub and --no-notify", async () => {
+    const { CONTROL_CLI_PYTHON } = await import("./control-cli-installer");
+    const { binDir } = await ensureControlCli(await tempRoot(), "win32");
+    const powershell = await fs.readFile(path.join(binDir, "jk-coding-cli.ps1"), "utf8");
+    for (const script of [powershell, CONTROL_CLI_PYTHON]) {
+      for (const command of ["topics", "pub", "echo", "sub", "unsub"]) expect(script).toContain(`"${command}"`);
+      expect(script).toContain("no-notify");
+      expect(script).toContain("keep");
+    }
+    // The Python client waits as long as the app does: only connecting is limited to 3 seconds.
+    expect(CONTROL_CLI_PYTHON).toContain("connection.settimeout(None)");
+  });
+});
+
 describe("controlPipeNameFor", () => {
   it("gives each userData its own pipe so a second instance does not lose jk", () => {
     const installed = controlPipeNameFor("C:\\Users\\me\\AppData\\Roaming\\multi-cli-work", "win32");

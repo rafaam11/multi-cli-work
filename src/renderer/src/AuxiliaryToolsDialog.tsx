@@ -3,8 +3,11 @@ import { createPortal } from "react-dom";
 import type { TerminalSessionView } from "@shared/api-types";
 import { PromptWorkbench } from "./PromptWorkbench";
 import { DeliveryPanel } from "./DeliveryPanel";
+import { BusPanel } from "./BusPanel";
 
-export type AuxiliaryTool = "prompts" | "deliveries";
+export type AuxiliaryTool = "prompts" | "deliveries" | "bus";
+
+const LABELS: Record<AuxiliaryTool, string> = { prompts: "프롬프트 라이브러리", deliveries: "보류 메시지 관리", bus: "세션 버스 현황" };
 
 /** Tools stay mounted: closing a dialog must not discard an unsaved prompt. */
 export function AuxiliaryToolsDialog({ tool, sessions, onFocusSession, onClose }: {
@@ -37,9 +40,10 @@ export function AuxiliaryToolsDialog({ tool, sessions, onFocusSession, onClose }
     };
   }, [tool]);
   return createPortal(<div className={`${tool ? "modal-backdrop " : ""}auxiliary-tools-backdrop`} hidden={!tool} onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
-    <div ref={dialog} className="confirm-dialog auxiliary-tools-dialog" role="dialog" aria-modal="true" aria-label={tool === "prompts" ? "프롬프트 라이브러리" : "보류 메시지 관리"} tabIndex={-1}>
+    <div ref={dialog} className="confirm-dialog auxiliary-tools-dialog" role="dialog" aria-modal="true" aria-label={tool ? LABELS[tool] : LABELS.deliveries} tabIndex={-1}>
       <PromptWorkbench hidden={tool !== "prompts"} sessions={sessions} onFocusSession={session => { onFocusSession(session); onClose(); }} />
       <DeliveryPanel hidden={tool !== "deliveries"} sessions={sessions} onFocusSession={session => { onFocusSession(session); onClose(); }} />
+      <BusPanel hidden={tool !== "bus"} sessions={sessions} onFocusSession={session => { onFocusSession(session); onClose(); }} />
       <footer className="confirm-dialog-actions"><button type="button" className="text-button" onClick={onClose}>닫기</button></footer>
     </div>
   </div>, document.body);

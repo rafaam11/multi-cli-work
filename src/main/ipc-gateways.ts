@@ -341,6 +341,12 @@ export interface MainIpcDependencies {
   activity?: { list(sessionId?: string): import("../shared/activity-types").ProviderActivity[] };
   workbench?: Awaited<ReturnType<typeof import("./workbench/workbench-store").createWorkbenchStore>>;
   deliveries?: Pick<import("./control/delivery-queue").DeliveryQueue, "list" | "enqueue" | "edit" | "drop" | "sendNow" | "sendAllNow" | "move">;
+  /** The session bus as the tools dialog shows it. Absent in tests that do not need it. */
+  bus?: {
+    snapshot(): Promise<import("../shared/bus-types").BusSnapshot>;
+    cancelWait(subscriber: string, target: string): boolean;
+    unsubscribe(sessionId: string, id: string): number;
+  };
   indicators: SessionIndicatorsGateway;
   usage: UsageGateway;
   systemMonitor?: SystemMonitorGateway;

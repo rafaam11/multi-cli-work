@@ -188,7 +188,7 @@ const SPECS: ToolSpec[] = [
     name: "jk_topics",
     command: "topics",
     description:
-      "세션 버스의 토픽과 마지막 값을 본다. 같은 업무 프로젝트 세션의 상태(session/<id>/status)·턴(session/<id>/turn)과 세션들이 남긴 노트(note/…), 그리고 내 구독과 내가 답을 기다리는 세션이 나온다.",
+      "세션 버스의 토픽과 마지막 값을 본다. 같은 업무 프로젝트 세션의 상태(session/<id>/status)·턴(session/<id>/turn)·최근 고친 파일(session/<id>/edits)과 세션들이 남긴 노트(note/…), 그리고 내 구독과 내가 답을 기다리는 세션이 나온다.",
     inputSchema: {
       type: "object",
       properties: { topic: string("이 패턴만. *는 한 단계를 뜻한다. 예: session/*/status, note/*") },

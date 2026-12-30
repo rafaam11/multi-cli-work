@@ -165,9 +165,21 @@ export class AgentEditReader {
     session: SessionTitleSource & { agentId?: string },
     options: SessionTitleOptions & { agyBrainDirectory?: string } = {},
   ): Promise<boolean> {
+    return (await this.refreshPaths(session, options)).length > 0;
+  }
+
+  /**
+   * The files this session edited since the last call (normalized, as the transcript names them).
+   * The shared index above does not say who edited what; the session bus needs that to tell two
+   * sessions they are working on the same file.
+   */
+  async refreshPaths(
+    session: SessionTitleSource & { agentId?: string },
+    options: SessionTitleOptions & { agyBrainDirectory?: string } = {},
+  ): Promise<string[]> {
     const isAgy = session.agentId === "agy";
-    if (!isAgy && !isTranscriptTitleSource(session.titleSource)) return false;
-    if (!session.providerConversationId && !(isAgy && session.transcriptPath)) return false;
+    if (!isAgy && !isTranscriptTitleSource(session.titleSource)) return [];
+    if (!session.providerConversationId && !(isAgy && session.transcriptPath)) return [];
     const baseDirectory = isAgy
       ? options.agyBrainDirectory ?? AGY_BRAIN_DIR
       : session.titleSource === "claude-transcript"
@@ -181,20 +193,20 @@ export class AgentEditReader {
       : this.transcriptPaths.get(sourceKey);
     if (!transcript) {
       if (isAgy) {
-        if (!session.providerConversationId) return false;
+        if (!session.providerConversationId) return [];
         transcript = agyTranscriptPath(session.providerConversationId, baseDirectory);
       } else {
         // Same rule as SessionTitleReader: Codex ownership comes from the SessionStart hook only, a
         // recursive filename match could otherwise claim an unrelated CLI launched concurrently.
-        if (session.titleSource === "codex-transcript") return false;
+        if (session.titleSource === "codex-transcript") return [];
         transcript = await findClaudeTranscript(this.io, baseDirectory, session.cwd, session.providerConversationId!) ?? undefined;
-        if (!transcript) return false;
+        if (!transcript) return [];
       }
     }
     this.transcriptPaths.set(sourceKey, transcript);
 
     const tail = await readTranscriptTail(this.io, transcript, this.tails.get(transcript));
-    if (!tail || !tail.changed) return false;
+    if (!tail || !tail.changed) return [];
     this.tails.set(transcript, tail.state);
 
     const paths = isAgy
@@ -202,9 +214,10 @@ export class AgentEditReader {
       : session.titleSource === "claude-transcript"
         ? parseClaudeEditedPaths(tail.complete)
         : parseCodexEditedPaths(tail.complete);
-    if (paths.length === 0) return false;
+    if (paths.length === 0) return [];
     const at = Date.now();
-    for (const filePath of paths) this.edits.set(path.normalize(filePath), { at, kind: "file" });
-    return true;
+    const normalized = [...new Set(paths.map((filePath) => path.normalize(filePath)))];
+    for (const filePath of normalized) this.edits.set(filePath, { at, kind: "file" });
+    return normalized;
   }
 }

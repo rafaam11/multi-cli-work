@@ -120,6 +120,15 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     if (text.length > 8000) throw new Error("메시지는 8000자까지 입력할 수 있습니다");
     return text;
   };
+  const busService = () => {
+    if (!dependencies.bus) throw new Error("세션 버스를 사용할 수 없습니다");
+    return dependencies.bus;
+  };
+  ipc.handle("bus:snapshot", () => busService().snapshot());
+  ipc.handle("bus:cancel-wait", (_event, subscriber: unknown, target: unknown) =>
+    busService().cancelWait(nonEmptyString(subscriber, "Session id"), nonEmptyString(target, "Target session id")));
+  ipc.handle("bus:unsubscribe", (_event, sessionId: unknown, id: unknown) =>
+    busService().unsubscribe(nonEmptyString(sessionId, "Session id"), nonEmptyString(id, "Subscription id")));
   ipc.handle("deliveries:list", () => deliveryService().list());
   ipc.handle("deliveries:send", async (_event, id: unknown, text: unknown) => {
     const record = await deliveryService().enqueue({ to: nonEmptyString(id, "Session id"), text: deliveryText(text), raw: true });

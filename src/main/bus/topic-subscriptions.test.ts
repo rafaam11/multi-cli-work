@@ -86,6 +86,7 @@ describe("TopicSubscriptions", () => {
   it("renders turn samples and notes as one clipped line", () => {
     expect(renderSampleValue({ phase: "reply", at: "x", text: "다\n고쳤습니다" })).toBe("턴 끝남: 다 고쳤습니다");
     expect(renderSampleValue({ text: "빌드 통과", from: "빌더" })).toBe("빌드 통과 (from 빌더)");
+    expect(renderSampleValue({ paths: ["src/a.ts", "b.md"] })).toBe("고친 파일: src/a.ts, b.md");
     expect([...renderSampleValue("가".repeat(900))].length).toBe(401);
   });
 });

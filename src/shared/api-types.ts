@@ -279,6 +279,14 @@ export interface MultiCliWorkApi {
     sendAll(sessionId?: string): Promise<import("./delivery-types").DeliveryRecord[]>;
     move(id: string, direction: "up" | "down"): Promise<import("./delivery-types").DeliveryRecord | null>;
   };
+  /** 세션 버스 현황(도구 창): 누가 무엇을 하고, 누구를 기다리고, 무엇을 구독하는지. */
+  bus: {
+    snapshot(): Promise<import("./bus-types").BusSnapshot>;
+    /** Stops `subscriber` waiting for `target`'s answer; false when it was not waiting. */
+    cancelWait(subscriber: string, target: string): Promise<boolean>;
+    /** Removes one subscription of a session; resolves to how many were removed. */
+    unsubscribe(sessionId: string, id: string): Promise<number>;
+  };
   /** Claude·Codex·Antigravity 구독 사용량(타이틀바 게이지). */
   /** 타이틀바의 CPU·RAM 수치와 그 뒤의 프로세스 목록. */
   systemMonitor: {

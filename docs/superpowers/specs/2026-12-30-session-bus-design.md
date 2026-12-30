@@ -126,3 +126,19 @@ Zenoh 키 표현식 모양으로 둔다. 마지막 값을 기억한다(latched) 
 - 단위·전체: `npx vitest run --pool=threads --maxWorkers=2` 327파일 3,359개 통과(문구 보강 전), `npm run typecheck` 통과.
 - 실기(격리 인스턴스, 실제 Claude Code 2.1.358 세션 둘, 같은 폴더): 동료 현황이 세션 시작·턴 시작 훅으로 들어옴, `jk_send`로 맡긴 뒤 상대가 끝나자 `[done 리뷰어 (claude)] Apple`이 들어와 맡긴 세션이 이어서 턴을 돎, 핑퐁 없음.
 - 하지 않은 것: 살아 있는 Codex·agy 실기(훅 스크립트 테스트와 Codex 소스의 `UserPromptSubmit` `additionalContext` 지원 확인까지만), 업무 프로젝트 둘 사이의 범위 분리 실기(단위 테스트만), 설정 끄기 실기(단위 테스트만), Linux의 Python 훅 실행.
+
+## 2차 (2026-12-30): jk CLI 명령, 파일 충돌 경고, 버스 현황 화면
+
+- **CLI**: `jk topics` · `pub` · `sub [--keep]` · `unsub` · `echo [--timeout]`, `send`·`spawn`의 `--no-notify`, `jk list`의 하는 일·겹침 표시. PowerShell 본과 Python 본 모두.
+  - `echo`는 새 control 명령이다. 토픽에 다음 값이 올라올 때까지 기다렸다가 돌려준다(기본 300초, 최대 1800초). 셸도 쓸 수 있고, `session/…` 토픽은 호출 세션의 범위 안에서만 받는다. `sub`는 프롬프트에 넣는 것이라 에이전트 세션만 된다.
+  - Python 클라이언트는 연결 뒤 소켓 시간 제한을 없앴다. 3초 제한이 응답 대기에도 걸려 있어서 `wait`도 3초를 넘기면 끊겼을 것이다.
+- **파일 충돌 경고**: `AgentEditReader.refreshPaths()`가 세션별 새 수정 경로를 돌려주고, `bus/edit-overlap.ts`가 30분 창으로 모아 `session/<id>/edits`에 올린다. 같은 범위의 두 세션이 같은 파일을 고치면 동료 현황에 최대 3줄(그만큼 동료 목록을 줄여 12줄 유지), 머리줄 `겹침 n` 칩, `jk list`의 `overlaps`로 알린다. 막거나 끼어들지 않는다.
+- **현황 화면**: `BusPanel.tsx`를 보류 메시지 패널과 같은 도구 창에 붙였다(`session.bus` 명령). `bus:snapshot` · `bus:cancel-wait` · `bus:unsubscribe`.
+- 계획과 다른 점: 현황 화면에서 설정으로 가는 버튼은 넣지 않고 안내 문구만 뒀다.
+
+### 2차 검증 결과
+- 실기(격리 인스턴스, 셸 둘 + 실제 Claude Code 세션 둘):
+  - 한 셸의 `jk echo note/build`가 다른 셸의 `jk pub` 값을 받아 출력, `jk topics`에 노트 표시, 셸의 `jk sub`는 거절.
+  - 두 Claude 세션이 같은 파일을 차례로 고치자 스냅숏에 양쪽 겹침이 잡히고, 다음 턴의 동료 현황에 "같은 파일 수정 중: shared.txt (리뷰어, 방금)"이 들어옴.
+  - 현황 화면에 세션·대기·겹침·노트가 보이고 [취소]로 대기가 사라짐.
+- 확인하지 못한 것: 머리줄 `겹침 n` 칩의 화면 표시(실기에서 세션을 패인에 올리지 않아 DOM에 없었다. 칩을 붙이는 호출은 단위 테스트로만 확인), Python 본 CLI 실행(Linux), Codex·agy 세션의 파일 겹침.

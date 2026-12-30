@@ -64,12 +64,13 @@ jk-coding-cli - 멀티 터미널 작업기 제어 CLI (별칭: jk)
 
 명령:
   list [--project <id>] [--json]
-      세션 목록을 보여줍니다.
-  send <sessionId> <텍스트...> | send <sessionId> --stdin [--now] [--raw] [--wait <초>]
+      세션 목록을 보여줍니다. 에이전트 세션은 지금 맡은 일도 나옵니다.
+  send <sessionId> <텍스트...> | send <sessionId> --stdin [--now] [--raw] [--wait <초>] [--no-notify]
       다른 세션의 프롬프트에 텍스트를 보냅니다. 여러 줄은 --stdin으로 파이프하세요.
       대상이 작업 중·승인 대기·사람이 입력 중이면 보류했다가 한가해지면 넣습니다.
       --now 작업 중이어도 바로(입력 중·승인 대기는 여전히 보류)  --raw 보낸 세션 표기 없이
       --wait 전달될 때까지 기다릴 최대 초
+      에이전트 세션이 보내면 상대가 그 턴을 마칠 때 답변이 프롬프트로 돌아옵니다. --no-notify로 끕니다.
   broadcast <텍스트...> [--project <id> | --all] [--agent <kind>] [--stdin] [--now] [--raw]
       범위 안의 모든 세션(나 제외)에 보냅니다. 범위를 안 주면 지금 세션의 폴더입니다.
   held [--session <id>] [--drop <messageId>]
@@ -83,7 +84,7 @@ jk-coding-cli - 멀티 터미널 작업기 제어 CLI (별칭: jk)
   wait <sessionId> [--status <status>] [--timeout <초>] [--json]
       세션이 지정 상태가 될 때까지 기다립니다. 기본 상태: awaiting-input.
       상태: starting working awaiting-input awaiting-approval idle exited error
-  spawn --project <id> [--worktree <id>] --agent <kind> [--name <이름>] [--prompt <첫 프롬프트>] [--json]
+  spawn --project <id> [--worktree <id>] --agent <kind> [--name <이름>] [--prompt <첫 프롬프트>] [--no-notify] [--json]
       새 세션을 시작합니다. kind 예: powershell, claude, codex
       --prompt는 CLI가 준비되면 자동으로 들어갑니다.
   status set <key> <텍스트...> [--color green|amber|red|blue|gray] [--session <id>]
@@ -91,6 +92,18 @@ jk-coding-cli - 멀티 터미널 작업기 제어 CLI (별칭: jk)
       패인 머리줄에 상태 칩을 붙이거나 뗍니다. 기본 대상은 지금 세션입니다.
   progress <0-100|busy|clear> [--state normal|error|warning] [--session <id>]
       패인 머리줄 밑 진행선을 채웁니다. busy는 진행률 없이 돌고 있다는 표시입니다.
+  topics [패턴] [--json]
+      세션 버스의 토픽과 마지막 값, 내 구독, 내가 답을 기다리는 세션을 봅니다.
+      토픽: session/<id>/status  session/<id>/turn  session/<id>/edits  note/<이름>   (*는 한 단계)
+  pub <note/이름> <텍스트...> | pub <note/이름> --stdin
+      다른 세션이 알아야 할 사실을 노트 토픽에 남깁니다. 예: jk pub note/build 통과
+  echo <패턴> [--timeout <초>] [--json]
+      토픽에 다음 값이 올라올 때까지 기다렸다가 출력합니다(기본 300초). 셸 스크립트에서도 씁니다.
+  sub <패턴> [--keep]
+      토픽을 구독합니다. 값이 올라오면 이 세션의 프롬프트로 들어옵니다(에이전트 세션만).
+      기본은 한 번 받고 끝납니다. --keep은 계속 받되 30초에 한 번, 가장 최근 값만 옵니다.
+  unsub <구독 id|패턴>
+      구독을 끊습니다.
 "@
 
 if ($args.Count -lt 1) { Fail $HELP }
@@ -104,7 +117,7 @@ for ($i = 0; $i -lt $rest.Count; $i++) {
   $arg = [string]$rest[$i]
   if ($arg -like "--*") {
     $name = $arg.Substring(2)
-    if ($name -in @("json", "stdin", "now", "raw", "all")) { $flags[$name] = $true }
+    if ($name -in @("json", "stdin", "now", "raw", "all", "keep", "no-notify")) { $flags[$name] = $true }
     else {
       if ($i + 1 -ge $rest.Count) { Fail "옵션 $arg 에 값이 없습니다." }
       $i++
@@ -129,6 +142,7 @@ switch ($command) {
     if ($flags.ContainsKey("now")) { $requestArgs.now = $true }
     if ($flags.ContainsKey("raw")) { $requestArgs.raw = $true }
     if ($flags.ContainsKey("wait")) { $requestArgs.waitSeconds = [int]$flags["wait"] }
+    if ($flags.ContainsKey("no-notify")) { $requestArgs.notify = $false }
     break
   }
   "broadcast" {
@@ -208,6 +222,36 @@ switch ($command) {
     if ($flags.ContainsKey("worktree")) { $requestArgs.worktreeId = $flags["worktree"] }
     if ($flags.ContainsKey("name")) { $requestArgs.name = $flags["name"] }
     if ($flags.ContainsKey("prompt")) { $requestArgs.prompt = $flags["prompt"] }
+    if ($flags.ContainsKey("no-notify")) { $requestArgs.notify = $false }
+    break
+  }
+  "topics" {
+    if ($positional.Count -ge 1) { $requestArgs.topic = $positional[0] }
+    break
+  }
+  "pub" {
+    if ($positional.Count -lt 1) { Fail "pub: 토픽(note/<이름>)이 필요합니다." }
+    $requestArgs.topic = $positional[0]
+    if ($flags.ContainsKey("stdin")) { $requestArgs.text = [Console]::In.ReadToEnd() }
+    else { $requestArgs.text = (@($positional) | Select-Object -Skip 1) -join " " }
+    if ([string]::IsNullOrWhiteSpace([string]$requestArgs.text)) { Fail "pub: 남길 텍스트가 비어 있습니다." }
+    break
+  }
+  "echo" {
+    if ($positional.Count -lt 1) { Fail "echo: 토픽 패턴이 필요합니다." }
+    $requestArgs.topic = $positional[0]
+    if ($flags.ContainsKey("timeout")) { $requestArgs.timeoutSeconds = [int]$flags["timeout"] }
+    break
+  }
+  "sub" {
+    if ($positional.Count -lt 1) { Fail "sub: 토픽 패턴이 필요합니다." }
+    $requestArgs.topic = $positional[0]
+    if ($flags.ContainsKey("keep")) { $requestArgs.once = $false }
+    break
+  }
+  "unsub" {
+    if ($positional.Count -lt 1) { Fail "unsub: 구독 id나 패턴이 필요합니다." }
+    $requestArgs.topic = $positional[0]
     break
   }
   default { Fail ("알 수 없는 명령: " + $command + [Environment]::NewLine + $HELP) }
@@ -271,7 +315,9 @@ switch ($command) {
     foreach ($session in $result.sessions) {
       $label = if ($session.name) { $session.name } elseif ($session.title) { $session.title } else { "-" }
       $project = if ($session.projectName) { $session.projectName } else { "-" }
-      Write-Output ("{0}  {1,-10}  {2,-17}  {3}  {4}" -f $session.id, $session.kind, $session.status, $project, $label)
+      $doing = if ($session.doing) { "  | " + $session.doing } else { "" }
+      Write-Output (("{0}  {1,-10}  {2,-17}  {3}  {4}" -f $session.id, $session.kind, $session.status, $project, $label) + $doing)
+      foreach ($overlap in @($session.overlaps)) { if ($overlap) { Write-Output ("    같은 파일 수정 중: " + $overlap.path + " (" + $overlap.with + ")") } }
     }
     break
   }
@@ -308,6 +354,19 @@ switch ($command) {
   "spawn" { Write-Output $result.sessionId; break }
   "status" { Write-Output ("상태 칩 -> " + $result.sessionId); break }
   "progress" { Write-Output ("진행률 -> " + $result.sessionId); break }
+  "topics" {
+    if (-not $result.topics -or @($result.topics).Count -eq 0) { Write-Output "(토픽 없음)" }
+    foreach ($item in @($result.topics)) { if ($item) { Write-Output ("{0}  {1}  ({2})" -f $item.topic, $item.value, $item.at) } }
+    foreach ($item in @($result.subscriptions)) {
+      if ($item) { Write-Output ("구독: " + $item.pattern + $(if ($item.once) { " (한 번)" } else { " (계속)" }) + "  id=" + $item.id) }
+    }
+    if ($result.waitingOn -and @($result.waitingOn).Count -gt 0) { Write-Output ("답을 기다리는 세션: " + (@($result.waitingOn) -join ", ")) }
+    break
+  }
+  "pub" { Write-Output ("발행 -> " + $result.topic); break }
+  "echo" { Write-Output ($result.topic + "  " + $result.value); break }
+  "sub" { Write-Output ("구독 -> " + $result.pattern + $(if ($result.once) { " (한 번)" } else { " (계속)" }) + "  id=" + $result.id); break }
+  "unsub" { Write-Output ("구독 끊음 " + $result.removed + "개"); break }
 }
 exit 0
 `;
@@ -340,7 +399,7 @@ def fail(message):
 
 def parse(argv):
     if not argv or argv[0] in ("help", "--help", "-h"):
-        print("jk-coding-cli: list|send|broadcast|held|post|board|read|wait|spawn|status|progress [options]")
+        print("jk-coding-cli: list|send|broadcast|held|post|board|read|wait|spawn|status|progress|topics|pub|echo|sub|unsub [options]")
         raise SystemExit(0)
     command, rest, flags, positional = argv[0], argv[1:], {}, []
     i = 0
@@ -348,7 +407,7 @@ def parse(argv):
         value = rest[i]
         if value.startswith("--"):
             name = value[2:]
-            if name in ("json", "stdin", "now", "raw", "all"): flags[name] = True
+            if name in ("json", "stdin", "now", "raw", "all", "keep", "no-notify"): flags[name] = True
             else:
                 i += 1
                 if i >= len(rest): fail("옵션 %s 에 값이 없습니다." % value)
@@ -366,6 +425,7 @@ def parse(argv):
         if flags.get("now"): args["now"] = True
         if flags.get("raw"): args["raw"] = True
         if "wait" in flags: args["waitSeconds"] = int(flags["wait"])
+        if flags.get("no-notify"): args["notify"] = False
     elif command == "broadcast":
         args["text"] = sys.stdin.read() if flags.get("stdin") else " ".join(positional)
         if not args["text"].strip(): fail("broadcast: 보낼 텍스트가 비어 있습니다.")
@@ -415,6 +475,19 @@ def parse(argv):
         if "worktree" in flags: args["worktreeId"] = flags["worktree"]
         if "name" in flags: args["name"] = flags["name"]
         if "prompt" in flags: args["prompt"] = flags["prompt"]
+        if flags.get("no-notify"): args["notify"] = False
+    elif command == "topics":
+        if positional: args["topic"] = positional[0]
+    elif command == "pub":
+        if not positional: fail("pub: 토픽(note/<이름>)이 필요합니다.")
+        args["topic"] = positional[0]
+        args["text"] = sys.stdin.read() if flags.get("stdin") else " ".join(positional[1:])
+        if not args["text"].strip(): fail("pub: 남길 텍스트가 비어 있습니다.")
+    elif command in ("echo", "sub", "unsub"):
+        if not positional: fail(command + ": 토픽 패턴이 필요합니다.")
+        args["topic"] = positional[0]
+        if command == "echo" and "timeout" in flags: args["timeoutSeconds"] = int(flags["timeout"])
+        if command == "sub" and flags.get("keep"): args["once"] = False
     else: fail("알 수 없는 명령: " + command)
     return command, flags, args
 
@@ -427,6 +500,8 @@ port = int(endpoint.rsplit(":", 1)[1])
 request = dict(token=token, callerSessionId=os.environ.get("MULTI_CLI_WORK_SESSION_ID"), command=command, args=args)
 try:
     with socket.create_connection(("127.0.0.1", port), timeout=3) as connection:
+        # The 3 seconds are for connecting; wait and echo answer when what they wait for happens.
+        connection.settimeout(None)
         connection.sendall((json.dumps(request, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
         stream = connection.makefile("r", encoding="utf-8")
         response = json.loads(stream.readline())
@@ -443,7 +518,8 @@ if command == "list":
     sessions = result.get("sessions", [])
     if not sessions: print("(세션 없음)")
     for item in sessions:
-        print("%s  %-10s  %-17s  %s  %s" % (item["id"], item["kind"], item["status"], item.get("projectName") or "-", item.get("name") or item.get("title") or "-"))
+        print("%s  %-10s  %-17s  %s  %s" % (item["id"], item["kind"], item["status"], item.get("projectName") or "-", item.get("name") or item.get("title") or "-") + ("  | " + item["doing"] if item.get("doing") else ""))
+        for overlap in item.get("overlaps", []): print("    같은 파일 수정 중: %s (%s)" % (overlap["path"], overlap["with"]))
 elif command == "send": print(delivery(result))
 elif command == "broadcast":
     if not result.get("messages"): print("(보낼 세션 없음)")
@@ -466,6 +542,15 @@ elif command == "wait": print(result["sessionId"] + ": " + result["status"])
 elif command == "spawn": print(result["sessionId"])
 elif command == "status": print("상태 칩 -> " + result["sessionId"])
 elif command == "progress": print("진행률 -> " + result["sessionId"])
+elif command == "topics":
+    if not result.get("topics"): print("(토픽 없음)")
+    for item in result.get("topics", []): print("%s  %s  (%s)" % (item["topic"], item["value"], item["at"]))
+    for item in result.get("subscriptions", []): print("구독: %s (%s)  id=%s" % (item["pattern"], "한 번" if item["once"] else "계속", item["id"]))
+    if result.get("waitingOn"): print("답을 기다리는 세션: " + ", ".join(result["waitingOn"]))
+elif command == "pub": print("발행 -> " + result["topic"])
+elif command == "echo": print(result["topic"] + "  " + result["value"])
+elif command == "sub": print("구독 -> %s (%s)  id=%s" % (result["pattern"], "한 번" if result["once"] else "계속", result["id"]))
+elif command == "unsub": print("구독 끊음 %d개" % result["removed"])
 `;
 
 async function replaceFile(filePath: string, content: string): Promise<void> {

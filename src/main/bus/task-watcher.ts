@@ -124,6 +124,14 @@ export class TaskWatcher {
     return [...this.watches].filter((watch) => watch.subscriber === subscriber).map((watch) => watch.target);
   }
 
+  /** The person called it off: `subscriber` no longer hears when `target` finishes. */
+  cancel(subscriber: string, target: string): boolean {
+    const found = [...this.watches].filter((watch) => watch.subscriber === subscriber && watch.target === target);
+    for (const watch of found) this.remove(watch);
+    if (found.length > 0) this.changed(subscriber);
+    return found.length > 0;
+  }
+
   dispose(): void {
     for (const unsubscribe of this.unsubscribers) unsubscribe();
     for (const watch of this.watches) if (watch.timer) clearTimeout(watch.timer);

@@ -306,6 +306,7 @@ function createApi(options?: {
     activity: { list: vi.fn(async () => []) },
     workbench: { state: vi.fn(), savePrompt: vi.fn(), removePrompt: vi.fn(), saveDraft: vi.fn(), importPrompts: vi.fn(), exportPrompts: vi.fn(), saveView: vi.fn(), removeView: vi.fn() },
     deliveries: { list: vi.fn(async () => []), send: vi.fn(), edit: vi.fn(), drop: vi.fn(), sendNow: vi.fn(), sendAll: vi.fn(async () => []), move: vi.fn() },
+    bus: { snapshot: vi.fn(async () => ({ enabled: true, sessions: [], notes: [] })), cancelWait: vi.fn(async () => false), unsubscribe: vi.fn(async () => 0) },
     platform: "win32",
     projects: {
       list: vi.fn().mockResolvedValue(snapshot),
