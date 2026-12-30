@@ -688,6 +688,28 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
     dependencies.htmlPreview.close(viewId);
   });
 
+  const browserSession = (value: unknown) => nonEmptyString(value, "Browser session id");
+  ipc.handle("agent-browser:state", () => dependencies.agentBrowser.state());
+  ipc.handle("agent-browser:attach", (_event, sessionId: unknown, bounds: unknown) =>
+    dependencies.agentBrowser.attach(browserSession(sessionId), validateViewBounds(bounds)));
+  ipc.handle("agent-browser:set-bounds", (_event, sessionId: unknown, bounds: unknown) =>
+    dependencies.agentBrowser.setBounds(browserSession(sessionId), validateViewBounds(bounds)));
+  ipc.handle("agent-browser:detach", (_event, sessionId: unknown) => dependencies.agentBrowser.detach(browserSession(sessionId)));
+  ipc.handle("agent-browser:navigate", (_event, sessionId: unknown, url: unknown) => {
+    const address = nonEmptyString(url, "Browser address");
+    if (address.length > 4096) throw new Error("Browser address is too long");
+    return dependencies.agentBrowser.navigate(browserSession(sessionId), address);
+  });
+  ipc.handle("agent-browser:back", (_event, sessionId: unknown) => dependencies.agentBrowser.back(browserSession(sessionId)));
+  ipc.handle("agent-browser:forward", (_event, sessionId: unknown) => dependencies.agentBrowser.forward(browserSession(sessionId)));
+  ipc.handle("agent-browser:reload", (_event, sessionId: unknown) => dependencies.agentBrowser.reload(browserSession(sessionId)));
+  ipc.handle("agent-browser:close", (_event, sessionId: unknown) => dependencies.agentBrowser.close(browserSession(sessionId)));
+  ipc.handle("agent-browser:answer-approval", (_event, id: unknown, answer: unknown) => {
+    if (answer !== "allow" && answer !== "once" && answer !== "deny") throw new Error("Browser approval answer must be allow, once or deny");
+    dependencies.agentBrowser.answerApproval(nonEmptyString(id, "Browser approval id"), answer);
+  });
+  ipc.handle("agent-browser:clear-data", () => dependencies.agentBrowser.clearData());
+
   ipc.handle("shell:open-external", async (_event, url: unknown) => dependencies.shell.openExternal(externalUrl(url)));
   // async so a bad-input throw reaches the renderer as a rejected invoke, matching every other handler.
   ipc.handle("clipboard:read-text", async () => dependencies.clipboard.readText());

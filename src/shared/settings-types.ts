@@ -183,6 +183,30 @@ export interface SystemMonitorSettings {
   enabled: boolean;
 }
 
+/** 세션이 조종하는 인앱 브라우저. */
+export interface BrowserSettings {
+  /** 끄면 세션에 browser_* 도구가 보이지 않는다(새로 여는 세션부터). */
+  enabled: boolean;
+  /** 승인 없이 열어도 되는 사이트: 호스트 이름 그대로(`github.com`) 또는 앞에 `*.`(`*.github.com`). */
+  allowedSites: string[];
+}
+
+export const MAX_BROWSER_ALLOWED_SITES = 500;
+const BROWSER_SITE_PATTERN = /^(?:\*\.)?[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$/;
+
+/** 소문자로 바꾸고 형식이 맞는 것만, 겹치지 않게 남긴다. */
+export function normalizeBrowserSites(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const sites = new Set<string>();
+  for (const entry of value) {
+    if (typeof entry !== "string") continue;
+    const site = entry.trim().toLowerCase();
+    if (BROWSER_SITE_PATTERN.test(site)) sites.add(site);
+    if (sites.size >= MAX_BROWSER_ALLOWED_SITES) break;
+  }
+  return [...sites];
+}
+
 export interface AppSettings {
   /** 지금은 선택 저장만 한다 — i18n 도입은 별도 작업. */
   language: "ko" | "en";
@@ -199,6 +223,7 @@ export interface AppSettings {
   remote: RemoteSettings;
   usage: UsageSettings;
   systemMonitor: SystemMonitorSettings;
+  browser: BrowserSettings;
   pcRoots: PcRootsSettings;
   /** 이 PC 문서 루트의 종류(아이콘·이름). null이면 경로로 짐작한다. pcRoots처럼 PC마다 다르다. */
   driveKind: DriveKind | null;
@@ -249,6 +274,8 @@ export interface AppSettingsPatch {
   remote?: Partial<RemoteSettings>;
   usage?: Partial<UsageSettings>;
   systemMonitor?: Partial<SystemMonitorSettings>;
+  /** allowedSites는 통째 교체 — 삭제를 부분 병합으로 표현할 수 없다. */
+  browser?: Partial<BrowserSettings>;
   pcRoots?: Partial<PcRootsSettings>;
   driveKind?: DriveKind | null;
   pcClass?: PcClass | null;
@@ -305,6 +332,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   remote: { enabled: false, port: DEFAULT_REMOTE_PORT },
   usage: { enabled: true, notifyAt90: true },
   systemMonitor: { enabled: true },
+  browser: { enabled: true, allowedSites: [] },
   pcRoots: { dev: null, data: null, work: null, drive: null },
   driveKind: null,
   pcClass: null,
@@ -476,6 +504,7 @@ export function parseSettings(value: unknown): AppSettings {
   const quietHours = isRecord(notifications.quietHours) ? notifications.quietHours : {};
   const usage = isRecord(raw.usage) ? raw.usage : {};
   const systemMonitor = isRecord(raw.systemMonitor) ? raw.systemMonitor : {};
+  const browser = isRecord(raw.browser) ? raw.browser : {};
   const pcRoots = isRecord(raw.pcRoots) ? raw.pcRoots : {};
   const handoff = isRecord(raw.handoff) ? raw.handoff : {};
 
@@ -605,6 +634,10 @@ export function parseSettings(value: unknown): AppSettings {
       notifyAt90: readBoolean(usage.notifyAt90, defaults.usage.notifyAt90),
     },
     systemMonitor: { enabled: readBoolean(systemMonitor.enabled, defaults.systemMonitor.enabled) },
+    browser: {
+      enabled: readBoolean(browser.enabled, defaults.browser.enabled),
+      allowedSites: normalizeBrowserSites(browser.allowedSites),
+    },
     pcRoots: {
       dev: readRootPath(pcRoots.dev),
       data: readRootPath(pcRoots.data),
@@ -658,6 +691,10 @@ export function mergeSettingsPatch(current: AppSettings, patch: AppSettingsPatch
     remote: { ...current.remote, ...patch.remote },
     usage: { ...current.usage, ...patch.usage },
     systemMonitor: { ...current.systemMonitor, ...patch.systemMonitor },
+    browser: {
+      enabled: patch.browser?.enabled ?? current.browser.enabled,
+      allowedSites: patch.browser?.allowedSites !== undefined ? normalizeBrowserSites(patch.browser.allowedSites) : current.browser.allowedSites,
+    },
     pcRoots: { ...current.pcRoots, ...patch.pcRoots },
     driveKind: patch.driveKind !== undefined ? patch.driveKind : current.driveKind,
     pcClass: patch.pcClass !== undefined ? patch.pcClass : current.pcClass,

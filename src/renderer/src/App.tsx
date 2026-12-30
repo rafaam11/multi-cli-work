@@ -112,6 +112,7 @@ import {
   UnsavedFileDialog,
 } from "./app/AppConfirmDialogs";
 import { createDocumentActions } from "./app/document-actions";
+import { BrowserPane, browserPaneId, onBrowserPaneRequested, useAgentBrowserState } from "./agent-browser";
 import { createFileTabActions, type PendingFileReveal, type RunConfirmRequest } from "./app/file-tab-actions";
 import { useFolderTree } from "./app/use-folder-tree";
 import { useRemoteSizeOwners } from "./app/use-remote-size-owners";
@@ -347,6 +348,7 @@ export function App() {
    * Every open document as a pane: the file tabs and the diffs and pull requests opened from
    * the right sidebar. A slot holds one of these exactly as it holds a session.
    */
+  const agentBrowser = useAgentBrowserState();
   const documentPanes = useMemo<DocumentPane[]>(
     () => [
       ...openFileTabs.map((tab) => ({
@@ -358,6 +360,22 @@ export function App() {
         owner: tab.target,
       })),
       ...documents.map((document) => {
+        if (document.kind === "browser") {
+          const session = sessions.find((candidate) => candidate.id === document.sessionId);
+          const page = agentBrowser.pages.find((candidate) => candidate.sessionId === document.sessionId);
+          return {
+            id: document.id,
+            kind: "browser" as DocumentKind,
+            label: page?.title || page?.url || "브라우저",
+            detail: null,
+            dirty: false,
+            owner: session?.worktreeId
+              ? { kind: "worktree" as const, id: session.worktreeId }
+              : session?.projectId
+                ? { kind: "project" as const, id: session.projectId }
+                : null,
+          };
+        }
         if (document.kind === "diff") {
           return {
             id: document.id,
@@ -380,7 +398,7 @@ export function App() {
         };
       }),
     ],
-    [openFileTabs, documents],
+    [openFileTabs, documents, sessions, agentBrowser],
   );
   const documentPaneIds = useMemo(() => documentPanes.map((pane) => pane.id), [documentPanes]);
   /**
@@ -1692,6 +1710,20 @@ export function App() {
     setActionError,
   });
 
+  // A session's browser comes into a pane when its header's globe is pressed, and the pane goes
+  // when the browser does (the session closed it, exited, or was removed).
+  const openBrowserPaneRef = useRef<(sessionId: string) => void>(() => undefined);
+  openBrowserPaneRef.current = (sessionId) => openDocument({ id: browserPaneId(sessionId), kind: "browser", sessionId });
+  useEffect(() => onBrowserPaneRequested((sessionId) => openBrowserPaneRef.current(sessionId)), []);
+  const closeDocumentRef = useRef(closeDocument);
+  closeDocumentRef.current = closeDocument;
+  useEffect(() => {
+    for (const document of documents) {
+      if (document.kind !== "browser") continue;
+      if (!agentBrowser.pages.some((page) => page.sessionId === document.sessionId)) closeDocumentRef.current(document.id);
+    }
+  }, [documents, agentBrowser]);
+
   // Terminals only exist while the terminal view is up, so anything else empties the 편집 menu.
   // Before either pane has been clicked, the primary one is the obvious stand-in for "the terminal".
   const editTargetId =
@@ -1795,6 +1827,13 @@ export function App() {
     }
     const document = documents.find((candidate) => candidate.id === paneId);
     if (!document) return null;
+    if (document.kind === "browser") {
+      return {
+        kind: "document",
+        document: pane,
+        content: <BrowserPane sessionId={document.sessionId} onClose={() => closeDocument(paneId)} />,
+      };
+    }
     if (document.kind === "diff") {
       return {
         kind: "document",

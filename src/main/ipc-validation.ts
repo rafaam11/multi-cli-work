@@ -20,6 +20,7 @@ import {
   MAX_FAN_OUT_TEMPLATE_TEXT_LENGTH,
   REMOTE_PORT_RANGE,
   MAX_PC_NAME_LENGTH,
+  MAX_BROWSER_ALLOWED_SITES,
   TERMINAL_FONT_SIZE_RANGE,
   TERMINAL_LINE_HEIGHT_RANGE,
   TERMINAL_SCROLLBACK_RANGE,
@@ -410,7 +411,7 @@ export function validateRemoteMirror(value: unknown): RemoteMirror {
 export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   const raw = exactObject(
     value,
-    ["language", "general", "terminal", "notifications", "keybindings", "projects", "files", "fanOut", "appearance", "remote", "pcRoots", "pcClass", "handoff"],
+    ["language", "general", "terminal", "notifications", "keybindings", "projects", "files", "fanOut", "appearance", "remote", "pcRoots", "pcClass", "handoff", "browser"],
     "Settings patch",
   );
   const patch: AppSettingsPatch = {};
@@ -710,6 +711,19 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
   if (raw.pcClass !== undefined) {
     if (raw.pcClass !== null && !isPcClass(raw.pcClass)) throw new Error("Settings pcClass is invalid");
     patch.pcClass = raw.pcClass;
+  }
+  if (raw.browser !== undefined) {
+    const browser = exactObject(raw.browser, ["enabled", "allowedSites"], "Settings browser");
+    patch.browser = {};
+    if (browser.enabled !== undefined) patch.browser.enabled = booleanValue(browser.enabled, "Settings browser.enabled");
+    if (browser.allowedSites !== undefined) {
+      const sites = browser.allowedSites;
+      if (!Array.isArray(sites) || sites.length > MAX_BROWSER_ALLOWED_SITES || sites.some((site) => typeof site !== "string" || site.length > 255)) {
+        throw new Error(`Settings browser.allowedSites must be at most ${MAX_BROWSER_ALLOWED_SITES} host names`);
+      }
+      // Entries that are not host names are dropped by mergeSettingsPatch.
+      patch.browser.allowedSites = sites as string[];
+    }
   }
   if (raw.handoff !== undefined) {
     const handoff = exactObject(raw.handoff, ["turnRecord", "pcName"], "Settings handoff");

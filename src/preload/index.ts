@@ -1,3 +1,4 @@
+import type { AgentBrowserState } from "../shared/agent-browser-types";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import type { AppSettings } from "../shared/settings-types";
 import type {
@@ -202,6 +203,24 @@ const api: MultiCliWorkApi = {
     setBounds: (viewId, bounds) => ipcRenderer.invoke("html-preview:set-bounds", viewId, bounds),
     reload: (viewId) => ipcRenderer.invoke("html-preview:reload", viewId),
     close: (viewId) => ipcRenderer.invoke("html-preview:close", viewId),
+  },
+  agentBrowser: {
+    state: () => ipcRenderer.invoke("agent-browser:state"),
+    onChanged(listener) {
+      const handler = (_event: Electron.IpcRendererEvent, state: AgentBrowserState) => listener(state);
+      ipcRenderer.on("agent-browser:changed", handler);
+      return () => ipcRenderer.removeListener("agent-browser:changed", handler);
+    },
+    attach: (sessionId, bounds) => ipcRenderer.invoke("agent-browser:attach", sessionId, bounds),
+    setBounds: (sessionId, bounds) => ipcRenderer.invoke("agent-browser:set-bounds", sessionId, bounds),
+    detach: (sessionId) => ipcRenderer.invoke("agent-browser:detach", sessionId),
+    navigate: (sessionId, url) => ipcRenderer.invoke("agent-browser:navigate", sessionId, url),
+    back: (sessionId) => ipcRenderer.invoke("agent-browser:back", sessionId),
+    forward: (sessionId) => ipcRenderer.invoke("agent-browser:forward", sessionId),
+    reload: (sessionId) => ipcRenderer.invoke("agent-browser:reload", sessionId),
+    close: (sessionId) => ipcRenderer.invoke("agent-browser:close", sessionId),
+    answerApproval: (id, answer) => ipcRenderer.invoke("agent-browser:answer-approval", id, answer),
+    clearData: () => ipcRenderer.invoke("agent-browser:clear-data"),
   },
   shell: {
     openExternal: (url) => ipcRenderer.invoke("shell:open-external", url),

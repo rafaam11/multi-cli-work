@@ -112,7 +112,9 @@ export function persistCollapsed(key: string, collapsed: Set<string>): void {
  */
 export type OpenDocument =
   | { id: string; kind: "diff"; file: GitDiffFile }
-  | { id: string; kind: "pull-request"; projectId: string; remoteName: string; number: number; label: string };
+  | { id: string; kind: "pull-request"; projectId: string; remoteName: string; number: number; label: string }
+  /** The page a session drives with its browser tools, brought into a pane (`agent-browser.tsx`). */
+  | { id: string; kind: "browser"; sessionId: string };
 
 export function documentTargetKey(target: FileExplorerTarget): string {
   return `${target.kind}:${target.id}`;

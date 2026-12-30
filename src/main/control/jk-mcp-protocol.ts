@@ -1,4 +1,4 @@
-import { controlCallFor, JK_MCP_INSTRUCTIONS, JK_MCP_TOOLS } from "./jk-mcp-tools";
+import { controlCallFor, isBrowserTool, JK_MCP_BROWSER_INSTRUCTIONS, JK_MCP_INSTRUCTIONS, JK_MCP_TOOLS } from "./jk-mcp-tools";
 
 /**
  * A minimal MCP server over newline-delimited JSON-RPC: `initialize`, `tools/list`, `tools/call`,
@@ -21,6 +21,8 @@ export interface McpServerOptions {
   call: ControlCall;
   write(line: string): void;
   version: string;
+  /** False when the user turned the in-app browser off: its tools are neither listed nor callable. */
+  browser?: boolean;
 }
 
 export function createMcpHandler(options: McpServerOptions): (line: string) => Promise<void> {
@@ -28,6 +30,9 @@ export function createMcpHandler(options: McpServerOptions): (line: string) => P
     options.write(JSON.stringify({ jsonrpc: "2.0", id, result }));
   const fail = (id: JsonRpcRequest["id"], code: number, message: string) =>
     options.write(JSON.stringify({ jsonrpc: "2.0", id: id ?? null, error: { code, message } }));
+
+  const browser = options.browser !== false;
+  const tools = browser ? JK_MCP_TOOLS : JK_MCP_TOOLS.filter((tool) => !isBrowserTool(tool.name));
 
   return async (line: string) => {
     if (!line.trim()) return;
@@ -45,20 +50,20 @@ export function createMcpHandler(options: McpServerOptions): (line: string) => P
           protocolVersion: typeof request.params?.protocolVersion === "string" ? request.params.protocolVersion : FALLBACK_PROTOCOL_VERSION,
           capabilities: { tools: {} },
           serverInfo: { name: "jk", version: options.version },
-          instructions: JK_MCP_INSTRUCTIONS,
+          instructions: browser ? `${JK_MCP_INSTRUCTIONS}\n${JK_MCP_BROWSER_INSTRUCTIONS}` : JK_MCP_INSTRUCTIONS,
         });
         return;
       case "ping":
         reply(request.id, {});
         return;
       case "tools/list":
-        reply(request.id, { tools: JK_MCP_TOOLS });
+        reply(request.id, { tools });
         return;
       case "tools/call": {
         const name = typeof request.params?.name === "string" ? request.params.name : "";
         const rawArgs = request.params?.arguments;
         const args = typeof rawArgs === "object" && rawArgs !== null && !Array.isArray(rawArgs) ? (rawArgs as Record<string, unknown>) : {};
-        const call = controlCallFor(name, args);
+        const call = tools.some((tool) => tool.name === name) ? controlCallFor(name, args) : null;
         if (!call) {
           fail(request.id, -32602, `Unknown tool: ${name}`);
           return;

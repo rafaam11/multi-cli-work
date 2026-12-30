@@ -546,6 +546,25 @@ export interface MultiCliWorkApi {
     /** 이 저장소의 Git Graph 창을 연다. 저장소마다 창은 하나라, 이미 있으면 그 창이 앞으로 나온다. */
     open(target: FileExplorerTarget): Promise<void>;
   };
+  /** The browser a session drives with its `browser_*` tools; the pane shows the very same page. */
+  agentBrowser: {
+    state(): Promise<import("./agent-browser-types").AgentBrowserState>;
+    onChanged(listener: (state: import("./agent-browser-types").AgentBrowserState) => void): () => void;
+    /** Brings the session's page out of hiding and draws it over the pane's placeholder rect. */
+    attach(sessionId: string, bounds: HtmlPreviewBounds): Promise<void>;
+    setBounds(sessionId: string, bounds: HtmlPreviewBounds): Promise<void>;
+    /** Hides the page again; it keeps running for the agent. */
+    detach(sessionId: string): Promise<void>;
+    /** The user typed an address — their own call, so the host is allowed for this session. */
+    navigate(sessionId: string, url: string): Promise<void>;
+    back(sessionId: string): Promise<void>;
+    forward(sessionId: string): Promise<void>;
+    reload(sessionId: string): Promise<void>;
+    close(sessionId: string): Promise<void>;
+    answerApproval(id: string, answer: import("./agent-browser-types").AgentBrowserApprovalAnswer): Promise<void>;
+    /** Signs every session's browser out: cookies, storage and cache of the shared profile. */
+    clearData(): Promise<void>;
+  };
   htmlPreview: {
     /** Renders the file as a browser page over the main area, resolving relative resources. */
     open(viewId: string, target: FileExplorerTarget, relativePath: string, bounds: HtmlPreviewBounds): Promise<void>;
