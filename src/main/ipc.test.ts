@@ -1122,6 +1122,15 @@ describe("main IPC boundary", () => {
     expect(() => handlers.get("settings:update")!({}, { files: { openWith: { pdf: "browser" } } })).toThrow(/openWith/);
   });
 
+  it("saves the session browser's executable path and rejects one that is not a path", async () => {
+    const { handlers, settingsGateway } = setup();
+
+    await handlers.get("settings:update")!({}, { browser: { executablePath: "D:\\tools\\chrome.exe" } });
+    expect(settingsGateway.update).toHaveBeenCalledWith({ browser: { executablePath: "D:\\tools\\chrome.exe" } });
+    expect(() => handlers.get("settings:update")!({}, { browser: { executablePath: 7 } })).toThrow(/executablePath/);
+    expect(() => handlers.get("settings:update")!({}, { browser: { executablePath: "x".repeat(1025) } })).toThrow(/executablePath/);
+  });
+
   it("saves fan-out templates and rejects malformed ones", async () => {
     const { handlers, settingsGateway } = setup();
 

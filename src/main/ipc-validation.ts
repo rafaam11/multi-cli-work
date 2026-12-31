@@ -21,6 +21,7 @@ import {
   REMOTE_PORT_RANGE,
   MAX_PC_NAME_LENGTH,
   MAX_BROWSER_ALLOWED_SITES,
+  MAX_BROWSER_EXECUTABLE_PATH,
   TERMINAL_FONT_SIZE_RANGE,
   TERMINAL_LINE_HEIGHT_RANGE,
   TERMINAL_SCROLLBACK_RANGE,
@@ -716,7 +717,7 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
     patch.pcClass = raw.pcClass;
   }
   if (raw.browser !== undefined) {
-    const browser = exactObject(raw.browser, ["enabled", "allowedSites"], "Settings browser");
+    const browser = exactObject(raw.browser, ["enabled", "allowedSites", "executablePath"], "Settings browser");
     patch.browser = {};
     if (browser.enabled !== undefined) patch.browser.enabled = booleanValue(browser.enabled, "Settings browser.enabled");
     if (browser.allowedSites !== undefined) {
@@ -726,6 +727,12 @@ export function validateSettingsPatch(value: unknown): AppSettingsPatch {
       }
       // Entries that are not host names are dropped by mergeSettingsPatch.
       patch.browser.allowedSites = sites as string[];
+    }
+    if (browser.executablePath !== undefined) {
+      if (typeof browser.executablePath !== "string" || browser.executablePath.length > MAX_BROWSER_EXECUTABLE_PATH) {
+        throw new Error("Settings browser.executablePath must be a path");
+      }
+      patch.browser.executablePath = browser.executablePath;
     }
   }
   if (raw.handoff !== undefined) {

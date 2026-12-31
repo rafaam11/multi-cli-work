@@ -194,6 +194,16 @@ export interface BrowserSettings {
   enabled: boolean;
   /** 승인 없이 열어도 되는 사이트: 호스트 이름 그대로(`github.com`) 또는 앞에 `*.`(`*.github.com`). */
   allowedSites: string[];
+  /** 세션 브라우저로 쓸 실행 파일 경로. 비우면 Chrome을 찾아 쓴다. */
+  executablePath: string;
+}
+
+export const MAX_BROWSER_EXECUTABLE_PATH = 1024;
+
+export function normalizeBrowserExecutablePath(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  return trimmed.length > MAX_BROWSER_EXECUTABLE_PATH ? "" : trimmed;
 }
 
 export const MAX_BROWSER_ALLOWED_SITES = 500;
@@ -337,7 +347,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   remote: { enabled: false, port: DEFAULT_REMOTE_PORT },
   usage: { enabled: true, notifyAt90: true },
   systemMonitor: { enabled: true },
-  browser: { enabled: true, allowedSites: [] },
+  browser: { enabled: true, allowedSites: [], executablePath: "" },
   pcRoots: { dev: null, data: null, work: null, drive: null },
   driveKind: null,
   pcClass: null,
@@ -643,6 +653,7 @@ export function parseSettings(value: unknown): AppSettings {
     browser: {
       enabled: readBoolean(browser.enabled, defaults.browser.enabled),
       allowedSites: normalizeBrowserSites(browser.allowedSites),
+      executablePath: normalizeBrowserExecutablePath(browser.executablePath),
     },
     pcRoots: {
       dev: readRootPath(pcRoots.dev),
@@ -700,6 +711,8 @@ export function mergeSettingsPatch(current: AppSettings, patch: AppSettingsPatch
     browser: {
       enabled: patch.browser?.enabled ?? current.browser.enabled,
       allowedSites: patch.browser?.allowedSites !== undefined ? normalizeBrowserSites(patch.browser.allowedSites) : current.browser.allowedSites,
+      executablePath:
+        patch.browser?.executablePath !== undefined ? normalizeBrowserExecutablePath(patch.browser.executablePath) : current.browser.executablePath,
     },
     pcRoots: { ...current.pcRoots, ...patch.pcRoots },
     driveKind: patch.driveKind !== undefined ? patch.driveKind : current.driveKind,

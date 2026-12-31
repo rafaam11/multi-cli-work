@@ -487,4 +487,15 @@ describe("files.compactFolders & notifications.mutedProjectIds", () => {
     expect(untouched.files.compactFolders).toBe(true);
     expect(untouched.notifications.mutedProjectIds).toEqual(["p3"]);
   });
+
+  it("browser.executablePath는 다듬은 문자열만 남기고, 병합은 준 값만 바꾼다", () => {
+    expect(DEFAULT_SETTINGS.browser.executablePath).toBe("");
+    expect(parseSettings({ browser: { executablePath: "  D:\\tools\\chrome.exe " } }).browser.executablePath).toBe("D:\\tools\\chrome.exe");
+    expect(parseSettings({ browser: { executablePath: 7 } }).browser.executablePath).toBe("");
+    expect(parseSettings({ browser: { executablePath: "x".repeat(1025) } }).browser.executablePath).toBe("");
+    const merged = mergeSettingsPatch(DEFAULT_SETTINGS, { browser: { executablePath: " C:\\chrome.exe " } });
+    expect(merged.browser.executablePath).toBe("C:\\chrome.exe");
+    expect(merged.browser.enabled).toBe(true);
+    expect(mergeSettingsPatch(merged, { browser: { enabled: false } }).browser.executablePath).toBe("C:\\chrome.exe");
+  });
 });
