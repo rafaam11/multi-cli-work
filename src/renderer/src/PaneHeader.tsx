@@ -28,7 +28,7 @@ import { FollowUpMark } from "./FollowUpMark";
 import { MAX_LAYOUT_SLOTS } from "./grid-layouts";
 import { PaneBasePullButton } from "./PaneBasePullButton";
 import { PaneGitGraphButton } from "./PaneGitGraphButton";
-import { BrowserApprovalStrip, PaneBrowserButton } from "./agent-browser";
+import { BrowserApprovalStrip, PaneBrowserButton, PaneBrowserLoginButton } from "./agent-browser";
 import type { PaneContext } from "./pane-context";
 import { SessionChips } from "./SessionChips";
 import { SessionNameInput } from "./SessionNameInput";
@@ -305,6 +305,7 @@ export function PaneHeader({
         ) : null}
         <div className="pane-actions">
           {repoTarget ? <PaneGitGraphButton target={repoTarget} /> : null}
+          <PaneBrowserLoginButton sessionId={session.id} />
           <PaneBrowserButton sessionId={session.id} />
           <button
             className={`icon-button follow-up-toggle${session.followUp === "continue" ? " active" : ""}`}

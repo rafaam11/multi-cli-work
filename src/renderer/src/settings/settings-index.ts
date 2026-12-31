@@ -76,7 +76,7 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   { tab: "general", title: "jk 도구(MCP)", keywords: "jk mcp 세션 제어 팀 보드", target: "settings-jk-mcp" },
   { tab: "general", title: "세션끼리 서로 알리기", keywords: "동료 현황 오케스트레이션 완료 알림 peer bus 토픽", target: "settings-peer-awareness" },
   { tab: "general", title: "세션 시작 때 레포 최신화", keywords: "repo sync 동기화 fast-forward pull", target: "settings-repo-sync-on-start" },
-  { tab: "general", title: "인앱 브라우저", keywords: "browser 브라우저 웹 디버깅 허용 사이트 로그인 쿠키 aside", target: "settings-browser" },
+  { tab: "general", title: "세션 브라우저", keywords: "browser 브라우저 인앱 chrome 크롬 웹 디버깅 허용 사이트 구글 로그인 쿠키", target: "settings-browser" },
   { tab: "general", title: "CLI 업데이트", keywords: "claude codex agy antigravity update 도구" },
   { tab: "notifications", title: "데스크톱 알림", keywords: "notification 입력 대기 승인 대기 종료 오류", target: "settings-desktop-notifications" },
   { tab: "notifications", title: "방해 금지 시간", keywords: "quiet hours snooze 조용히 1시간 끄기", target: "settings-quiet-hours" },

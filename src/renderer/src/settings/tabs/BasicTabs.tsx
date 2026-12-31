@@ -3,6 +3,7 @@ import type { AgentView } from "@shared/agent-types";
 import type { AppSettings, AppSettingsPatch, FileOpenTarget, NotifiableStatus } from "@shared/settings-types";
 import { TERMINAL_FONT_SIZE_RANGE, TERMINAL_LINE_HEIGHT_RANGE, TERMINAL_SCROLLBACK_RANGE } from "@shared/settings-types";
 import type { ToolCommand } from "@shared/terminal-types";
+import { BrowserLoginButton, useAgentBrowserState } from "../../agent-browser";
 import { normalizeKeyEvent } from "../../keymap";
 import { toolAvailable, toolDetails } from "../../session-labels";
 import { UsageHistoryPanel } from "../../UsageHistoryPanel";
@@ -100,15 +101,45 @@ function BrowserDataButton() {
         );
       }}
     >
-      {state === "done" ? "지웠습니다" : state === "failed" ? "지우지 못했습니다 — 다시" : "지우기"}
+      {state === "done" ? "지웠습니다" : state === "failed" ? "지우지 못했습니다 — 다시" : "로그인·쿠키 모두 지우기"}
     </button>
   );
+}
+
+/** Which browser sessions get, and a path to use another. Saved when the field loses focus. */
+function BrowserExecutableField({ value, onSave }: { value: string; onSave(path: string): void }) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <input
+      type="text"
+      className="browser-executable-path"
+      value={draft}
+      spellCheck={false}
+      placeholder="비우면 자동으로 찾습니다"
+      aria-label="세션 브라우저 실행 파일 경로"
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={() => {
+        if (draft.trim() !== value) onSave(draft.trim());
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+    />
+  );
+}
+
+function browserFoundHint(browser: "chrome" | "edge" | null, hasPath: boolean): string {
+  const found = browser === "chrome" ? "Chrome" : browser === "edge" ? "Edge" : null;
+  if (hasPath) return found ? `적어 둔 경로의 ${found}을(를) 씁니다. 비우면 Chrome을 자동으로 찾습니다.` : "적어 둔 경로에 파일이 없습니다. 고치거나 비우세요.";
+  return found ? `자동: ${found}. 다른 Chrome을 쓰려면 실행 파일 경로를 적습니다.` : "찾지 못함 — Chrome을 설치하거나 실행 파일 경로를 적으세요.";
 }
 
 export function GeneralTab({ settings, update, agents, toolsBusy, onStartTool }: GeneralTabProps) {
   const { general } = settings;
   const [capturing, setCapturing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const agentBrowser = useAgentBrowserState();
 
   // The summon key is system-wide, so it needs Ctrl or Alt — a bare key would be stolen from every app.
   useEffect(() => {
@@ -215,12 +246,12 @@ export function GeneralTab({ settings, update, agents, toolsBusy, onStartTool }:
           onChange={(repoSyncOnSessionStart) => update({ general: { repoSyncOnSessionStart } })}
         />
       </SettingSection>
-      <SettingSection title="인앱 브라우저">
+      <SettingSection title="세션 브라우저">
         <ToggleRow
           id="settings-browser"
-          label="세션에 인앱 브라우저 제공"
+          label="세션에 브라우저 제공"
           when={NEW_SESSIONS}
-          hint="Claude·Codex 세션이 페이지를 열어 조작하고 콘솔·네트워크 오류를 읽습니다. localhost와 세션 폴더의 파일은 바로 열리고, 다른 사이트는 처음 열 때 묻습니다."
+          hint="Claude·Codex 세션이 전용 프로필의 Chrome 창으로 페이지를 열어 조작하고 콘솔·네트워크 오류를 읽습니다. localhost와 세션 폴더의 파일은 바로 열리고, 다른 사이트는 처음 열 때 묻습니다."
           checked={settings.browser.enabled}
           onChange={(enabled) => update({ browser: { enabled } })}
         />
@@ -246,7 +277,16 @@ export function GeneralTab({ settings, update, agents, toolsBusy, onStartTool }:
             ))}
           </span>
         </SettingRow>
-        <SettingRow label="로그인 데이터" hint="인앱 브라우저의 쿠키·저장 데이터·캐시를 지웁니다. 모든 세션의 브라우저에서 로그아웃됩니다.">
+        <SettingRow
+          label="로그인"
+          hint="세션들의 브라우저를 닫고 Chrome 창을 띄웁니다. 구글 등에 로그인한 뒤 창을 닫으면 끝납니다. Chrome 동기화(“Chrome에 로그인”)는 켜지 마세요."
+        >
+          <BrowserLoginButton label="로그인 창 열기" />
+        </SettingRow>
+        <SettingRow label="브라우저" hint={browserFoundHint(agentBrowser.browser, settings.browser.executablePath !== "")}>
+          <BrowserExecutableField value={settings.browser.executablePath} onSave={(executablePath) => update({ browser: { executablePath } })} />
+        </SettingRow>
+        <SettingRow label="데이터" hint="세션 브라우저를 닫고 프로필(로그인·쿠키·저장 데이터)을 지웁니다. 모든 세션의 브라우저에서 로그아웃됩니다.">
           <BrowserDataButton />
         </SettingRow>
       </SettingSection>

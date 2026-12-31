@@ -46,6 +46,37 @@ describe("SettingsDialog", () => {
     expect(screen.queryByLabelText("비서가 막히거나 나를 기다릴 때")).not.toBeInTheDocument();
   });
 
+  it("세션 브라우저: 찾은 브라우저를 말하고, 경로를 저장하고, 로그인 창을 연다", async () => {
+    const openLogin = vi.fn().mockResolvedValue(undefined);
+    Object.assign(window.multiCliWork, {
+      agentBrowser: {
+        state: vi.fn().mockResolvedValue({ pages: [], approvals: [], loginOpen: false, browser: "chrome" }),
+        onChanged: vi.fn(() => () => undefined),
+        openLogin,
+      },
+    });
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    expect(await screen.findByText("자동: Chrome. 다른 Chrome을 쓰려면 실행 파일 경로를 적습니다.")).toBeInTheDocument();
+    expect(screen.getByText(/Chrome 동기화\(“Chrome에 로그인”\)는 켜지 마세요/)).toBeInTheDocument();
+
+    const field = screen.getByLabelText("세션 브라우저 실행 파일 경로");
+    fireEvent.change(field, { target: { value: " D:\\tools\\chrome.exe " } });
+    fireEvent.blur(field);
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ browser: { executablePath: "D:\\tools\\chrome.exe" } }));
+
+    fireEvent.click(screen.getByRole("button", { name: "로그인 창 열기" }));
+    await waitFor(() => expect(openLogin).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole("button", { name: "로그인·쿠키 모두 지우기" })).toBeInTheDocument();
+  });
+
+  it("세션 브라우저: 브라우저를 못 찾았으면 그렇게 말한다", async () => {
+    Object.assign(window.multiCliWork, {
+      agentBrowser: { state: vi.fn().mockResolvedValue({ pages: [], approvals: [], loginOpen: false, browser: null }), onChanged: vi.fn(() => () => undefined) },
+    });
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    expect(await screen.findByText("찾지 못함 — Chrome을 설치하거나 실행 파일 경로를 적으세요.")).toBeInTheDocument();
+  });
+
   it("CLI를 하나씩 또는 모두 업데이트하고, 설치되지 않은 것은 누를 수 없다", () => {
     const onStartTool = vi.fn();
     const agents = [

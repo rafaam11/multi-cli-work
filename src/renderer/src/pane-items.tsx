@@ -2,7 +2,7 @@ import type { AgentId } from "@shared/agent-types";
 import type { TerminalSessionView } from "@shared/api-types";
 import type { SessionFollowUp } from "@shared/follow-up";
 import type { TerminalStatus } from "@shared/terminal-types";
-import { FileText, GitCompare, GitPullRequest, Globe } from "lucide-react";
+import { FileText, GitCompare, GitPullRequest } from "lucide-react";
 import type { ReactNode } from "react";
 
 /**
@@ -14,7 +14,7 @@ import type { ReactNode } from "react";
  * Documents live only as long as the app runs. Their ids carry a kind prefix so a slot id says what
  * it refers to without a lookup, and so main's session bookkeeping leaves them alone.
  */
-export type DocumentKind = "file" | "diff" | "pull-request" | "browser";
+export type DocumentKind = "file" | "diff" | "pull-request";
 
 /**
  * The tree node a document hangs under. Every document knows the folder or worktree it was opened
@@ -99,7 +99,7 @@ export function documentPaneId(kind: DocumentKind, key: string): string {
   return `${kind}:${key}`;
 }
 
-const DOCUMENT_ICONS = { file: FileText, diff: GitCompare, "pull-request": GitPullRequest, browser: Globe };
+const DOCUMENT_ICONS = { file: FileText, diff: GitCompare, "pull-request": GitPullRequest };
 
 export function DocumentPaneIcon({ kind, size = 13 }: { kind: DocumentKind; size?: number }): ReactNode {
   const Icon = DOCUMENT_ICONS[kind];

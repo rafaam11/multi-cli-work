@@ -9521,31 +9521,14 @@ select.text-field:not([size]) { height: 28px; }
   font: var(--type-secondary);
 }
 
-/* The browser a session drives, brought into a pane: a slim address bar over the native view. */
-.browser-pane {
-  display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  background: var(--bg);
+/* The browser a session drives is a real Chrome window; the app only shows what it is waiting on. */
+.browser-login-open {
+  color: var(--quiet);
+  font: var(--type-caption);
 }
 
-.browser-pane-bar {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-bottom: 1px solid var(--line);
-}
-
-.browser-pane-address {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.browser-pane-address input {
-  width: 100%;
+.browser-executable-path {
+  width: 260px;
   height: 24px;
   padding: 0 8px;
   border: 1px solid var(--line);
@@ -9555,22 +9538,9 @@ select.text-field:not([size]) { height: 28px; }
   font: var(--type-secondary);
 }
 
-.browser-pane-address input:focus {
+.browser-executable-path:focus {
   border-color: var(--accent);
   outline: none;
-}
-
-.browser-pane-body {
-  position: relative;
-  grid-row: 3;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.browser-pane-empty {
-  margin: 24px;
-  color: var(--quiet);
-  font: var(--type-secondary);
 }
 
 .browser-approval {

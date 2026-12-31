@@ -1,22 +1,25 @@
 import type { AgentBrowserApprovalAnswer, AgentBrowserState } from "@shared/agent-browser-types";
-import { ArrowLeft, ArrowRight, Globe, RotateCw, X } from "lucide-react";
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { Globe } from "lucide-react";
+import { useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { useConfirmDialog } from "./confirm-dialog";
 import { errorMessage } from "./ipc-error";
 import { showToast } from "./toast";
 
 /**
- * The browser each session drives with its `browser_*` tools. Main owns the pages; this is the
- * window's copy of which sessions have one and what they are waiting on, shared by the pane headers
- * (the globe button, the site approval strip) and the browser pane itself.
+ * The browser each session drives with its `browser_*` tools: a window of a real Chrome that main
+ * keeps off-screen. This is the window's copy of which sessions have one and what they are waiting
+ * on, shared by the pane headers (the globe button, the sign-in button, the site approval strip)
+ * and the settings page. The page itself is never drawn inside the app; the globe brings the
+ * Chrome window out.
  */
 
-const EMPTY: AgentBrowserState = { pages: [], approvals: [] };
+const EMPTY: AgentBrowserState = { pages: [], approvals: [], loginOpen: false, browser: null };
 let state = EMPTY;
 /** The API object the store is listening to. A window without one (a remote PC's window) has no browsers. */
 let source: Window["multiCliWork"]["agentBrowser"] | undefined;
 let stop: (() => void) | undefined;
 const listeners = new Set<() => void>();
-const openRequests = new Set<(sessionId: string) => void>();
 
 function set(next: AgentBrowserState) {
   state = next;
@@ -50,37 +53,27 @@ export function useAgentBrowserState(): AgentBrowserState {
   return useSyncExternalStore(subscribe, () => (window.multiCliWork?.agentBrowser === source ? state : EMPTY));
 }
 
-export function browserPaneId(sessionId: string): string {
-  return `browser:${sessionId}`;
-}
-
-/** App listens here to put a session's browser in a pane; the header button only asks. */
-export function onBrowserPaneRequested(listener: (sessionId: string) => void): () => void {
-  openRequests.add(listener);
-  return () => {
-    openRequests.delete(listener);
-  };
-}
-
 function answer(id: string, value: AgentBrowserApprovalAnswer) {
   void window.multiCliWork.agentBrowser.answerApproval(id, value).catch((error) =>
     showToast({ tone: "error", title: "승인을 전하지 못했습니다", detail: errorMessage(error) }),
   );
 }
 
-/** Shown on a session's header only once that session has opened a browser. */
+/** Shown on a session's header only once that session has opened a browser. Brings its Chrome window out, or sends it back. */
 export function PaneBrowserButton({ sessionId }: { sessionId: string }) {
   const page = useAgentBrowserState().pages.find((candidate) => candidate.sessionId === sessionId);
   if (!page) return null;
-  const title = page.showReason ? `브라우저 보기 — ${page.showReason}` : `브라우저 보기 — ${page.title || page.url}`;
+  const title = page.visible ? "Chrome 창 숨기기" : `이 세션의 Chrome 창 꺼내기 — ${page.showReason ?? (page.title || page.url)}`;
   return (
     <button
-      className={`icon-button pane-browser-button${page.showReason ? " active" : ""}`}
+      className={`icon-button pane-browser-button${page.showReason || page.visible ? " active" : ""}`}
       type="button"
       onClick={() => {
-        for (const listener of openRequests) listener(sessionId);
+        void window.multiCliWork.agentBrowser.toggleWindow(sessionId).catch((error) =>
+          showToast({ tone: "error", title: "브라우저 창을 꺼내지 못했습니다", detail: errorMessage(error) }),
+        );
       }}
-      aria-label="이 세션의 브라우저 보기"
+      aria-label={page.visible ? "이 세션의 브라우저 창 숨기기" : "이 세션의 브라우저 창 보기"}
       title={title}
     >
       <Globe size={13} />
@@ -88,7 +81,50 @@ export function PaneBrowserButton({ sessionId }: { sessionId: string }) {
   );
 }
 
-/** "이 사이트를 열어도 될까요?" — under the header of the session that asked, and in its browser pane. */
+/**
+ * Opens the sign-in window: the sessions' Chrome profile with no debugger attached, because Google
+ * refuses sign-in in a browser that is being driven. One profile runs in one Chrome, so every
+ * session's browser closes first — the user is told how many before it happens.
+ */
+export function BrowserLoginButton({ label, className = "text-button", title }: { label: string; className?: string; title?: string }) {
+  const { pages, loginOpen } = useAgentBrowserState();
+  const { confirm, dialog } = useConfirmDialog();
+  if (loginOpen) {
+    return <span className="browser-login-open">로그인 창이 열려 있습니다. 닫으면 세션이 다시 브라우저를 쓸 수 있습니다.</span>;
+  }
+  const open = async () => {
+    if (pages.length > 0) {
+      const confirmed = await confirm({
+        title: "로그인 창 열기",
+        message: `로그인 창을 열면 세션 ${pages.length}개의 브라우저가 닫힙니다. 계속할까요?`,
+        confirmLabel: "계속",
+      });
+      if (!confirmed) return;
+    }
+    try {
+      await window.multiCliWork.agentBrowser.openLogin();
+    } catch (error) {
+      showToast({ tone: "error", title: "로그인 창을 열지 못했습니다", detail: errorMessage(error) });
+    }
+  };
+  return (
+    <>
+      <button type="button" className={className} title={title} onClick={() => void open()}>
+        {label}
+      </button>
+      {dialog ? createPortal(dialog, document.body) : null}
+    </>
+  );
+}
+
+/** On the header of a session whose page stopped on Google's sign-in screen: only the user can get past it. */
+export function PaneBrowserLoginButton({ sessionId }: { sessionId: string }) {
+  const page = useAgentBrowserState().pages.find((candidate) => candidate.sessionId === sessionId);
+  if (!page?.needsGoogleSignIn) return null;
+  return <BrowserLoginButton label="구글 로그인" className="text-button compact pane-browser-login" title="로그인 창을 엽니다. 세션들의 브라우저는 닫힙니다." />;
+}
+
+/** "이 사이트를 열어도 될까요?" — under the header of the session that asked. */
 export function BrowserApprovalStrip({ sessionId }: { sessionId: string }) {
   const approvals = useAgentBrowserState().approvals.filter((approval) => approval.sessionId === sessionId);
   if (approvals.length === 0) return null;
@@ -112,91 +148,5 @@ export function BrowserApprovalStrip({ sessionId }: { sessionId: string }) {
         </div>
       ))}
     </>
-  );
-}
-
-/**
- * The session's own page, brought out of hiding: main draws the very view the agent is driving over
- * the hole below. Leaving the pane hides it again without stopping the page.
- */
-export function BrowserPane({ sessionId, onClose }: { sessionId: string; onClose(): void }) {
-  const page = useAgentBrowserState().pages.find((candidate) => candidate.sessionId === sessionId) ?? null;
-  const holeRef = useRef<HTMLDivElement | null>(null);
-  const [address, setAddress] = useState("");
-  const [editing, setEditing] = useState(false);
-  const exists = page !== null;
-  const url = page?.url ?? "";
-
-  useEffect(() => {
-    if (!editing) setAddress(url === "about:blank" ? "" : url);
-  }, [url, editing]);
-
-  useEffect(() => {
-    const hole = holeRef.current;
-    if (!hole || !exists) return;
-    const boundsOf = () => {
-      const rect = hole.getBoundingClientRect();
-      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };
-    };
-    const sendBounds = () => void window.multiCliWork.agentBrowser.setBounds(sessionId, boundsOf());
-    void window.multiCliWork.agentBrowser.attach(sessionId, boundsOf());
-    const observer = new ResizeObserver(sendBounds);
-    observer.observe(hole);
-    window.addEventListener("resize", sendBounds);
-    return () => {
-      observer.disconnect();
-      window.removeEventListener("resize", sendBounds);
-      void window.multiCliWork.agentBrowser.detach(sessionId);
-    };
-  }, [sessionId, exists]);
-
-  const go = (event: FormEvent) => {
-    event.preventDefault();
-    setEditing(false);
-    if (!address.trim()) return;
-    void window.multiCliWork.agentBrowser.navigate(sessionId, address).catch((error) =>
-      showToast({ tone: "error", title: "주소를 열 수 없습니다", detail: errorMessage(error) }),
-    );
-  };
-
-  return (
-    <section className="browser-pane" aria-label="세션 브라우저">
-      <header className="browser-pane-bar">
-        <button type="button" className="icon-button" disabled={!page?.canGoBack} onClick={() => void window.multiCliWork.agentBrowser.back(sessionId)} aria-label="뒤로" title="뒤로">
-          <ArrowLeft size={14} />
-        </button>
-        <button type="button" className="icon-button" disabled={!page?.canGoForward} onClick={() => void window.multiCliWork.agentBrowser.forward(sessionId)} aria-label="앞으로" title="앞으로">
-          <ArrowRight size={14} />
-        </button>
-        <button type="button" className="icon-button" disabled={!page} onClick={() => void window.multiCliWork.agentBrowser.reload(sessionId)} aria-label="새로 고침" title="새로 고침">
-          <RotateCw size={14} className={page?.loading ? "spin" : undefined} />
-        </button>
-        <form className="browser-pane-address" onSubmit={go}>
-          <input
-            type="text"
-            value={address}
-            spellCheck={false}
-            disabled={!page}
-            placeholder="주소 입력 — 직접 연 사이트는 이 세션에서 허용됩니다"
-            aria-label="주소"
-            onFocus={(event) => {
-              setEditing(true);
-              event.currentTarget.select();
-            }}
-            onBlur={() => setEditing(false)}
-            onChange={(event) => setAddress(event.target.value)}
-          />
-        </form>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="브라우저 패널 닫기" title="패널 닫기 (페이지는 숨은 채로 계속 열려 있습니다)">
-          <X size={14} />
-        </button>
-      </header>
-      <BrowserApprovalStrip sessionId={sessionId} />
-      <div className="browser-pane-body">
-        {page ? null : <p className="browser-pane-empty">이 세션의 브라우저가 닫혔습니다.</p>}
-        {/* The native view is drawn over this hole; it must stay in the layout to be measured. */}
-        <div className="html-preview-hole" ref={holeRef} aria-hidden="true" />
-      </div>
-    </section>
   );
 }
