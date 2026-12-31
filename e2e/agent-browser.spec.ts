@@ -3,6 +3,8 @@ import fs from "node:fs/promises";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { existsSync } from "node:fs";
+import { locateBrowser } from "../src/main/browser/chrome-locator";
 import { startAgentSession } from "./workspace-header-helpers";
 
 const WINDOWS = process.platform === "win32";
@@ -32,6 +34,11 @@ function serve(host: string): Promise<{ server: http.Server; port: number }> {
     if (request.url === "/" || request.url === "/second") {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(request.url === "/" ? PAGE : "<title>Second</title><h1>Second page</h1>");
+      return;
+    }
+    if (request.url?.startsWith("/to-outside")) {
+      response.writeHead(302, { location: `http://127.0.0.2:${new URL(request.url, "http://x").searchParams.get("port")}/` });
+      response.end();
       return;
     }
     response.writeHead(404, { "content-type": "text/plain" });
@@ -79,7 +86,9 @@ const rpc = (method, params) => new Promise((resolve) => {
 })();
 `;
 
-test("a session drives its own browser through the MCP tools, and the user can watch and approve", async ({}, testInfo) => {
+test("a session drives its own Chrome window through the MCP tools, and the user can bring it out and approve", async ({}, testInfo) => {
+  // The session's browser is a real Chrome. A machine without one has no browser tools to test.
+  test.skip(locateBrowser({ override: "", env: process.env, platform: process.platform, exists: existsSync }) === null, "Chrome is not installed");
   test.setTimeout(150_000);
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "mcw-agent-browser-"));
   const userData = path.join(root, "user-data");
@@ -157,23 +166,23 @@ test("a session drives its own browser through the MCP tools, and the user can w
     const ready = JSON.parse(await fs.readFile(path.join(steps, "ready.json"), "utf8")) as { instructions: string; tools: string[] };
     expect(ready.tools).toEqual(expect.arrayContaining(["jk_list", "browser_open", "browser_snapshot", "browser_logs"]));
     expect(ready.instructions).toContain("browser_open");
-
     // No browser yet: nothing to see on the header, and the other tools say what to do first.
     const pane = page.locator(".grid-pane").first();
-    await expect(pane.getByRole("button", { name: "이 세션의 브라우저 보기" })).toHaveCount(0);
+    const globe = pane.getByRole("button", { name: "이 세션의 브라우저 창 보기" });
+    await expect(globe).toHaveCount(0);
     expect((await tool("browser_snapshot")).error).toContain("browser_open");
+    const browserState = () => page.evaluate(() => window.multiCliWork.agentBrowser.state());
+    expect(await browserState()).toMatchObject({ pages: [], loginOpen: false, browser: "chrome" });
 
-    // Light: a session that has not browsed costs no process, one that has costs exactly one.
-    const pageProcesses = () => app.evaluate(({ app: electronApp }) => electronApp.getAppMetrics().filter((metric) => metric.type === "Tab").length);
-    const idleProcesses = await pageProcesses();
-
-    // A local dev server opens without asking, hidden.
+    // A local dev server opens without asking, in a Chrome window nobody sees.
     const opened = await tool("browser_open", { url: `127.0.0.1:${local.port}` });
     expect(opened).toMatchObject({ url: localUrl, title: "Dev page", status: 200, consoleErrors: 0 });
-    const globe = pane.getByRole("button", { name: "이 세션의 브라우저 보기" });
     await expect(globe).toBeVisible();
-    expect(await pageProcesses()).toBe(idleProcesses + 1);
+    expect((await browserState()).pages).toMatchObject([{ url: localUrl, visible: false, needsGoogleSignIn: false }]);
+    // The page is not drawn inside the app: the app still has its one window and no extra view.
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((window) => window.isVisible()).length)).toBe(1);
+    // It runs in the profile of its own, under the app's data folder.
+    expect(await fs.access(path.join(userData, "agent-chrome-profile", "chrome")).then(() => true, () => false)).toBe(true);
 
     const snapshot = await tool("browser_snapshot");
     expect(snapshot).toMatchObject({ url: localUrl, title: "Dev page", truncated: false });
@@ -231,42 +240,30 @@ test("a session drives its own browser through the MCP tools, and the user can w
     expect(await tool("browser_open", { url: `${outsideUrl}second` })).toMatchObject({ title: "Second" });
     await expect(strip).toHaveCount(0);
 
-    // The agent asks the user to look; the globe opens the very page the agent is on.
+    // A redirect from a free address to a host that was never allowed is stopped before it leaves.
+    await page.evaluate(() => window.multiCliWork.settings.update({ browser: { allowedSites: [] } }));
+    const redirected = (await tool("browser_open", { url: `${localUrl}to-outside?port=${outside.port}` }, false)) as { read(): Promise<Record<string, any>> };
+    await expect(strip).toContainText("127.0.0.2");
+    await strip.getByRole("button", { name: "이번만" }).click();
+    expect(await redirected.read()).toMatchObject({ url: outsideUrl, title: "Dev page" });
+
+    // The agent asks the user to look; the globe brings the session's Chrome window out, and sends it back.
     expect(await tool("browser_show", { reason: "로그인 필요" })).toMatchObject({ shown: false });
     await expect(pane.locator("[data-testid=pane-chip]", { hasText: "브라우저 확인: 로그인 필요" })).toBeVisible();
     await globe.click();
-    const browserPane = page.getByRole("region", { name: "세션 브라우저" });
-    await expect(browserPane).toBeVisible();
-    await expect(browserPane.getByRole("textbox", { name: "주소" })).toHaveValue(`${outsideUrl}second`);
+    await expect.poll(async () => (await browserState()).pages[0]?.visible).toBe(true);
     await expect(pane.locator("[data-testid=pane-chip]", { hasText: "브라우저 확인" })).toHaveCount(0);
-    const hole = await browserPane.locator(".html-preview-hole").boundingBox();
-    await expect
-      .poll(() => app.evaluate(({ BrowserWindow, WebContentsView }) =>
-        BrowserWindow.getAllWindows()[0].contentView.children
-          .filter((view): view is Electron.WebContentsView => view instanceof WebContentsView && view.webContents.getURL().includes("127.0.0.2"))
-          .map((view) => view.getBounds())))
-      .toEqual([{ x: Math.round(hole!.x), y: Math.round(hole!.y), width: Math.round(hole!.width), height: Math.round(hole!.height) }]);
-
-    await page.screenshot({ path: testInfo.outputPath("browser-pane.png") });
-
-    // The user drives it from the address bar; the agent sees where it went.
-    await browserPane.getByRole("textbox", { name: "주소" }).fill(localUrl);
-    await browserPane.getByRole("textbox", { name: "주소" }).press("Enter");
-    await expect.poll(async () => (await tool("browser_eval", { expression: "location.href" })).result).toBe(JSON.stringify(localUrl));
-    await expect(browserPane.getByRole("button", { name: "뒤로" })).toBeEnabled();
-    // On screen the page is as wide as the pane, not the hidden viewport.
-    expect(Number((await tool("browser_eval", { expression: "innerWidth" })).result)).toBe(Math.round(hole!.width));
-
-    // Closing the pane hides the page without stopping it.
-    await browserPane.getByRole("button", { name: "브라우저 패널 닫기" }).click();
-    await expect(browserPane).toHaveCount(0);
+    expect(await tool("browser_show", { reason: "다시" })).toMatchObject({ shown: true });
+    await page.screenshot({ path: testInfo.outputPath("window-out.png") });
+    await pane.getByRole("button", { name: "이 세션의 브라우저 창 숨기기" }).click();
+    await expect.poll(async () => (await browserState()).pages[0]?.visible).toBe(false);
+    // Hidden again, the page is back on the fixed viewport and still answers.
     expect(Number((await tool("browser_eval", { expression: "innerWidth" })).result)).toBe(1280);
-    expect((await tool("browser_snapshot")).outline).toContain("# Orders");
 
     // Closed by the agent: the button goes, and the tools say there is no page.
     expect(await tool("browser_close")).toEqual({ closed: true });
     await expect(globe).toHaveCount(0);
-    await expect.poll(pageProcesses).toBe(idleProcesses);
+    expect((await browserState()).pages).toEqual([]);
     expect((await tool("browser_logs")).error).toContain("browser_open");
 
     // Turned off in settings, a session is refused.
@@ -274,26 +271,11 @@ test("a session drives its own browser through the MCP tools, and the user can w
     expect((await tool("browser_open", { url: localUrl })).error).toContain("꺼져 있습니다");
     await tool("exit", {}, false);
   } catch (error) {
-    // What the hidden page looked like when a step failed: is it alive, did the click land?
-    const state = await app.evaluate(async ({ BaseWindow, WebContentsView }) => {
-      const views = BaseWindow.getAllWindows().flatMap((window) =>
-        window.contentView.children
-          .filter((view): view is Electron.WebContentsView => view instanceof WebContentsView)
-          .map((view) => ({ window, view })));
-      return Promise.all(views.map(async ({ window, view }) => {
-        const contents = view.webContents;
-        const probe = (code: string) => Promise.race([
-          contents.executeJavaScript(code).then((value) => String(value), (reason) => `threw ${String(reason)}`),
-          new Promise<string>((resolve) => setTimeout(() => resolve("no answer in 3s"), 3_000)),
-        ]);
-        return {
-          url: contents.getURL(), windowVisible: window.isVisible(), bounds: view.getBounds(), crashed: contents.isCrashed(),
-          loading: contents.isLoading(), debuggerAttached: contents.debugger.isAttached(), focused: contents.isFocused(),
-          out: await probe("document.getElementById('out') ? document.getElementById('out').textContent : 'no #out'"),
-          visibility: await probe("document.visibilityState + ' ' + innerWidth + 'x' + innerHeight + ' focus=' + document.hasFocus()"),
-        };
-      }));
-    }).catch((reason) => `could not inspect: ${String(reason)}`);
+    // What the app believed about the session's browser when a step failed.
+    const state = await app
+      .firstWindow()
+      .then((window) => window.evaluate(() => window.multiCliWork.agentBrowser.state()))
+      .catch((reason) => `could not inspect: ${String(reason)}`);
     console.log("AGENT_BROWSER_STATE " + JSON.stringify(state));
     throw error;
   } finally {
@@ -304,6 +286,8 @@ test("a session drives its own browser through the MCP tools, and the user can w
     await app.close().catch(() => undefined);
     local.server.close();
     outside.server.close();
-    await fs.rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    // The Chrome the app launched must be gone with it, or the profile folder cannot be removed.
+    await fs.rm(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 });
   }
+  expect(await fs.access(root).then(() => true, () => false)).toBe(false);
 });
