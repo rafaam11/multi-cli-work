@@ -45,7 +45,7 @@ describe("browser commands", () => {
 
   it("refuses a call that names no session, and an app without a browser", async () => {
     await expect(handleBrowserCommand("browser-open", { url: "localhost" }, null, target())).rejects.toThrow("세션 안에서만");
-    await expect(handleBrowserCommand("browser-open", { url: "localhost" }, "s1", undefined)).rejects.toThrow("인앱 브라우저가 없습니다");
+    await expect(handleBrowserCommand("browser-open", { url: "localhost" }, "s1", undefined)).rejects.toThrow("세션 브라우저가 없습니다");
   });
 
   it("refuses malformed arguments before touching the browser", async () => {

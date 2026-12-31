@@ -188,7 +188,7 @@ export interface SystemMonitorSettings {
   enabled: boolean;
 }
 
-/** 세션이 조종하는 인앱 브라우저. */
+/** 세션이 조종하는 브라우저(전용 프로필의 실제 Chrome 창). */
 export interface BrowserSettings {
   /** 끄면 세션에 browser_* 도구가 보이지 않는다(새로 여는 세션부터). */
   enabled: boolean;

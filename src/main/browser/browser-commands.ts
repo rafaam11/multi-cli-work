@@ -46,7 +46,7 @@ export async function handleBrowserCommand(
   callerSessionId: string | null,
   browser: BrowserCommandTarget | undefined,
 ): Promise<unknown> {
-  if (!browser) throw new Error("이 앱에는 인앱 브라우저가 없습니다.");
+  if (!browser) throw new Error("이 앱에는 세션 브라우저가 없습니다.");
   if (!callerSessionId) throw new Error("브라우저 도구는 멀티 터미널 작업기가 띄운 세션 안에서만 쓸 수 있습니다.");
   switch (command) {
     case "browser-open":

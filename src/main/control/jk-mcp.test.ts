@@ -8,7 +8,7 @@ import { BUILTIN_AGENTS } from "../agents/builtin-agents";
 import { ensureControlCli } from "./control-cli-installer";
 import { jkMcpLaunchArgs, removeJkMcpConfig } from "./jk-mcp-launch";
 import { createMcpHandler, type ControlCall } from "./jk-mcp-protocol";
-import { controlCallFor, JK_MCP_TOOLS } from "./jk-mcp-tools";
+import { controlCallFor, JK_MCP_BROWSER_INSTRUCTIONS, JK_MCP_TOOLS } from "./jk-mcp-tools";
 
 describe("jk MCP protocol", () => {
   function server(call = vi.fn<ControlCall>(async () => ({ ok: true as const, result: { sessionId: "s2", outcome: "held" } }))) {
@@ -90,6 +90,13 @@ describe("jk MCP tools", () => {
   });
 
   it("describes every tool with a closed object schema", () => {
+    // What the tools say must match what they drive: a real Chrome window, and Google sign-in left to the user.
+    const describe = (name: string) => JK_MCP_TOOLS.find((tool) => tool.name === name)!.description;
+    expect(JK_MCP_BROWSER_INSTRUCTIONS).toContain("실제 Chrome");
+    expect(JK_MCP_BROWSER_INSTRUCTIONS).not.toContain("패널");
+    expect(describe("browser_open")).toContain("구글 로그인 화면이 나오면 직접 입력하지 말고 browser_show로 사용자를 부른다");
+    expect(describe("browser_show")).toContain("구글 로그인이 필요할 때도 이것으로 부른다");
+    expect(describe("browser_show")).not.toContain("패널");
     for (const tool of JK_MCP_TOOLS) {
       expect(tool.inputSchema).toMatchObject({ type: "object", additionalProperties: false });
       expect(tool.description.length).toBeGreaterThan(10);

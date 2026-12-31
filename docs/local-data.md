@@ -48,7 +48,7 @@
 | `handoff/local.json` | 세션별 마지막 턴과 git 요약(브랜치·HEAD·변경 파일 50개까지·ahead/behind·origin, 주소의 사용자 정보는 지움). 턴 파일과 git에서 다시 만들 수 있는 캐시다. 닫힌 세션은 14일 보존하고 최대 200개 |
 | `claude-settings.json` | 위 훅만 얹은 Claude 설정 오버레이 |
 | `bin/` | jk-coding-cli 클라이언트와 명령 shim. 앱이 띄운 세션의 PATH 앞에 붙는다 |
-| `Partitions/agent-browser/` | 세션이 조종하는 인앱 브라우저의 프로필(쿠키·저장 데이터·캐시). 로그인 상태가 여기 있고 모든 세션이 같이 쓴다. 설정 › 일반 › 인앱 브라우저 › 로그인 데이터 지우기로 비운다 |
+| `agent-chrome-profile/` | 세션이 조종하는 브라우저(실제 Chrome)의 전용 프로필(쿠키·저장 데이터·캐시). 평소 쓰는 Chrome 프로필과 별개다. 로그인 상태가 여기 있고 모든 세션이 같이 쓴다. 설정 › 일반 › 세션 브라우저 › 로그인·쿠키 모두 지우기로 비운다. 옛 내장 브라우저의 `Partitions/agent-browser/`는 새 판이 처음 뜰 때 지운다 |
 | `peer-digests/` | 에이전트 세션마다 한 파일(`<sessionId>.md`)로, 같은 업무 프로젝트의 다른 세션이 하는 일 몇 줄. 내용이 바뀔 때만 앱이 쓰고, 그 세션의 훅이 턴 시작 때 읽고 지운다. 다른 세션의 마지막 프롬프트 첫 줄(120자)이 들어간다. 앱을 시작할 때 폴더째 지운다 |
 | `browser-shots/` | `browser_screenshot`이 저장한 PNG(세션별 폴더). 세션을 제거할 때와 앱을 시작할 때 지운다 |
 | `usage-snapshot.json` | 마지막으로 읽은 Claude·Codex·Antigravity 구독 사용량(퍼센트·초기화 시각·플랜). 토큰은 담지 않는다 |
