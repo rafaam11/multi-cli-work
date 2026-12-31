@@ -139,7 +139,9 @@ test("a session drives its own Chrome window through the MCP tools, and the user
   const tool = async (name: string, args: Record<string, unknown> = {}, wait = true) => {
     step += 1;
     const mine = step;
-    await fs.writeFile(path.join(steps, `step-${mine}.json`), JSON.stringify({ name, arguments: args }));
+    // Written whole, then renamed: the driver polls for the file and must never read half of it.
+    await fs.writeFile(path.join(steps, `step-${mine}.tmp`), JSON.stringify({ name, arguments: args }));
+    await fs.rename(path.join(steps, `step-${mine}.tmp`), path.join(steps, `step-${mine}.json`));
     const read = async () => {
       const file = path.join(steps, `result-${mine}.json`);
       await expect.poll(() => fs.access(file).then(() => true, () => false), { timeout: 30_000 }).toBe(true);
