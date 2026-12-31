@@ -699,19 +699,8 @@ export function registerMainIpc(registrar: IpcRegistrar, dependencies: MainIpcDe
 
   const browserSession = (value: unknown) => nonEmptyString(value, "Browser session id");
   ipc.handle("agent-browser:state", () => dependencies.agentBrowser.state());
-  ipc.handle("agent-browser:attach", (_event, sessionId: unknown, bounds: unknown) =>
-    dependencies.agentBrowser.attach(browserSession(sessionId), validateViewBounds(bounds)));
-  ipc.handle("agent-browser:set-bounds", (_event, sessionId: unknown, bounds: unknown) =>
-    dependencies.agentBrowser.setBounds(browserSession(sessionId), validateViewBounds(bounds)));
-  ipc.handle("agent-browser:detach", (_event, sessionId: unknown) => dependencies.agentBrowser.detach(browserSession(sessionId)));
-  ipc.handle("agent-browser:navigate", (_event, sessionId: unknown, url: unknown) => {
-    const address = nonEmptyString(url, "Browser address");
-    if (address.length > 4096) throw new Error("Browser address is too long");
-    return dependencies.agentBrowser.navigate(browserSession(sessionId), address);
-  });
-  ipc.handle("agent-browser:back", (_event, sessionId: unknown) => dependencies.agentBrowser.back(browserSession(sessionId)));
-  ipc.handle("agent-browser:forward", (_event, sessionId: unknown) => dependencies.agentBrowser.forward(browserSession(sessionId)));
-  ipc.handle("agent-browser:reload", (_event, sessionId: unknown) => dependencies.agentBrowser.reload(browserSession(sessionId)));
+  ipc.handle("agent-browser:toggle-window", (_event, sessionId: unknown) => dependencies.agentBrowser.toggleWindow(browserSession(sessionId)));
+  ipc.handle("agent-browser:open-login", () => dependencies.agentBrowser.openLogin());
   ipc.handle("agent-browser:close", (_event, sessionId: unknown) => dependencies.agentBrowser.close(browserSession(sessionId)));
   ipc.handle("agent-browser:answer-approval", (_event, id: unknown, answer: unknown) => {
     if (answer !== "allow" && answer !== "once" && answer !== "deny") throw new Error("Browser approval answer must be allow, once or deny");

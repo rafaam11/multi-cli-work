@@ -274,16 +274,11 @@ export interface HtmlPreviewGateway {
   close(viewId: string): void;
 }
 
-/** The browser a session drives, as the main window's pane uses it. */
+/** The browser a session drives, as the main window uses it. */
 export interface AgentBrowserGateway {
   state(): import("../shared/agent-browser-types").AgentBrowserState;
-  attach(sessionId: string, bounds: HtmlPreviewBounds): void;
-  setBounds(sessionId: string, bounds: HtmlPreviewBounds): void;
-  detach(sessionId: string): void;
-  navigate(sessionId: string, url: string): Promise<void>;
-  back(sessionId: string): void;
-  forward(sessionId: string): void;
-  reload(sessionId: string): void;
+  toggleWindow(sessionId: string): Promise<void>;
+  openLogin(): Promise<void>;
   close(sessionId: string): void;
   answerApproval(id: string, answer: import("../shared/agent-browser-types").AgentBrowserApprovalAnswer): void;
   clearData(): Promise<void>;

@@ -17,6 +17,7 @@ import {
   utilityProcess,
 } from "electron";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -83,6 +84,8 @@ import { resolveRendererTarget } from "./window-security";
 import { HtmlPreviewController } from "./providers/html-preview-controller";
 import { HtmlPreviewView } from "./providers/html-preview-view";
 import { AgentBrowser } from "./browser/agent-browser";
+import { ChromeHost } from "./browser/chrome-host";
+import { locateBrowser } from "./browser/chrome-locator";
 import { ProjectService } from "./projects/project-service";
 import { PROJECT_REGISTRY_PATH, readProjectRegistry, restoreProjectRegistryFromBackup } from "./projects/project-registry";
 import { WorkProjectService } from "./projects/work-project-service";
@@ -674,11 +677,24 @@ export async function createDesktopRuntime(
       remoteFlow?.boardMessage(message);
     },
   });
-  // The browser each session drives with its browser_* tools: hidden until the user opens its pane.
+  // The browser each session drives with its browser_* tools: a window of a real Chrome on a
+  // profile of its own, off-screen until the user asks to see it.
   const agentBrowserShots = path.join(userData, "browser-shots");
   await fs.rm(agentBrowserShots, { recursive: true, force: true }).catch(() => undefined);
-  const agentBrowser = new AgentBrowser({
-    getMainWindow: () => host.getMainWindow(),
+  // The built-in browser this replaced kept its profile here. Nothing reads it any more.
+  void fs.rm(path.join(userData, "Partitions", "agent-browser"), { recursive: true, force: true }).catch(() => undefined);
+  const locateAgentBrowser = () =>
+    locateBrowser({ override: settingsService.current().browser.executablePath, env: process.env, platform: process.platform, exists: existsSync });
+  const agentChrome: ChromeHost = new ChromeHost({
+    locate: locateAgentBrowser,
+    profileRoot: path.join(userData, "agent-chrome-profile"),
+    spawn,
+    onModeChanged: () => agentBrowser.modeChanged(),
+    onDrivingLost: () => agentBrowser.drivingLost(),
+  });
+  const agentBrowser: AgentBrowser = new AgentBrowser({
+    chrome: agentChrome,
+    browserKind: () => locateAgentBrowser()?.kind ?? null,
     cwdOf: (sessionId) => coordinator.list().find((session) => session.id === sessionId)?.cwd ?? null,
     enabled: () => settingsService.current().browser.enabled,
     allowedSites: () => settingsService.current().browser.allowedSites,
@@ -1491,13 +1507,8 @@ export async function createDesktopRuntime(
     },
     agentBrowser: {
       state: () => agentBrowser.state(),
-      attach: (sessionId, bounds) => agentBrowser.attach(sessionId, bounds),
-      setBounds: (sessionId, bounds) => agentBrowser.setBounds(sessionId, bounds),
-      detach: (sessionId) => agentBrowser.detach(sessionId),
-      navigate: (sessionId, url) => agentBrowser.navigateByUser(sessionId, url),
-      back: (sessionId) => agentBrowser.back(sessionId),
-      forward: (sessionId) => agentBrowser.forward(sessionId),
-      reload: (sessionId) => agentBrowser.reload(sessionId),
+      toggleWindow: (sessionId) => agentBrowser.toggleWindow(sessionId),
+      openLogin: () => agentBrowser.openLogin(),
       close: (sessionId) => void agentBrowser.close(sessionId),
       answerApproval: (id, answer) => agentBrowser.answerApproval(id, answer),
       clearData: () => agentBrowser.clearData(),

@@ -196,14 +196,9 @@ function setup(
     close: vi.fn(() => undefined),
   };
   const agentBrowserGateway = {
-    state: vi.fn(() => ({ pages: [], approvals: [] })),
-    attach: vi.fn(() => undefined),
-    setBounds: vi.fn(() => undefined),
-    detach: vi.fn(() => undefined),
-    navigate: vi.fn(async () => undefined),
-    back: vi.fn(() => undefined),
-    forward: vi.fn(() => undefined),
-    reload: vi.fn(() => undefined),
+    state: vi.fn(() => ({ pages: [], approvals: [], loginOpen: false, browser: "chrome" as const })),
+    toggleWindow: vi.fn(async () => undefined),
+    openLogin: vi.fn(async () => undefined),
     close: vi.fn(() => undefined),
     answerApproval: vi.fn(() => undefined),
     clearData: vi.fn(async () => undefined),
@@ -1120,6 +1115,25 @@ describe("main IPC boundary", () => {
     expect(() => handlers.get("settings:update")!({}, { files: { defaultOpenWith: "browser" } })).toThrow(/defaultOpenWith/);
     expect(() => handlers.get("settings:update")!({}, { files: { openWith: { ".pdf": "os" } } })).toThrow(/openWith/);
     expect(() => handlers.get("settings:update")!({}, { files: { openWith: { pdf: "browser" } } })).toThrow(/openWith/);
+  });
+
+  it("lets the window bring a session's Chrome out and open the sign-in window, and nothing of the old pane", async () => {
+    const { handlers, agentBrowserGateway } = setup();
+
+    await handlers.get("agent-browser:toggle-window")!({}, "session-1");
+    expect(agentBrowserGateway.toggleWindow).toHaveBeenCalledWith("session-1");
+    expect(() => handlers.get("agent-browser:toggle-window")!({}, "")).toThrow(/Browser session id/);
+    expect(() => handlers.get("agent-browser:toggle-window")!({}, 7)).toThrow(/Browser session id/);
+
+    await handlers.get("agent-browser:open-login")!({});
+    expect(agentBrowserGateway.openLogin).toHaveBeenCalledTimes(1);
+
+    for (const gone of ["attach", "set-bounds", "detach", "navigate", "back", "forward", "reload"]) {
+      expect(handlers.has(`agent-browser:${gone}`), gone).toBe(false);
+    }
+    for (const kept of ["state", "close", "answer-approval", "clear-data"]) {
+      expect(handlers.has(`agent-browser:${kept}`), kept).toBe(true);
+    }
   });
 
   it("saves the session browser's executable path and rejects one that is not a path", async () => {

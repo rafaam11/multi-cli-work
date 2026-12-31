@@ -216,13 +216,8 @@ const api: MultiCliWorkApi = {
       ipcRenderer.on("agent-browser:changed", handler);
       return () => ipcRenderer.removeListener("agent-browser:changed", handler);
     },
-    attach: (sessionId, bounds) => ipcRenderer.invoke("agent-browser:attach", sessionId, bounds),
-    setBounds: (sessionId, bounds) => ipcRenderer.invoke("agent-browser:set-bounds", sessionId, bounds),
-    detach: (sessionId) => ipcRenderer.invoke("agent-browser:detach", sessionId),
-    navigate: (sessionId, url) => ipcRenderer.invoke("agent-browser:navigate", sessionId, url),
-    back: (sessionId) => ipcRenderer.invoke("agent-browser:back", sessionId),
-    forward: (sessionId) => ipcRenderer.invoke("agent-browser:forward", sessionId),
-    reload: (sessionId) => ipcRenderer.invoke("agent-browser:reload", sessionId),
+    toggleWindow: (sessionId) => ipcRenderer.invoke("agent-browser:toggle-window", sessionId),
+    openLogin: () => ipcRenderer.invoke("agent-browser:open-login"),
     close: (sessionId) => ipcRenderer.invoke("agent-browser:close", sessionId),
     answerApproval: (id, answer) => ipcRenderer.invoke("agent-browser:answer-approval", id, answer),
     clearData: () => ipcRenderer.invoke("agent-browser:clear-data"),

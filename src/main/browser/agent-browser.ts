@@ -1,35 +1,47 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { BaseWindow, WebContentsView, session as electronSession, type BrowserWindow, type WebContents } from "electron";
-import type { AgentBrowserApprovalAnswer, AgentBrowserBounds, AgentBrowserState } from "../../shared/agent-browser-types";
+import type { AgentBrowserApprovalAnswer, AgentBrowserState } from "../../shared/agent-browser-types";
+import { CdpClosedError, type CdpEvent, type CdpPipe } from "./cdp-pipe";
+import type { ChromeHost } from "./chrome-host";
+import type { BrowserKind } from "./chrome-locator";
+import { GOOGLE_SIGN_IN_NOTE, isGoogleSignInPrompt } from "./google-signin";
+import { keyEvents } from "./key-input";
 import { classifyUrl, normalizeUrl } from "./origin-policy";
 import { focusForTypingExpression, locateExpression, snapshotExpression } from "./page-snapshot";
 
 /**
- * The browser a session drives. Each session gets one sandboxed WebContentsView the first time it
- * calls a browser tool, and loses it when the session goes. A session that never browses costs
+ * The browser a session drives: one window of a real Chrome, opened the first time the session
+ * calls a browser tool and closed when the session goes. A session that never browses costs
  * nothing.
  *
- * The view lives on a hidden window, not in the air: a view attached to no window takes no mouse
- * input and cannot be captured (checked on Electron 43). While hidden it is given a fixed viewport
- * and emulated focus through CDP, so a page behaves as if it were on screen. When the user opens the
- * session's browser pane the same view moves into the main window, so they see exactly the page the
- * agent is on — and can sign in there themselves.
+ * One Chrome serves every session (`ChromeHost`), on a profile of its own, so a sign-in is done
+ * once. It is reached over a debugging pipe; no port is open. Google refuses sign-in in a browser
+ * that is being driven, so the user signs in from a separate window with no debugger attached
+ * (`openLogin`), and a session's page that lands on Google's sign-in screen is left untouched.
  *
- * Every session shares one persistent profile (`persist:agent-browser`), separate from the app's own
- * pages, so a sign-in is done once. Where a page may go is decided by `origin-policy`.
+ * A session's window sits off-screen until the user asks to see it: a minimised window cannot be
+ * captured, an off-screen one can. While off-screen the page gets a fixed viewport and emulated
+ * focus, so it behaves as if it were in front of someone. Where a page may go is decided by
+ * `origin-policy`, enforced on every main-frame request before it leaves (`Fetch`).
  */
 
-export const AGENT_BROWSER_PARTITION = "persist:agent-browser";
 const HIDDEN_VIEWPORT = { width: 1280, height: 800 };
+const OFFSCREEN_BOUNDS = { left: -32000, top: -32000, width: 1300, height: 900 };
+const SHOWN_BOUNDS = { left: 80, top: 60, width: 1300, height: 900 };
+const DOCUMENT_REQUESTS = { patterns: [{ urlPattern: "*", resourceType: "Document", requestStage: "Request" }] };
 const MAX_LOGS = 200;
 const LOAD_TIMEOUT_MS = 30_000;
 const APPROVAL_TIMEOUT_MS = 5 * 60_000;
 const EVAL_TIMEOUT_MS = 15_000;
 /** A page that stops answering must fail the tool call, not hang it: the agent can reload or reopen. */
 const COMMAND_TIMEOUT_MS = 25_000;
+const WINDOW_CHECK_MS = 2_000;
+const POPUP_FIRST_REQUEST_MS = 5_000;
 const MAX_RESULT_CHARS = 20_000;
 const SHOW_CHIP_KEY = "browser";
+const ASK_CHIP_KEY = "browser-ask";
+const LOGIN_START_URL = "https://accounts.google.com/";
+const CLOSED_MESSAGE = "브라우저가 닫혔습니다. browser_open으로 다시 여세요.";
 
 export interface BrowserLogEntry {
   kind: "console" | "exception" | "request";
@@ -38,22 +50,41 @@ export interface BrowserLogEntry {
   url?: string;
 }
 
+interface WindowBounds {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  windowState?: string;
+}
+
 interface Page {
   sessionId: string;
-  view: WebContentsView;
-  logs: BrowserLogEntry[];
-  /** Hosts allowed for this session only ("이번만", or the user typed the address themselves). */
-  allowedOnce: Set<string>;
-  /** The main window while the user is looking at it, else null (on the hidden host). */
-  shownIn: BrowserWindow | null;
-  documentStatus: number | null;
+  pipe: CdpPipe;
+  targetId: string;
+  /** The CDP session attached to the page's target. */
+  cdp: string;
+  windowId: number;
+  url: string;
+  title: string;
   loading: boolean;
-  /** Why the agent asked the user to look, until they open the pane. */
+  /** The window is in front of the user (not off-screen, not minimised). */
+  visible: boolean;
+  /** Where the window was when the user last had it out. */
+  shownBounds: WindowBounds | null;
+  logs: BrowserLogEntry[];
+  /** Hosts allowed for this session only ("이번만"). */
+  allowedOnce: Set<string>;
+  documentStatus: number | null;
+  /** Why the agent asked the user to look, until they bring the window out. */
   showReason: string | null;
-  /** Serialises attach/enable so two tool calls cannot both set the debugger up. */
-  debuggerReady: Promise<void> | null;
-  /** A navigation a guard stopped to ask the user about; resolves to why it failed, or null. */
-  detour: Promise<string | null> | null;
+  /** Requests held while the user is asked. Their wait is not the page's, so time limits pause. */
+  asking: number;
+  /** Navigations still being decided or carried out on the user's answer; tool calls wait on them. */
+  pending: Set<Promise<unknown>>;
+  /** Why the guard last cut a navigation, for the load that was waiting on it. */
+  blockReason: string | null;
+  idleWaiters: Array<() => void>;
   requests: Map<string, string>;
 }
 
@@ -65,8 +96,18 @@ interface PendingApproval {
   timer: NodeJS.Timeout;
 }
 
+interface Popup {
+  opener: Page;
+  targetId: string;
+  timer: NodeJS.Timeout;
+}
+
+export type SessionChrome = Pick<ChromeHost, "mode" | "browser" | "connect" | "openLogin" | "stop" | "clearProfile">;
+
 export interface AgentBrowserOptions {
-  getMainWindow(): BrowserWindow | null;
+  chrome: SessionChrome;
+  /** Which browser would be used, for the settings page. Null: none found. */
+  browserKind(): BrowserKind | null;
   /** The session's working directory — the folder whose files it may open. Null for an unknown session. */
   cwdOf(sessionId: string): string | null;
   enabled(): boolean;
@@ -84,12 +125,22 @@ class BrowserError extends Error {}
 
 const safeName = (value: string) => value.replace(/[^A-Za-z0-9_-]/g, "_");
 const cap = (text: string, limit = MAX_RESULT_CHARS) => (text.length > limit ? `${text.slice(0, limit)}… (${text.length - limit}자 잘림)` : text);
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export class AgentBrowser {
   private readonly pages = new Map<string, Page>();
+  private readonly byCdp = new Map<string, Page>();
+  private readonly opening = new Map<string, Promise<Page>>();
   private readonly approvals = new Map<string, PendingApproval>();
-  private host: BaseWindow | null = null;
-  private profileReady = false;
+  private readonly popups = new Map<string, Popup>();
+  /** The pipe whose events are wired up, and the one-time setup sent over it. */
+  private wired: { pipe: CdpPipe; ready: Promise<void> } | null = null;
+  /** Windows being created right now. A new tab with no opener is ours only while this is above zero. */
+  private creating = 0;
+  private readonly unclaimed = new Map<string, string>();
+  private readonly claimWaiters = new Map<string, (cdp: string) => void>();
+  private windowCheck: NodeJS.Timeout | null = null;
 
   constructor(private readonly options: AgentBrowserOptions) {}
 
@@ -100,13 +151,14 @@ export class AgentBrowser {
     const page = await this.pageFor(sessionId);
     await this.authorize(page, url);
     const failure = await this.load(page, url);
-    const contents = page.view.webContents;
+    await this.refresh(page);
     return {
-      url: contents.getURL(),
-      title: contents.getTitle(),
+      url: page.url,
+      title: page.title,
       status: page.documentStatus,
       ...(failure ? { loadError: failure } : {}),
       consoleErrors: page.logs.filter((entry) => entry.level === "error").length,
+      ...(isGoogleSignInPrompt(page.url) ? { note: GOOGLE_SIGN_IN_NOTE } : {}),
     };
   }
 
@@ -114,29 +166,29 @@ export class AgentBrowser {
     const page = this.requirePage(sessionId);
     const result = (await this.evaluateValue(page, snapshotExpression(selector))) as { error?: string };
     if (result?.error) throw new BrowserError(result.error);
-    return result;
+    await this.refresh(page);
+    return isGoogleSignInPrompt(page.url) ? { ...result, note: GOOGLE_SIGN_IN_NOTE } : result;
   }
 
   async click(sessionId: string, ref: number) {
-    const page = this.requirePage(sessionId);
+    const page = await this.pageForInput(sessionId);
     const target = (await this.evaluateValue(page, locateExpression(ref))) as { error?: string; x: number; y: number; tag: string; coveredBy?: string };
     if (target.error) throw new BrowserError(target.error);
-    const before = page.view.webContents.getURL();
+    const before = page.url;
     await this.send(page, "Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x, y: target.y });
     for (const type of ["mousePressed", "mouseReleased"]) {
       await this.send(page, "Input.dispatchMouseEvent", { type, x: target.x, y: target.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
     }
     await this.settle(page);
-    const after = page.view.webContents.getURL();
     return {
       clicked: target.tag,
       ...(target.coveredBy ? { coveredBy: target.coveredBy } : {}),
-      ...(after !== before ? { navigatedTo: after } : {}),
+      ...(page.url !== before ? { navigatedTo: page.url } : {}),
     };
   }
 
   async type(sessionId: string, ref: number, text: string, submit: boolean, clear: boolean) {
-    const page = this.requirePage(sessionId);
+    const page = await this.pageForInput(sessionId);
     const focused = (await this.evaluateValue(page, focusForTypingExpression(ref, clear))) as { error?: string };
     if (focused.error) throw new BrowserError(focused.error);
     if (clear && text === "") await this.pressKey(page, "Delete");
@@ -145,18 +197,18 @@ export class AgentBrowser {
       await this.pressKey(page, "Enter");
       await this.settle(page);
     }
-    return { typed: text.length, submitted: submit, url: page.view.webContents.getURL() };
+    return { typed: text.length, submitted: submit, url: page.url };
   }
 
   async key(sessionId: string, combo: string) {
-    const page = this.requirePage(sessionId);
+    const page = await this.pageForInput(sessionId);
     await this.pressKey(page, combo);
     await this.settle(page);
-    return { pressed: combo, url: page.view.webContents.getURL() };
+    return { pressed: combo, url: page.url };
   }
 
   async evaluate(sessionId: string, expression: string) {
-    const page = this.requirePage(sessionId);
+    const page = await this.pageForInput(sessionId);
     const value = await this.evaluateValue(page, expression);
     const text = value === undefined ? "undefined" : JSON.stringify(value, null, 2);
     return { result: cap(text ?? "undefined") };
@@ -166,51 +218,49 @@ export class AgentBrowser {
     const page = this.requirePage(sessionId);
     const entries = page.logs.map((entry) => ({ ...entry, text: cap(entry.text, 2_000) }));
     if (clear) page.logs.length = 0;
-    return { url: page.view.webContents.getURL(), entries };
+    return { url: page.url, entries };
   }
 
   async screenshot(sessionId: string, fullPage: boolean) {
     const page = this.requirePage(sessionId);
+    await this.makeCapturable(page);
     let clip: Record<string, number> | undefined;
     if (fullPage) {
-      const metrics = (await this.send(page, "Page.getLayoutMetrics")) as { cssContentSize: { width: number; height: number } };
+      const metrics = await this.send<{ cssContentSize: { width: number; height: number } }>(page, "Page.getLayoutMetrics");
       clip = { x: 0, y: 0, width: Math.ceil(metrics.cssContentSize.width), height: Math.min(Math.ceil(metrics.cssContentSize.height), 12_000), scale: 1 };
     }
-    const shot = (await this.send(page, "Page.captureScreenshot", {
+    const shot = await this.send<{ data: string }>(page, "Page.captureScreenshot", {
       format: "png",
       ...(clip ? { clip, captureBeyondViewport: true } : {}),
-    })) as { data: string };
+    });
     const directory = path.join(this.options.screenshotDir, safeName(sessionId));
     await fs.mkdir(directory, { recursive: true });
     const file = path.join(directory, `${new Date().toISOString().replace(/[:.]/g, "-")}.png`);
     await fs.writeFile(file, Buffer.from(shot.data, "base64"));
-    return { path: file, url: page.view.webContents.getURL() };
+    return { path: file, url: page.url };
   }
 
   /** The agent asks the user to look: a sign-in, a captcha, something only a person can do. */
   requestShow(sessionId: string, reason: string) {
     const page = this.requirePage(sessionId);
-    if (page.shownIn) return { shown: true, note: "사용자가 이미 브라우저 패널을 보고 있습니다." };
+    if (page.visible) return { shown: true, note: "사용자가 이미 이 세션의 브라우저 창을 보고 있습니다." };
     page.showReason = reason;
     this.options.setChip(sessionId, { key: SHOW_CHIP_KEY, text: `브라우저 확인: ${reason.slice(0, 40)}`, color: "blue" });
     this.publish();
-    return { shown: false, note: "사용자에게 브라우저 패널을 열어 달라고 알렸습니다. 사용자가 처리하고 알려 줄 때까지 기다리세요." };
+    return {
+      shown: false,
+      note: isGoogleSignInPrompt(page.url)
+        ? "사용자에게 구글 로그인이 필요하다고 알렸습니다. 사용자가 로그인 창을 열면 이 브라우저는 닫힙니다. 사용자가 로그인을 마쳤다고 알려 주면 browser_open으로 다시 여세요."
+        : "사용자에게 브라우저 창을 꺼내 달라고 알렸습니다. 사용자가 처리하고 알려 줄 때까지 기다리세요.",
+    };
   }
 
-  /** Closes a session's browser. Its screenshots stay until the session itself is removed. */
+  /** Closes a session's browser window. Sign-ins stay in the profile; screenshots stay until the session is removed. */
   close(sessionId: string): { closed: boolean } {
     const page = this.pages.get(sessionId);
     if (!page) return { closed: false };
-    this.pages.delete(sessionId);
-    for (const approval of [...this.approvals.values()]) {
-      if (approval.sessionId === sessionId) this.settleApproval(approval.id, "deny");
-    }
-    this.options.clearChip(sessionId, SHOW_CHIP_KEY);
-    const parent = page.shownIn ?? this.host;
-    if (parent && !parent.isDestroyed()) parent.contentView.removeChildView(page.view);
-    if (!page.view.webContents.isDestroyed()) page.view.webContents.close();
-    this.releaseHostIfEmpty();
-    this.publish();
+    this.drop(page);
+    page.pipe.send("Target.closeTarget", { targetId: page.targetId }).catch(() => undefined);
     return { closed: true };
   }
 
@@ -220,40 +270,40 @@ export class AgentBrowser {
     await fs.rm(path.join(this.options.screenshotDir, safeName(sessionId)), { recursive: true, force: true }).catch(() => undefined);
   }
 
-  // ── What the user's pane calls ───────────────────────────────────────────────────────────────
+  // ── What the user's side calls ───────────────────────────────────────────────────────────────
 
   state(): AgentBrowserState {
     return {
-      pages: [...this.pages.values()].map((page) => {
-        const contents = page.view.webContents;
-        return {
-          sessionId: page.sessionId,
-          url: contents.getURL(),
-          title: contents.getTitle(),
-          loading: page.loading,
-          canGoBack: contents.navigationHistory.canGoBack(),
-          canGoForward: contents.navigationHistory.canGoForward(),
-          showReason: page.showReason,
-        };
-      }),
+      pages: [...this.pages.values()].map((page) => ({
+        sessionId: page.sessionId,
+        url: page.url,
+        title: page.title,
+        loading: page.loading,
+        visible: page.visible,
+        showReason: page.showReason,
+        needsGoogleSignIn: !page.loading && isGoogleSignInPrompt(page.url),
+      })),
       approvals: [...this.approvals.values()].map(({ id, sessionId, site }) => ({ id, sessionId, site })),
+      loginOpen: this.options.chrome.mode === "login",
+      browser: this.options.browserKind(),
     };
   }
 
-  /** Moves the session's view into the main window at `bounds`. */
-  attach(sessionId: string, bounds: AgentBrowserBounds): void {
+  /** Brings the session's window in front of the user, or sends it back off-screen. */
+  async toggleWindow(sessionId: string): Promise<void> {
     const page = this.pages.get(sessionId);
-    const window = this.options.getMainWindow();
-    if (!page || !window) return;
-    if (page.shownIn !== window) {
-      const from = page.shownIn ?? this.host;
-      if (from && !from.isDestroyed()) from.contentView.removeChildView(page.view);
-      window.contentView.addChildView(page.view);
-      page.shownIn = window;
-      // On screen the page follows the pane's real size.
-      void this.send(page, "Emulation.clearDeviceMetricsOverride").catch(() => undefined);
+    if (!page) return;
+    if (page.visible) {
+      await this.hideWindow(page);
+      return;
     }
-    this.setBounds(sessionId, bounds);
+    const current = await this.windowBounds(page);
+    if (current.windowState && current.windowState !== "normal") await this.setWindowBounds(page, { windowState: "normal" });
+    await this.setWindowBounds(page, page.shownBounds ?? SHOWN_BOUNDS);
+    // In front of a person the page follows the window's real size.
+    await this.send(page, "Emulation.clearDeviceMetricsOverride").catch(() => undefined);
+    await this.send(page, "Page.bringToFront").catch(() => undefined);
+    page.visible = true;
     if (page.showReason !== null) {
       page.showReason = null;
       this.options.clearChip(sessionId, SHOW_CHIP_KEY);
@@ -261,65 +311,43 @@ export class AgentBrowser {
     this.publish();
   }
 
-  setBounds(sessionId: string, bounds: AgentBrowserBounds): void {
-    const page = this.pages.get(sessionId);
-    if (!page?.shownIn) return;
-    page.view.setBounds({
-      x: Math.round(bounds.x),
-      y: Math.round(bounds.y),
-      width: Math.max(0, Math.round(bounds.width)),
-      height: Math.max(0, Math.round(bounds.height)),
-    });
-  }
-
-  /** Back to the hidden window; the page keeps running for the agent. */
-  detach(sessionId: string): void {
-    const page = this.pages.get(sessionId);
-    if (!page?.shownIn) return;
-    if (!page.shownIn.isDestroyed()) page.shownIn.contentView.removeChildView(page.view);
-    page.shownIn = null;
-    this.hide(page);
-    void this.send(page, "Emulation.setDeviceMetricsOverride", { ...HIDDEN_VIEWPORT, deviceScaleFactor: 1, mobile: false }).catch(() => undefined);
+  /**
+   * Opens the sign-in window: the same profile with no debugger attached. Every session's window
+   * closes first, because one profile runs in one Chrome.
+   */
+  async openLogin(): Promise<void> {
+    await this.options.chrome.openLogin(LOGIN_START_URL);
     this.publish();
-  }
-
-  /** The user typed an address. It is their own call, so the host is allowed for this session. */
-  async navigateByUser(sessionId: string, rawUrl: string): Promise<void> {
-    const page = this.requirePage(sessionId);
-    const url = normalizeUrl(rawUrl);
-    const verdict = this.classify(page, url);
-    if (verdict.kind === "blocked") throw new BrowserError(verdict.reason);
-    if (verdict.kind === "ask") page.allowedOnce.add(verdict.site);
-    void this.load(page, url);
-  }
-
-  back(sessionId: string): void {
-    this.pages.get(sessionId)?.view.webContents.navigationHistory.goBack();
-  }
-
-  forward(sessionId: string): void {
-    this.pages.get(sessionId)?.view.webContents.navigationHistory.goForward();
-  }
-
-  reload(sessionId: string): void {
-    this.pages.get(sessionId)?.view.webContents.reload();
   }
 
   answerApproval(id: string, answer: AgentBrowserApprovalAnswer): void {
     this.settleApproval(id, answer);
   }
 
-  /** Signs every session out: cookies, storage and cache of the shared profile. */
+  /** Signs every session out: closes Chrome and deletes its profile. */
   async clearData(): Promise<void> {
-    const profile = electronSession.fromPartition(AGENT_BROWSER_PARTITION);
-    await profile.clearStorageData();
-    await profile.clearCache();
+    await this.options.chrome.clearProfile();
   }
 
-  dispose(): void {
-    for (const sessionId of [...this.pages.keys()]) this.close(sessionId);
-    if (this.host && !this.host.isDestroyed()) this.host.destroy();
-    this.host = null;
+  /** Chrome stopped being driven — it crashed, was updated, or we closed it. Every window went with it. */
+  drivingLost(): void {
+    this.wired = null;
+    for (const popup of this.popups.values()) clearTimeout(popup.timer);
+    this.popups.clear();
+    this.unclaimed.clear();
+    for (const page of [...this.pages.values()]) this.drop(page);
+    this.publish();
+  }
+
+  /** The host switched between driving, the sign-in window, and stopped. */
+  modeChanged(): void {
+    this.publish();
+  }
+
+  async dispose(): Promise<void> {
+    for (const page of [...this.pages.values()]) this.drop(page);
+    this.stopWindowCheck();
+    await this.options.chrome.stop();
   }
 
   // ── Pages ────────────────────────────────────────────────────────────────────────────────────
@@ -330,147 +358,313 @@ export class AgentBrowser {
     return page;
   }
 
-  private prepareProfile(): void {
-    if (this.profileReady) return;
-    this.profileReady = true;
-    const profile = electronSession.fromPartition(AGENT_BROWSER_PARTITION);
-    // Sites sniff the app's name out of the default agent string and serve a degraded page, or none.
-    profile.setUserAgent(profile.getUserAgent().replace(/ (?:Electron|multi-cli-work)\/\S+/gi, ""));
-    profile.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
-    profile.setPermissionCheckHandler(() => false);
-    profile.on("will-download", (event) => event.preventDefault());
+  /** The page, for a tool that acts on it. Refused on Google's sign-in screen: that is the user's to fill in. */
+  private async pageForInput(sessionId: string): Promise<Page> {
+    const page = this.requirePage(sessionId);
+    await this.refresh(page);
+    if (isGoogleSignInPrompt(page.url)) throw new BrowserError(GOOGLE_SIGN_IN_NOTE);
+    return page;
   }
 
-  private async pageFor(sessionId: string): Promise<Page> {
-    if (!this.options.enabled()) throw new BrowserError("인앱 브라우저가 설정에서 꺼져 있습니다.");
+  private pageFor(sessionId: string): Promise<Page> {
+    if (!this.options.enabled()) return Promise.reject(new BrowserError("세션 브라우저가 설정에서 꺼져 있습니다."));
     const existing = this.pages.get(sessionId);
-    if (existing) return existing;
-    if (this.options.cwdOf(sessionId) === null) throw new BrowserError(`알 수 없는 세션: ${sessionId}`);
-    this.prepareProfile();
-    const view = new WebContentsView({
-      webPreferences: {
-        sandbox: true,
-        contextIsolation: true,
-        nodeIntegration: false,
-        partition: AGENT_BROWSER_PARTITION,
-        // A hidden page must keep its timers and animation frames, or it never finishes rendering.
-        backgroundThrottling: false,
-      },
-    });
-    view.setBackgroundColor("#ffffff");
+    if (existing) return Promise.resolve(existing);
+    if (this.options.cwdOf(sessionId) === null) return Promise.reject(new BrowserError(`알 수 없는 세션: ${sessionId}`));
+    let opening = this.opening.get(sessionId);
+    if (!opening) {
+      opening = this.createPage(sessionId).finally(() => this.opening.delete(sessionId));
+      this.opening.set(sessionId, opening);
+    }
+    return opening;
+  }
+
+  private async connection(): Promise<CdpPipe> {
+    const pipe = await this.options.chrome.connect();
+    if (this.wired?.pipe !== pipe) {
+      pipe.on((event) => this.onEvent(pipe, event));
+      const ready = (async () => {
+        await pipe.send("Target.setDiscoverTargets", { discover: true }, undefined, COMMAND_TIMEOUT_MS);
+        // Every new tab stops before its first request, so a popup cannot slip past the site rules.
+        await pipe.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, undefined, COMMAND_TIMEOUT_MS);
+        await pipe.send("Browser.setDownloadBehavior", { behavior: "deny" }, undefined, COMMAND_TIMEOUT_MS);
+      })();
+      this.wired = { pipe, ready };
+    }
+    await this.wired.ready;
+    return pipe;
+  }
+
+  private async createPage(sessionId: string): Promise<Page> {
+    const pipe = await this.connection();
+    let targetId: string;
+    let cdp: string;
+    this.creating += 1;
+    try {
+      // Born off-screen and in the background: the window the user is typing in keeps the focus.
+      ({ targetId } = await pipe.send<{ targetId: string }>(
+        "Target.createTarget",
+        { url: "about:blank", newWindow: true, background: true, ...OFFSCREEN_BOUNDS },
+        undefined,
+        COMMAND_TIMEOUT_MS,
+      ));
+      cdp = await this.claim(targetId);
+    } finally {
+      this.creating -= 1;
+      if (this.creating === 0) {
+        for (const session of this.unclaimed.values()) this.release(pipe, session);
+        this.unclaimed.clear();
+      }
+    }
     const page: Page = {
       sessionId,
-      view,
+      pipe,
+      targetId,
+      cdp,
+      windowId: 0,
+      url: "about:blank",
+      title: "",
+      loading: false,
+      visible: false,
+      shownBounds: null,
       logs: [],
       allowedOnce: new Set(),
-      shownIn: null,
       documentStatus: null,
-      loading: false,
       showReason: null,
-      debuggerReady: null,
-      detour: null,
+      asking: 0,
+      pending: new Set(),
+      blockReason: null,
+      idleWaiters: [],
       requests: new Map(),
     };
     this.pages.set(sessionId, page);
-    this.hide(page);
-    this.wire(page);
+    this.byCdp.set(cdp, page);
     try {
-      // A debugger command sent before the first load never answers.
-      await view.webContents.loadURL("about:blank");
-      await this.ensureDebugger(page);
+      // The guard goes in while the tab is still held; only then may it run.
+      await this.send(page, "Fetch.enable", DOCUMENT_REQUESTS);
+      this.send(page, "Runtime.runIfWaitingForDebugger").catch(() => undefined);
+      await this.send(page, "Page.enable");
+      await this.send(page, "Runtime.enable");
+      await this.send(page, "Network.enable");
+      await this.send(page, "Emulation.setFocusEmulationEnabled", { enabled: true });
+      await this.send(page, "Emulation.setDeviceMetricsOverride", { ...HIDDEN_VIEWPORT, deviceScaleFactor: 1, mobile: false });
+      page.windowId = (await pipe.send<{ windowId: number }>("Browser.getWindowForTarget", { targetId }, undefined, COMMAND_TIMEOUT_MS)).windowId;
     } catch (error) {
       this.close(sessionId);
-      throw error;
+      throw this.translate(error);
     }
+    this.startWindowCheck();
     this.publish();
     return page;
   }
 
-  private hide(page: Page): void {
-    if (!this.host || this.host.isDestroyed()) {
-      this.host = new BaseWindow({ show: false, width: HIDDEN_VIEWPORT.width, height: HIDDEN_VIEWPORT.height, skipTaskbar: true, focusable: false });
+  /** The CDP session auto-attached to a tab we created. */
+  private claim(targetId: string): Promise<string> {
+    const ready = this.unclaimed.get(targetId);
+    if (ready) {
+      this.unclaimed.delete(targetId);
+      return Promise.resolve(ready);
     }
-    this.host.contentView.addChildView(page.view);
-    page.view.setBounds({ x: 0, y: 0, ...HIDDEN_VIEWPORT });
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.claimWaiters.delete(targetId);
+        reject(new BrowserError("새 브라우저 창에 연결하지 못했습니다. 다시 시도하세요."));
+      }, COMMAND_TIMEOUT_MS);
+      this.claimWaiters.set(targetId, (cdp) => {
+        clearTimeout(timer);
+        this.claimWaiters.delete(targetId);
+        resolve(cdp);
+      });
+    });
   }
 
-  private releaseHostIfEmpty(): void {
-    if (this.pages.size > 0 || !this.host) return;
-    if (!this.host.isDestroyed()) this.host.destroy();
-    this.host = null;
+  /** Lets a tab that is not ours run, and stops listening to it. */
+  private release(pipe: CdpPipe, session: string): void {
+    pipe.send("Runtime.runIfWaitingForDebugger", {}, session).catch(() => undefined);
+    pipe.send("Target.detachFromTarget", { sessionId: session }).catch(() => undefined);
   }
 
-  private wire(page: Page): void {
-    const contents = page.view.webContents;
-    const guard = (event: { preventDefault(): void }, url: string) => {
-      const verdict = this.classify(page, url);
-      if (verdict.kind === "free") return;
-      event.preventDefault();
-      if (verdict.kind === "blocked") {
-        this.log(page, { kind: "request", level: "error", text: `이동을 막았습니다 — ${verdict.reason}`, url });
+  /** Forgets a page whose window is gone or going. Does not talk to the browser. */
+  private drop(page: Page): void {
+    if (this.pages.get(page.sessionId) !== page) return;
+    this.pages.delete(page.sessionId);
+    this.byCdp.delete(page.cdp);
+    for (const approval of [...this.approvals.values()]) {
+      if (approval.sessionId === page.sessionId) this.settleApproval(approval.id, "deny");
+    }
+    this.options.clearChip(page.sessionId, SHOW_CHIP_KEY);
+    for (const waiter of page.idleWaiters.splice(0)) waiter();
+    if (this.pages.size === 0) this.stopWindowCheck();
+    this.publish();
+  }
+
+  // ── Events ───────────────────────────────────────────────────────────────────────────────────
+
+  private onEvent(pipe: CdpPipe, event: CdpEvent): void {
+    if (this.wired?.pipe !== pipe) return;
+    const { method, params } = event;
+    if (!event.sessionId) {
+      if (method === "Target.attachedToTarget") this.onAttached(pipe, params);
+      else if (method === "Target.targetDestroyed") {
+        const page = this.pageByTarget(params.targetId);
+        if (page) this.drop(page);
+      } else if (method === "Target.targetInfoChanged") {
+        const page = this.pageByTarget(params.targetInfo?.targetId);
+        if (page) this.noteLocation(page, params.targetInfo);
+      }
+      return;
+    }
+    const page = this.byCdp.get(event.sessionId);
+    if (page) this.onPageEvent(page, method, params);
+    else if (method === "Fetch.requestPaused" && this.popups.has(event.sessionId)) {
+      this.finishPopup(pipe, event.sessionId, params.request?.url ?? null, params.requestId);
+    }
+  }
+
+  private pageByTarget(targetId: unknown): Page | undefined {
+    return [...this.pages.values()].find((page) => page.targetId === targetId);
+  }
+
+  private noteLocation(page: Page, info: { url?: string; title?: string } | undefined): void {
+    if (!info) return;
+    const url = info.url ?? page.url;
+    const title = info.title ?? page.title;
+    if (url === page.url && title === page.title) return;
+    page.url = url;
+    page.title = title;
+    this.publish();
+  }
+
+  private onAttached(pipe: CdpPipe, params: Record<string, any>): void {
+    const info = params.targetInfo ?? {};
+    const session = String(params.sessionId);
+    if (info.type === "page") {
+      const opener = info.openerId ? this.pageByTarget(info.openerId) : undefined;
+      if (opener) {
+        this.adoptPopup(pipe, opener, String(info.targetId), session);
         return;
       }
-      // A link or a redirect to a host the user has not allowed: ask, then go there if they agree.
-      this.detourTo(page, url);
-    };
-    contents.on("will-navigate", (event) => guard(event, event.url));
-    contents.on("will-redirect", (event) => {
-      if (event.isMainFrame) guard(event, event.url);
-    });
-    // One page per session: what would open a window opens here instead, under the same rules.
-    contents.setWindowOpenHandler(({ url }) => {
-      const verdict = this.classify(page, url);
-      if (verdict.kind !== "blocked") this.detourTo(page, url);
-      return { action: "deny" };
-    });
-    contents.on("did-start-navigation", (details) => {
-      if (!details.isMainFrame || details.isSameDocument) return;
-      page.logs.length = 0;
-      page.requests.clear();
-      page.documentStatus = null;
-    });
-    contents.on("did-start-loading", () => {
-      page.loading = true;
-      this.publish();
-    });
-    contents.on("did-stop-loading", () => {
-      page.loading = false;
-      this.publish();
-    });
-    contents.on("did-navigate-in-page", () => this.publish());
-    contents.on("page-title-updated", () => this.publish());
-    contents.on("render-process-gone", (_event, details) => {
-      this.log(page, { kind: "exception", level: "error", text: `페이지 프로세스가 죽었습니다 (${details.reason})` });
-    });
-    contents.debugger.on("message", (_event, method, params) => this.onDebuggerMessage(page, method, params as Record<string, never>));
+      if (!info.openerId && this.creating > 0) {
+        const waiter = this.claimWaiters.get(info.targetId);
+        if (waiter) waiter(session);
+        else this.unclaimed.set(String(info.targetId), session);
+        return;
+      }
+    }
+    // A tab the user opened themselves, a worker, an extension: not ours to watch.
+    this.release(pipe, session);
   }
 
-  private onDebuggerMessage(page: Page, method: string, params: Record<string, any>): void {
-    if (method === "Runtime.consoleAPICalled") {
-      const text = (params.args as Array<{ value?: unknown; description?: string }>)
-        .map((arg) => (arg.value !== undefined ? (typeof arg.value === "string" ? arg.value : JSON.stringify(arg.value)) : (arg.description ?? "")))
-        .join(" ");
-      // Electron's own development-only notice about the page's CSP, not something the page said.
-      if (text.startsWith("%cElectron Security Warning")) return;
-      const level = params.type === "warning" ? "warn" : String(params.type);
-      this.log(page, { kind: "console", level, text });
-    } else if (method === "Runtime.exceptionThrown") {
-      const details = params.exceptionDetails ?? {};
-      const text = details.exception?.description ?? details.text ?? "예외";
-      this.log(page, { kind: "exception", level: "error", text: String(text), ...(details.url ? { url: `${details.url}:${details.lineNumber ?? 0}` } : {}) });
-    } else if (method === "Network.requestWillBeSent") {
-      page.requests.set(params.requestId, `${params.request?.method ?? "GET"} ${params.request?.url ?? ""}`);
-      if (page.requests.size > 2_000) page.requests.delete(page.requests.keys().next().value as string);
-    } else if (method === "Network.responseReceived") {
-      const status = Number(params.response?.status ?? 0);
-      // The first document after a main-frame navigation starts is the page itself; frames follow.
-      if (params.type === "Document" && page.documentStatus === null) page.documentStatus = status;
-      if (status >= 400) {
-        this.log(page, { kind: "request", level: "error", text: `${status} ${page.requests.get(params.requestId) ?? params.response?.url ?? ""}` });
+  /**
+   * One page per session: what a page opens in a new tab is opened in the session's own tab
+   * instead, under the same rules. The new tab is held before its first request, asked where it
+   * was going, and closed.
+   */
+  private adoptPopup(pipe: CdpPipe, opener: Page, targetId: string, session: string): void {
+    const timer = setTimeout(() => this.finishPopup(pipe, session, null, null), POPUP_FIRST_REQUEST_MS);
+    this.popups.set(session, { opener, targetId, timer });
+    pipe
+      .send("Fetch.enable", DOCUMENT_REQUESTS, session, COMMAND_TIMEOUT_MS)
+      .catch(() => undefined)
+      .then(() => pipe.send("Runtime.runIfWaitingForDebugger", {}, session).catch(() => undefined));
+  }
+
+  private finishPopup(pipe: CdpPipe, session: string, url: string | null, requestId: string | null): void {
+    const popup = this.popups.get(session);
+    if (!popup) return;
+    this.popups.delete(session);
+    clearTimeout(popup.timer);
+    if (requestId) pipe.send("Fetch.failRequest", { requestId, errorReason: "Aborted" }, session).catch(() => undefined);
+    pipe.send("Target.closeTarget", { targetId: popup.targetId }).catch(() => undefined);
+    const page = popup.opener;
+    if (!url || this.pages.get(page.sessionId) !== page) return;
+    const verdict = this.classify(page, url);
+    if (verdict.kind === "blocked") {
+      this.log(page, { kind: "request", level: "error", text: `이동을 막았습니다 — ${verdict.reason}`, url });
+      return;
+    }
+    this.track(
+      page,
+      this.authorize(page, url)
+        .then(() => this.load(page, url))
+        .then(
+          (failure) => {
+            if (failure) this.log(page, { kind: "request", level: "error", text: `새 창으로 열려던 주소를 열지 못했습니다 — ${failure}`, url });
+          },
+          (error: unknown) => this.log(page, { kind: "request", level: "error", text: `이동을 막았습니다 — ${messageOf(error)}`, url }),
+        ),
+    );
+  }
+
+  private onPageEvent(page: Page, method: string, params: Record<string, any>): void {
+    switch (method) {
+      case "Fetch.requestPaused":
+        this.onRequestPaused(page, params);
+        break;
+      case "Page.frameStartedLoading":
+        if (params.frameId === page.targetId && !page.loading) {
+          page.loading = true;
+          this.publish();
+        }
+        break;
+      case "Page.frameStoppedLoading":
+        if (params.frameId === page.targetId) {
+          page.loading = false;
+          for (const waiter of page.idleWaiters.splice(0)) waiter();
+          this.publish();
+        }
+        break;
+      case "Page.frameNavigated":
+        if (!params.frame?.parentId) this.noteLocation(page, { url: params.frame?.url });
+        break;
+      case "Page.navigatedWithinDocument":
+        if (params.frameId === page.targetId) this.noteLocation(page, { url: params.url });
+        break;
+      case "Page.javascriptDialogOpening":
+        // Nobody can answer a dialog in a window nobody sees, and the page stays frozen behind it.
+        if (!page.visible) {
+          this.send(page, "Page.handleJavaScriptDialog", { accept: true }).catch(() => undefined);
+          this.log(page, { kind: "console", level: "warn", text: `대화상자를 자동으로 닫았습니다: ${String(params.message ?? "")}` });
+        }
+        break;
+      case "Inspector.targetCrashed":
+        this.log(page, { kind: "exception", level: "error", text: "페이지 프로세스가 죽었습니다" });
+        break;
+      case "Runtime.consoleAPICalled": {
+        const text = (params.args as Array<{ value?: unknown; description?: string }>)
+          .map((arg) => (arg.value !== undefined ? (typeof arg.value === "string" ? arg.value : JSON.stringify(arg.value)) : (arg.description ?? "")))
+          .join(" ");
+        this.log(page, { kind: "console", level: params.type === "warning" ? "warn" : String(params.type), text });
+        break;
       }
-    } else if (method === "Network.loadingFailed") {
-      if (params.canceled) return;
-      this.log(page, { kind: "request", level: "error", text: `${params.errorText ?? "실패"} ${page.requests.get(params.requestId) ?? ""}` });
+      case "Runtime.exceptionThrown": {
+        const details = params.exceptionDetails ?? {};
+        const text = details.exception?.description ?? details.text ?? "예외";
+        this.log(page, { kind: "exception", level: "error", text: String(text), ...(details.url ? { url: `${details.url}:${details.lineNumber ?? 0}` } : {}) });
+        break;
+      }
+      case "Network.requestWillBeSent":
+        // A new main-frame document: what the last one logged no longer describes the page.
+        if (params.type === "Document" && params.frameId === page.targetId && params.requestId === params.loaderId && !params.redirectResponse) {
+          page.logs.length = 0;
+          page.requests.clear();
+          page.documentStatus = null;
+        }
+        page.requests.set(params.requestId, `${params.request?.method ?? "GET"} ${params.request?.url ?? ""}`);
+        if (page.requests.size > 2_000) page.requests.delete(page.requests.keys().next().value as string);
+        break;
+      case "Network.responseReceived": {
+        const status = Number(params.response?.status ?? 0);
+        // The first document after a main-frame navigation starts is the page itself; frames follow.
+        if (params.type === "Document" && page.documentStatus === null) page.documentStatus = status;
+        if (status >= 400) {
+          this.log(page, { kind: "request", level: "error", text: `${status} ${page.requests.get(params.requestId) ?? params.response?.url ?? ""}` });
+        }
+        break;
+      }
+      case "Network.loadingFailed":
+        if (!params.canceled) this.log(page, { kind: "request", level: "error", text: `${params.errorText ?? "실패"} ${page.requests.get(params.requestId) ?? ""}` });
+        break;
     }
   }
 
@@ -484,6 +678,46 @@ export class AgentBrowser {
   private classify(page: Page, url: string) {
     const cwd = this.options.cwdOf(page.sessionId);
     return classifyUrl(url, { roots: cwd ? [cwd] : [], allowedSites: [...this.options.allowedSites(), ...page.allowedOnce] });
+  }
+
+  /**
+   * A document request is held here before it leaves. Links, redirects, scripts and an address the
+   * user typed in the window all arrive the same way, and are judged the same way.
+   */
+  private onRequestPaused(page: Page, params: Record<string, any>): void {
+    const requestId = String(params.requestId);
+    const url = String(params.request?.url ?? "");
+    const pass = () => this.send(page, "Fetch.continueRequest", { requestId }).catch(() => undefined);
+    const cut = (reason: string) => {
+      page.blockReason = reason;
+      this.log(page, { kind: "request", level: "error", text: `이동을 막았습니다 — ${reason}`, url });
+      // Aborted leaves the page where it was; other reasons replace it with Chrome's error page.
+      return this.send(page, "Fetch.failRequest", { requestId, errorReason: "Aborted" }).catch(() => undefined);
+    };
+    // Only the page itself is judged; its frames load as they would anywhere.
+    if (params.frameId !== page.targetId) {
+      void pass();
+      return;
+    }
+    const verdict = this.classify(page, url);
+    if (verdict.kind === "free") void pass();
+    else if (verdict.kind === "blocked") void cut(verdict.reason);
+    else {
+      page.asking += 1;
+      this.track(
+        page,
+        this.authorize(page, url)
+          .then(pass, (error: unknown) => cut(messageOf(error)))
+          .finally(() => {
+            page.asking -= 1;
+          }),
+      );
+    }
+  }
+
+  private track(page: Page, work: Promise<unknown>): void {
+    page.pending.add(work);
+    void work.finally(() => page.pending.delete(work));
   }
 
   /** Resolves when `url` may be loaded; throws with the reason when it may not. */
@@ -507,7 +741,7 @@ export class AgentBrowser {
       const id = this.options.idFactory();
       const timer = setTimeout(() => this.settleApproval(id, "deny"), APPROVAL_TIMEOUT_MS);
       this.approvals.set(id, { id, sessionId, site, waiters: [resolve], timer });
-      this.options.setChip(sessionId, { key: `browser-ask`, text: `사이트 승인 대기: ${site}`, color: "amber" });
+      this.options.setChip(sessionId, { key: ASK_CHIP_KEY, text: `사이트 승인 대기: ${site}`, color: "amber" });
       this.publish();
     });
   }
@@ -518,7 +752,7 @@ export class AgentBrowser {
     this.approvals.delete(id);
     clearTimeout(approval.timer);
     if (![...this.approvals.values()].some((other) => other.sessionId === approval.sessionId)) {
-      this.options.clearChip(approval.sessionId, "browser-ask");
+      this.options.clearChip(approval.sessionId, ASK_CHIP_KEY);
     }
     for (const waiter of approval.waiters) waiter(answer);
     this.publish();
@@ -526,103 +760,78 @@ export class AgentBrowser {
 
   // ── Driving the page ─────────────────────────────────────────────────────────────────────────
 
-  /** Goes to `url` once the user has allowed it. Tool calls in flight wait on `page.detour`. */
-  private detourTo(page: Page, url: string): void {
-    const detour: Promise<string | null> = this.authorize(page, url)
-      .then(() => this.load(page, url))
-      .catch((error: unknown) => {
-        const reason = error instanceof Error ? error.message : String(error);
-        this.log(page, { kind: "request", level: "error", text: `이동을 막았습니다 — ${reason}`, url });
-        return reason;
-      })
-      .finally(() => {
-        if (page.detour === detour) page.detour = null;
-      });
-    page.detour = detour;
-  }
-
   /** Loads `url` and waits for it. Returns why it failed, or null. */
   private async load(page: Page, url: string): Promise<string | null> {
-    const contents = page.view.webContents;
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      await Promise.race([
-        contents.loadURL(url).catch(async (error: unknown) => {
-          // A guard stopped a redirect to ask the user; what it led to is the outcome of this load.
-          if (!page.detour) throw error;
-          const failure = await page.detour;
-          if (failure) throw new Error(failure);
-        }),
-        new Promise<never>((_resolve, reject) => {
-          // While the user is being asked about a redirect, the wait is theirs, not the page's.
-          timer = setTimeout(() => {
-            if (!page.detour) reject(new Error(`${LOAD_TIMEOUT_MS / 1000}초 안에 다 열리지 않았습니다(계속 여는 중일 수 있음)`));
-          }, LOAD_TIMEOUT_MS);
-        }),
-      ]);
+    page.blockReason = null;
+    page.documentStatus = null;
+    let stopClock = () => {};
+    const tooSlow = new Promise<string>((resolve) => {
+      let waited = 0;
+      const tick = 250;
+      // While the user is being asked about a redirect, the wait is theirs, not the page's.
+      const clock = setInterval(() => {
+        if (page.asking > 0) return;
+        waited += tick;
+        if (waited >= LOAD_TIMEOUT_MS) resolve(`${LOAD_TIMEOUT_MS / 1000}초 안에 다 열리지 않았습니다(계속 여는 중일 수 있음)`);
+      }, tick);
+      stopClock = () => clearInterval(clock);
+    });
+    const loaded = (async (): Promise<string | null> => {
+      // No time limit of its own: the reply waits for whatever the guard is holding.
+      const result = await this.send<{ errorText?: string }>(page, "Page.navigate", { url }, 0);
+      if (result.errorText) return page.blockReason ?? result.errorText;
+      await this.idle(page);
       return null;
-    } catch (error) {
-      return error instanceof Error ? error.message : String(error);
+    })().catch((error: unknown) => messageOf(error));
+    try {
+      return await Promise.race([loaded, tooSlow]);
     } finally {
-      clearTimeout(timer);
+      stopClock();
     }
+  }
+
+  private idle(page: Page): Promise<void> {
+    if (!page.loading || this.pages.get(page.sessionId) !== page) return Promise.resolve();
+    return new Promise((resolve) => page.idleWaiters.push(resolve));
   }
 
   /** Gives a click or a key press time to start a navigation, then waits for the page to stop loading. */
   private async settle(page: Page): Promise<void> {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    if (page.detour) await page.detour;
-    const deadline = Date.now() + 10_000;
-    while (page.loading && Date.now() < deadline && this.pages.get(page.sessionId) === page) {
-      await new Promise((resolve) => setTimeout(resolve, 100));
+    await sleep(250);
+    while (page.pending.size > 0) await Promise.allSettled([...page.pending]);
+    await Promise.race([this.idle(page), sleep(10_000)]);
+    await this.refresh(page);
+  }
+
+  /** Reads where the page is now. Asked of the browser, not the page, so it answers even when the page hangs. */
+  private async refresh(page: Page): Promise<void> {
+    try {
+      const { targetInfo } = await page.pipe.send<{ targetInfo: { url?: string; title?: string } }>("Target.getTargetInfo", { targetId: page.targetId }, undefined, 5_000);
+      this.noteLocation(page, targetInfo);
+    } catch {
+      // Keep what the events last said.
     }
   }
 
-  private ensureDebugger(page: Page): Promise<void> {
-    const contents = page.view.webContents;
-    if (contents.debugger.isAttached() && page.debuggerReady) return page.debuggerReady;
-    page.debuggerReady = (async () => {
-      if (!contents.debugger.isAttached()) contents.debugger.attach("1.3");
-      await contents.debugger.sendCommand("Runtime.enable");
-      await contents.debugger.sendCommand("Network.enable");
-      await contents.debugger.sendCommand("Page.enable");
-      await contents.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
-      if (!page.shownIn) {
-        await contents.debugger.sendCommand("Emulation.setDeviceMetricsOverride", { ...HIDDEN_VIEWPORT, deviceScaleFactor: 1, mobile: false });
-      }
-    })();
-    page.debuggerReady.catch(() => {
-      page.debuggerReady = null;
-    });
-    return page.debuggerReady;
+  private translate(error: unknown): Error {
+    if (error instanceof CdpClosedError) return new BrowserError(CLOSED_MESSAGE);
+    return error instanceof Error ? error : new Error(String(error));
   }
 
-  private async send(page: Page, method: string, params?: Record<string, unknown>): Promise<unknown> {
-    await this.ensureDebugger(page);
-    let timer: NodeJS.Timeout | undefined;
+  /** `timeoutMs` 0 waits for as long as the browser takes. */
+  private async send<T = unknown>(page: Page, method: string, params: Record<string, unknown> = {}, timeoutMs = COMMAND_TIMEOUT_MS): Promise<T> {
     try {
-      return await Promise.race([
-        page.view.webContents.debugger.sendCommand(method, params),
-        new Promise<never>((_resolve, reject) => {
-          timer = setTimeout(
-            () => reject(new BrowserError(`페이지가 ${COMMAND_TIMEOUT_MS / 1000}초 동안 응답하지 않았습니다(${method}). browser_open으로 다시 열어 보세요.`)),
-            COMMAND_TIMEOUT_MS,
-          );
-        }),
-      ]);
-    } finally {
-      clearTimeout(timer);
+      return await page.pipe.send<T>(method, params, page.cdp, timeoutMs || undefined);
+    } catch (error) {
+      throw this.translate(error);
     }
   }
 
   private async evaluateValue(page: Page, expression: string): Promise<unknown> {
-    const response = (await this.send(page, "Runtime.evaluate", {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-      userGesture: true,
-      timeout: EVAL_TIMEOUT_MS,
-    })) as { result?: { value?: unknown; description?: string; type?: string }; exceptionDetails?: { text?: string; exception?: { description?: string } } };
+    const response = await this.send<{
+      result?: { value?: unknown; description?: string; type?: string };
+      exceptionDetails?: { text?: string; exception?: { description?: string } };
+    }>(page, "Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true, userGesture: true, timeout: EVAL_TIMEOUT_MS });
     if (response.exceptionDetails) {
       throw new BrowserError(cap(response.exceptionDetails.exception?.description ?? response.exceptionDetails.text ?? "스크립트 오류", 4_000));
     }
@@ -632,25 +841,68 @@ export class AgentBrowser {
   }
 
   private async pressKey(page: Page, combo: string): Promise<void> {
-    const parts = combo.split("+").map((part) => part.trim()).filter(Boolean);
-    const keyCode = parts.pop();
-    if (!keyCode) throw new BrowserError("누를 키가 비어 있습니다.");
-    const modifiers = parts.map((part) => part.toLowerCase()).map((part) => (part === "ctrl" ? "control" : part === "cmd" || part === "super" ? "meta" : part));
-    for (const modifier of modifiers) {
-      if (!["control", "shift", "alt", "meta"].includes(modifier)) throw new BrowserError(`알 수 없는 조합 키: ${modifier}`);
-    }
-    const contents: WebContents = page.view.webContents;
-    const input = { keyCode, modifiers: modifiers as Array<"control" | "shift" | "alt" | "meta"> };
+    let events;
     try {
-      contents.sendInputEvent({ type: "keyDown", ...input });
-      // Text keys and Enter act on the character event (typing, implicit form submission).
-      if (modifiers.every((modifier) => modifier === "shift") && (keyCode.length === 1 || keyCode === "Enter")) {
-        contents.sendInputEvent({ type: "char", ...input, keyCode: keyCode === "Enter" ? "\r" : keyCode });
-      }
-      contents.sendInputEvent({ type: "keyUp", ...input });
+      events = keyEvents(combo);
     } catch (error) {
-      throw new BrowserError(`키를 누를 수 없습니다: ${combo} (${error instanceof Error ? error.message : String(error)})`);
+      throw new BrowserError(messageOf(error));
     }
+    for (const event of events) await this.send(page, "Input.dispatchKeyEvent", { ...event });
+  }
+
+  // ── The window ───────────────────────────────────────────────────────────────────────────────
+
+  private async windowBounds(page: Page): Promise<WindowBounds> {
+    const { bounds } = await page.pipe.send<{ bounds: WindowBounds }>("Browser.getWindowForTarget", { targetId: page.targetId }, undefined, COMMAND_TIMEOUT_MS);
+    return bounds;
+  }
+
+  private async setWindowBounds(page: Page, bounds: Partial<WindowBounds>): Promise<void> {
+    await page.pipe.send("Browser.setWindowBounds", { windowId: page.windowId, bounds }, undefined, COMMAND_TIMEOUT_MS);
+  }
+
+  private async hideWindow(page: Page): Promise<void> {
+    const current = await this.windowBounds(page);
+    if (current.windowState && current.windowState !== "normal") await this.setWindowBounds(page, { windowState: "normal" });
+    else if (current.left > OFFSCREEN_BOUNDS.left / 2) page.shownBounds = { left: current.left, top: current.top, width: current.width, height: current.height };
+    await this.setWindowBounds(page, OFFSCREEN_BOUNDS);
+    await this.becomeHidden(page);
+  }
+
+  private async becomeHidden(page: Page): Promise<void> {
+    page.visible = false;
+    await this.send(page, "Emulation.setDeviceMetricsOverride", { ...HIDDEN_VIEWPORT, deviceScaleFactor: 1, mobile: false }).catch(() => undefined);
+    this.publish();
+  }
+
+  /** A minimised window paints nothing. Restoring it takes the focus for a moment; a screenshot is worth that. */
+  private async makeCapturable(page: Page): Promise<void> {
+    if (page.visible) return;
+    const current = await this.windowBounds(page).catch(() => null);
+    if (current?.windowState !== "minimized") return;
+    await this.setWindowBounds(page, { windowState: "normal" });
+    await this.setWindowBounds(page, OFFSCREEN_BOUNDS);
+  }
+
+  /** The user can minimise a window they had out; from then on nobody is looking at it. */
+  private startWindowCheck(): void {
+    if (this.windowCheck) return;
+    this.windowCheck = setInterval(() => {
+      for (const page of this.pages.values()) {
+        if (!page.visible) continue;
+        void this.windowBounds(page)
+          .then((bounds) => {
+            if (bounds.windowState === "minimized" && page.visible) return this.becomeHidden(page);
+          })
+          .catch(() => undefined);
+      }
+    }, WINDOW_CHECK_MS);
+    this.windowCheck.unref?.();
+  }
+
+  private stopWindowCheck(): void {
+    if (this.windowCheck) clearInterval(this.windowCheck);
+    this.windowCheck = null;
   }
 
   private publish(): void {

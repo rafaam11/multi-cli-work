@@ -1,0 +1,174 @@
+// @vitest-environment node
+
+// Drives a real Chrome on a throwaway profile against local pages. Opt-in, because it opens a
+// browser: MCW_REAL_CHROME=1 npx vitest run src/main/browser/real-chrome.test.ts --pool=threads
+
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import http from "node:http";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { AgentBrowserState } from "../../shared/agent-browser-types";
+import { AgentBrowser } from "./agent-browser";
+import { ChromeHost } from "./chrome-host";
+import { locateBrowser } from "./chrome-locator";
+
+const located = locateBrowser({ override: "", env: process.env, platform: process.platform, exists: fs.existsSync });
+const enabled = process.env.MCW_REAL_CHROME === "1" && located !== null;
+
+const html = (title: string, body: string) => `<!doctype html><meta charset="utf-8"><title>${title}</title><body>${body}</body>`;
+
+describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "mcw-real-chrome-"));
+  const sites: string[] = [];
+  const states: AgentBrowserState[] = [];
+  const hits: string[] = [];
+  let server: http.Server;
+  let port = 0;
+  let host: ChromeHost;
+  let browser: AgentBrowser;
+  let ids = 0;
+
+  beforeAll(async () => {
+    server = http.createServer((request, response) => {
+      const url = request.url ?? "/";
+      hits.push(`${request.headers.host}${url}`);
+      if (url === "/redirect") {
+        response.writeHead(302, { location: `http://127.0.0.2:${port}/outside` });
+        response.end();
+        return;
+      }
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      if (url === "/") {
+        response.end(
+          html(
+            "Dev page",
+            `<h1>Orders</h1><button id="go">눌러 보기</button><input id="name" placeholder="이름"><p id="out"></p>
+             <a href="/second" target="_blank">새 창 링크</a>
+             <script>
+               document.getElementById("go").addEventListener("click", (e) => { document.getElementById("out").textContent = "trusted:" + e.isTrusted; console.error("clicked"); });
+               document.getElementById("name").addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("out").textContent = "entered:" + e.target.value; });
+             </script>`,
+          ),
+        );
+      } else response.end(html(url.slice(1) || "page", `<h1>${url}</h1>`));
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    port = (server.address() as { port: number }).port;
+    host = new ChromeHost({
+      locate: () => located,
+      profileRoot: path.join(root, "profile"),
+      spawn,
+      onModeChanged: () => browser.modeChanged(),
+      onDrivingLost: () => browser.drivingLost(),
+    });
+    browser = new AgentBrowser({
+      chrome: host,
+      browserKind: () => located!.kind,
+      cwdOf: () => root,
+      enabled: () => true,
+      allowedSites: () => sites,
+      allowSite: async (site) => void sites.push(site),
+      screenshotDir: path.join(root, "shots"),
+      setChip: () => {},
+      clearChip: () => {},
+      publish: (state) => void states.push(state),
+      idFactory: () => `approval-${++ids}`,
+    });
+  });
+
+  afterAll(async () => {
+    await browser.dispose();
+    server.close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  });
+
+  const refOf = (outline: string, text: string) => Number(/\[(\d+)\]/.exec(outline.split("\n").find((line) => line.includes(text)) ?? "")?.[1] ?? -1);
+  const waitFor = async (check: () => boolean, ms = 8_000) => {
+    const end = Date.now() + ms;
+    while (!check() && Date.now() < end) await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(check()).toBe(true);
+  };
+
+  it("opens, reads, clicks, types, logs and captures a page in a window nobody sees", async () => {
+    const opened = await browser.open("s1", `127.0.0.1:${port}`);
+    expect(opened).toMatchObject({ url: `http://127.0.0.1:${port}/`, title: "Dev page", status: 200 });
+    expect(browser.state().pages[0]).toMatchObject({ visible: false, needsGoogleSignIn: false });
+
+    const snapshot = (await browser.snapshot("s1", null)) as { outline: string };
+    expect(snapshot.outline).toContain("Orders");
+    await browser.click("s1", refOf(snapshot.outline, "눌러 보기"));
+    expect(await browser.evaluate("s1", "document.getElementById('out').textContent")).toEqual({ result: '"trusted:true"' });
+    expect(browser.logs("s1", false).entries).toContainEqual({ kind: "console", level: "error", text: "clicked" });
+
+    await browser.type("s1", refOf(snapshot.outline, "이름"), "홍길동", true, true);
+    expect(await browser.evaluate("s1", "document.getElementById('out').textContent")).toEqual({ result: '"entered:홍길동"' });
+
+    expect(await browser.evaluate("s1", "({ w: innerWidth, h: innerHeight, focus: document.hasFocus() })")).toEqual({
+      result: JSON.stringify({ w: 1280, h: 800, focus: true }, null, 2),
+    });
+    const shot = await browser.screenshot("s1", false);
+    expect(fs.statSync(shot.path).size).toBeGreaterThan(3_000);
+  }, 60_000);
+
+  it("holds a redirect to another host until the user answers, and stays put when they refuse", async () => {
+    hits.length = 0;
+    const refused = browser.open("s1", `http://127.0.0.1:${port}/redirect`);
+    await waitFor(() => browser.state().approvals.length === 1);
+    expect(browser.state().approvals[0]).toMatchObject({ sessionId: "s1", site: "127.0.0.2" });
+    expect(hits.some((hit) => hit.includes("/outside"))).toBe(false);
+    browser.answerApproval(browser.state().approvals[0].id, "deny");
+    expect(await refused).toMatchObject({ url: `http://127.0.0.1:${port}/`, loadError: expect.stringContaining("허용하지 않았습니다") });
+    expect(hits.some((hit) => hit.includes("/outside"))).toBe(false);
+
+    const allowed = browser.open("s1", `http://127.0.0.1:${port}/redirect`);
+    await waitFor(() => browser.state().approvals.length === 1);
+    browser.answerApproval(browser.state().approvals[0].id, "allow");
+    expect(await allowed).toMatchObject({ url: `http://127.0.0.2:${port}/outside`, status: 200 });
+    expect(sites).toEqual(["127.0.0.2"]);
+  }, 60_000);
+
+  it("refuses a file outside the session's folder and opens one inside it", async () => {
+    fs.writeFileSync(path.join(root, "inside.html"), html("Inside", "<h1>inside</h1>"));
+    await expect(browser.open("s1", "file:///C:/Windows/win.ini")).rejects.toThrow("세션 폴더 밖의 파일은 열 수 없습니다.");
+    const opened = await browser.open("s1", `file:///${path.join(root, "inside.html").replace(/\\/g, "/")}`);
+    expect(opened).toMatchObject({ title: "Inside" });
+  }, 60_000);
+
+  it("opens what a page sends to a new tab in the session's own tab", async () => {
+    await browser.open("s1", `http://127.0.0.1:${port}/`);
+    const snapshot = (await browser.snapshot("s1", null)) as { outline: string };
+    await browser.click("s1", refOf(snapshot.outline, "새 창 링크"));
+    await waitFor(() => browser.state().pages[0].url.endsWith("/second"));
+    expect(browser.state().pages).toHaveLength(1);
+  }, 60_000);
+
+  it("dismisses an alert in the hidden window so the page keeps running", async () => {
+    await browser.open("s1", `http://127.0.0.1:${port}/`);
+    await browser.evaluate("s1", "setTimeout(() => { alert('확인'); window.__after = true; }, 0)");
+    await waitFor(() => browser.logs("s1", false).entries.some((entry) => entry.text.includes("대화상자를 자동으로 닫았습니다: 확인")));
+    expect(await browser.evaluate("s1", "window.__after")).toEqual({ result: "true" });
+  }, 60_000);
+
+  it("brings the window out and sends it back, per session", async () => {
+    await browser.open("s2", `http://127.0.0.1:${port}/other`);
+    await browser.toggleWindow("s2");
+    expect(browser.state().pages.map((page) => [page.sessionId, page.visible])).toEqual([
+      ["s1", false],
+      ["s2", true],
+    ]);
+    await browser.toggleWindow("s2");
+    expect(browser.state().pages[1].visible).toBe(false);
+    expect((await browser.evaluate("s2", "innerWidth")).result).toBe("1280");
+    expect(browser.close("s2")).toEqual({ closed: true });
+  }, 60_000);
+
+  it("closes Chrome on dispose and opens it again for the next call", async () => {
+    await browser.dispose();
+    expect(host.mode).toBe("stopped");
+    expect(browser.state().pages).toEqual([]);
+    const opened = await browser.open("s1", `http://127.0.0.1:${port}/again`);
+    expect(opened).toMatchObject({ title: "again" });
+  }, 60_000);
+});

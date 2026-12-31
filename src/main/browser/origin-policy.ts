@@ -24,6 +24,12 @@ export interface UrlPolicyContext {
 }
 
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+/**
+ * Never asked about. Every Google site sends even a signed-in user through this host, and asking
+ * there would put an approval strip in front of each of them. What a session may do on its
+ * sign-in screens is limited elsewhere (`google-signin.ts`).
+ */
+export const ALWAYS_FREE_HOSTS: ReadonlySet<string> = new Set(["accounts.google.com"]);
 
 /** What a person or an agent typed, as a URL: `localhost:3000` and `example.com/a` get a scheme. */
 export function normalizeUrl(input: string): string {
@@ -60,7 +66,7 @@ export function classifyUrl(raw: string, context: UrlPolicyContext): UrlVerdict 
   if (url.href === "about:blank") return { kind: "free" };
   if (url.protocol === "http:" || url.protocol === "https:") {
     if (url.username || url.password) return { kind: "blocked", reason: "주소에 사용자 이름·비밀번호를 넣을 수 없습니다." };
-    if (LOCAL_HOSTS.has(url.hostname)) return { kind: "free" };
+    if (LOCAL_HOSTS.has(url.hostname) || ALWAYS_FREE_HOSTS.has(url.hostname)) return { kind: "free" };
     if (context.allowedSites.some((pattern) => siteMatches(url.hostname, pattern))) return { kind: "free" };
     return { kind: "ask", site: url.hostname };
   }
