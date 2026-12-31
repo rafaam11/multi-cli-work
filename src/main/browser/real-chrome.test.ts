@@ -3,7 +3,7 @@
 // Drives a real Chrome on a throwaway profile against local pages. Opt-in, because it opens a
 // browser: MCW_REAL_CHROME=1 npx vitest run src/main/browser/real-chrome.test.ts --pool=threads
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -178,6 +178,29 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
     expect((await browser.evaluate("s2", "innerWidth")).result).toBe("1280");
     expect(browser.close("s2")).toEqual({ closed: true });
   }, 60_000);
+
+  it.skipIf(process.platform !== "win32")("hands the profile to a sign-in window with no debugger, and takes it back when that closes", async () => {
+    await browser.open("s1", `http://127.0.0.1:${port}/`);
+    // Through the host, to point the window at a local page; the app itself opens Google's.
+    await host.openLogin(`http://127.0.0.1:${port}/login-window`);
+    expect(host.mode).toBe("login");
+    expect(browser.state()).toMatchObject({ pages: [], loginOpen: true });
+    await expect(browser.open("s1", `http://127.0.0.1:${port}/`)).rejects.toThrow("사용자가 로그인 창을 쓰는 중입니다");
+    await expect(browser.snapshot("s1", null)).rejects.toThrow("사용자가 로그인 창을 쓰는 중입니다");
+    await expect(browser.clearData()).rejects.toThrow("Chrome 창이 열려 있습니다");
+    await waitFor(() => hits.some((hit) => hit.endsWith("/login-window")), 15_000);
+
+    // The user closes the window. Found by the profile folder in its command line.
+    const marker = path.join(root, "profile").replace(/'/g, "''");
+    execFileSync("powershell", [
+      "-NoProfile",
+      "-Command",
+      `Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'chrome.exe' -and $_.CommandLine -like '*${marker}*' } | ForEach-Object { $p = Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; if ($p -and $p.MainWindowHandle -ne 0) { [void]$p.CloseMainWindow() } }`,
+    ]);
+    await waitFor(() => host.mode === "stopped", 20_000);
+    expect(browser.state().loginOpen).toBe(false);
+    expect(await browser.open("s1", `http://127.0.0.1:${port}/after-login`)).toMatchObject({ title: "after-login" });
+  }, 90_000);
 
   it("closes Chrome on dispose and opens it again for the next call", async () => {
     await browser.dispose();
