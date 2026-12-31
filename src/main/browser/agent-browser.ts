@@ -4,7 +4,7 @@ import type { AgentBrowserApprovalAnswer, AgentBrowserState } from "../../shared
 import { CdpClosedError, type CdpEvent, type CdpPipe } from "./cdp-pipe";
 import type { ChromeHost } from "./chrome-host";
 import type { BrowserKind } from "./chrome-locator";
-import { GOOGLE_SIGN_IN_NOTE, isGoogleSignInPrompt } from "./google-signin";
+import { GOOGLE_ACCOUNT_NOTE, GOOGLE_SIGN_IN_NOTE, isGoogleAccountHost, isGoogleSignInPrompt } from "./google-signin";
 import { keyEvents } from "./key-input";
 import { classifyUrl, normalizeUrl } from "./origin-policy";
 import { focusForTypingExpression, locateExpression, snapshotExpression } from "./page-snapshot";
@@ -40,8 +40,11 @@ const POPUP_FIRST_REQUEST_MS = 5_000;
 const MAX_RESULT_CHARS = 20_000;
 const SHOW_CHIP_KEY = "browser";
 const ASK_CHIP_KEY = "browser-ask";
+const POPUP_CHIP_KEY = "browser-popup";
+const POPUP_BOUNDS = { left: 120, top: 90, width: 520, height: 700 };
 const LOGIN_START_URL = "https://accounts.google.com/";
 const CLOSED_MESSAGE = "브라우저가 닫혔습니다. browser_open으로 다시 여세요.";
+const LOGIN_OPEN_MESSAGE = "사용자가 로그인 창을 쓰는 중입니다. 사용자가 그 창을 닫은 뒤 browser_open으로 다시 여세요.";
 
 export interface BrowserLogEntry {
   kind: "console" | "exception" | "request";
@@ -86,6 +89,9 @@ interface Page {
   blockReason: string | null;
   idleWaiters: Array<() => void>;
   requests: Map<string, string>;
+  /** Rejects when the page is dropped, so a command waiting on a window that is gone fails at once. */
+  gone: Promise<never>;
+  fail(error: Error): void;
 }
 
 interface PendingApproval {
@@ -134,12 +140,22 @@ export class AgentBrowser {
   private readonly opening = new Map<string, Promise<Page>>();
   private readonly approvals = new Map<string, PendingApproval>();
   private readonly popups = new Map<string, Popup>();
+  /**
+   * Google sign-in popups left open for the user, by CDP session. An app's "Sign in with Google"
+   * hands its result back to the window that opened it, so this one popup has to stay a popup.
+   * It is the user's to act in; no session tool reaches it.
+   */
+  private readonly googlePopups = new Map<string, { opener: Page; targetId: string }>();
   /** The pipe whose events are wired up, and the one-time setup sent over it. */
   private wired: { pipe: CdpPipe; ready: Promise<void> } | null = null;
   /** Windows being created right now. A new tab with no opener is ours only while this is above zero. */
   private creating = 0;
   private readonly unclaimed = new Map<string, string>();
   private readonly claimWaiters = new Map<string, (cdp: string) => void>();
+  /** Sessions that closed their browser while its window was still being made. */
+  private readonly cancelled = new Set<string>();
+  /** Targets of windows that closed a moment ago: a popup they opened on the way out is not the user's. */
+  private readonly retired = new Set<string>();
   private windowCheck: NodeJS.Timeout | null = null;
 
   constructor(private readonly options: AgentBrowserOptions) {}
@@ -151,6 +167,8 @@ export class AgentBrowser {
     const page = await this.pageFor(sessionId);
     await this.authorize(page, url);
     const failure = await this.load(page, url);
+    // The window went away while the page was loading: that is the outcome, not a slow page.
+    if (this.pages.get(sessionId) !== page) throw new BrowserError(CLOSED_MESSAGE);
     await this.refresh(page);
     return {
       url: page.url,
@@ -258,7 +276,10 @@ export class AgentBrowser {
   /** Closes a session's browser window. Sign-ins stay in the profile; screenshots stay until the session is removed. */
   close(sessionId: string): { closed: boolean } {
     const page = this.pages.get(sessionId);
-    if (!page) return { closed: false };
+    if (!page) {
+      if (this.opening.has(sessionId)) this.cancelled.add(sessionId);
+      return { closed: false };
+    }
     this.drop(page);
     page.pipe.send("Target.closeTarget", { targetId: page.targetId }).catch(() => undefined);
     return { closed: true };
@@ -334,6 +355,8 @@ export class AgentBrowser {
     this.wired = null;
     for (const popup of this.popups.values()) clearTimeout(popup.timer);
     this.popups.clear();
+    for (const popup of this.googlePopups.values()) this.options.clearChip(popup.opener.sessionId, POPUP_CHIP_KEY);
+    this.googlePopups.clear();
     this.unclaimed.clear();
     for (const page of [...this.pages.values()]) this.drop(page);
     this.publish();
@@ -354,6 +377,7 @@ export class AgentBrowser {
 
   private requirePage(sessionId: string): Page {
     const page = this.pages.get(sessionId);
+    if (!page && this.options.chrome.mode === "login") throw new BrowserError(LOGIN_OPEN_MESSAGE);
     if (!page) throw new BrowserError("이 세션은 아직 브라우저를 열지 않았습니다. browser_open으로 먼저 페이지를 여세요.");
     return page;
   }
@@ -363,6 +387,7 @@ export class AgentBrowser {
     const page = this.requirePage(sessionId);
     await this.refresh(page);
     if (isGoogleSignInPrompt(page.url)) throw new BrowserError(GOOGLE_SIGN_IN_NOTE);
+    if (isGoogleAccountHost(page.url)) throw new BrowserError(GOOGLE_ACCOUNT_NOTE);
     return page;
   }
 
@@ -373,7 +398,16 @@ export class AgentBrowser {
     if (this.options.cwdOf(sessionId) === null) return Promise.reject(new BrowserError(`알 수 없는 세션: ${sessionId}`));
     let opening = this.opening.get(sessionId);
     if (!opening) {
-      opening = this.createPage(sessionId).finally(() => this.opening.delete(sessionId));
+      opening = this.createPage(sessionId)
+        .then((page) => {
+          if (!this.cancelled.has(sessionId)) return page;
+          this.close(sessionId);
+          throw new BrowserError(CLOSED_MESSAGE);
+        })
+        .finally(() => {
+          this.opening.delete(sessionId);
+          this.cancelled.delete(sessionId);
+        });
       this.opening.set(sessionId, opening);
     }
     return opening;
@@ -389,7 +423,12 @@ export class AgentBrowser {
         await pipe.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, undefined, COMMAND_TIMEOUT_MS);
         await pipe.send("Browser.setDownloadBehavior", { behavior: "deny" }, undefined, COMMAND_TIMEOUT_MS);
       })();
-      this.wired = { pipe, ready };
+      const wired = { pipe, ready };
+      this.wired = wired;
+      // A setup that failed must be tried again by the next call, not remembered.
+      ready.catch(() => {
+        if (this.wired === wired) this.wired = null;
+      });
     }
     await this.wired.ready;
     return pipe;
@@ -416,7 +455,12 @@ export class AgentBrowser {
         this.unclaimed.clear();
       }
     }
+    let fail: (error: Error) => void = () => undefined;
+    const gone = new Promise<never>((_resolve, reject) => (fail = reject));
+    gone.catch(() => undefined);
     const page: Page = {
+      gone,
+      fail,
       sessionId,
       pipe,
       targetId,
@@ -489,10 +533,19 @@ export class AgentBrowser {
     if (this.pages.get(page.sessionId) !== page) return;
     this.pages.delete(page.sessionId);
     this.byCdp.delete(page.cdp);
+    page.fail(new BrowserError(CLOSED_MESSAGE));
+    this.retired.add(page.targetId);
+    setTimeout(() => this.retired.delete(page.targetId), 10_000).unref?.();
     for (const approval of [...this.approvals.values()]) {
       if (approval.sessionId === page.sessionId) this.settleApproval(approval.id, "deny");
     }
     this.options.clearChip(page.sessionId, SHOW_CHIP_KEY);
+    for (const [session, popup] of [...this.googlePopups]) {
+      if (popup.opener !== page) continue;
+      this.googlePopups.delete(session);
+      page.pipe.send("Target.closeTarget", { targetId: popup.targetId }).catch(() => undefined);
+    }
+    this.options.clearChip(page.sessionId, POPUP_CHIP_KEY);
     for (const waiter of page.idleWaiters.splice(0)) waiter();
     if (this.pages.size === 0) this.stopWindowCheck();
     this.publish();
@@ -508,6 +561,7 @@ export class AgentBrowser {
       else if (method === "Target.targetDestroyed") {
         const page = this.pageByTarget(params.targetId);
         if (page) this.drop(page);
+        else this.googlePopupClosed(String(params.targetId));
       } else if (method === "Target.targetInfoChanged") {
         const page = this.pageByTarget(params.targetInfo?.targetId);
         if (page) this.noteLocation(page, params.targetInfo);
@@ -518,6 +572,13 @@ export class AgentBrowser {
     if (page) this.onPageEvent(page, method, params);
     else if (method === "Fetch.requestPaused" && this.popups.has(event.sessionId)) {
       this.finishPopup(pipe, event.sessionId, params.request?.url ?? null, params.requestId);
+    } else if (method === "Fetch.requestPaused" && this.googlePopups.has(event.sessionId)) {
+      const popup = this.googlePopups.get(event.sessionId)!;
+      const session = event.sessionId;
+      this.judge(popup.opener, String(params.request?.url ?? ""), false, {
+        pass: () => pipe.send("Fetch.continueRequest", { requestId: params.requestId }, session).catch(() => undefined),
+        cut: () => pipe.send("Fetch.failRequest", { requestId: params.requestId, errorReason: "Aborted" }, session).catch(() => undefined),
+      });
     }
   }
 
@@ -550,6 +611,14 @@ export class AgentBrowser {
         else this.unclaimed.set(String(info.targetId), session);
         return;
       }
+      // Opened by a window of ours that has just closed, or with no opener while no window is in
+      // front of anyone: the user cannot have opened it, so it does not get to load.
+      const userCouldHaveOpenedIt = [...this.pages.values()].some((page) => page.visible);
+      const fromGooglePopup = [...this.googlePopups.values()].some((popup) => popup.targetId === info.openerId);
+      if (fromGooglePopup || (info.openerId && this.retired.has(info.openerId)) || (!info.openerId && !userCouldHaveOpenedIt)) {
+        pipe.send("Target.closeTarget", { targetId: info.targetId }).catch(() => undefined);
+        return;
+      }
     }
     // A tab the user opened themselves, a worker, an extension: not ours to watch.
     this.release(pipe, session);
@@ -574,10 +643,15 @@ export class AgentBrowser {
     if (!popup) return;
     this.popups.delete(session);
     clearTimeout(popup.timer);
+    const page = popup.opener;
+    const alive = this.pages.get(page.sessionId) === page;
+    if (alive && url && requestId && isGoogleAccountHost(url)) {
+      this.keepGooglePopup(pipe, page, popup.targetId, session, requestId);
+      return;
+    }
     if (requestId) pipe.send("Fetch.failRequest", { requestId, errorReason: "Aborted" }, session).catch(() => undefined);
     pipe.send("Target.closeTarget", { targetId: popup.targetId }).catch(() => undefined);
-    const page = popup.opener;
-    if (!url || this.pages.get(page.sessionId) !== page) return;
+    if (!url || !alive) return;
     const verdict = this.classify(page, url);
     if (verdict.kind === "blocked") {
       this.log(page, { kind: "request", level: "error", text: `이동을 막았습니다 — ${verdict.reason}`, url });
@@ -594,6 +668,25 @@ export class AgentBrowser {
           (error: unknown) => this.log(page, { kind: "request", level: "error", text: `이동을 막았습니다 — ${messageOf(error)}`, url }),
         ),
     );
+  }
+
+  private keepGooglePopup(pipe: CdpPipe, opener: Page, targetId: string, session: string, requestId: string): void {
+    this.googlePopups.set(session, { opener, targetId });
+    pipe.send("Fetch.continueRequest", { requestId }, session).catch(() => undefined);
+    // It was born beside an off-screen window; the user has to be able to see it.
+    pipe
+      .send<{ windowId: number }>("Browser.getWindowForTarget", { targetId }, undefined, COMMAND_TIMEOUT_MS)
+      .then(({ windowId }) => pipe.send("Browser.setWindowBounds", { windowId, bounds: POPUP_BOUNDS }, undefined, COMMAND_TIMEOUT_MS))
+      .catch(() => undefined);
+    this.options.setChip(opener.sessionId, { key: POPUP_CHIP_KEY, text: "브라우저 확인: 구글 로그인 팝업", color: "blue" });
+  }
+
+  private googlePopupClosed(targetId: string): void {
+    for (const [session, popup] of [...this.googlePopups]) {
+      if (popup.targetId !== targetId) continue;
+      this.googlePopups.delete(session);
+      if (![...this.googlePopups.values()].some((other) => other.opener === popup.opener)) this.options.clearChip(popup.opener.sessionId, POPUP_CHIP_KEY);
+    }
   }
 
   private onPageEvent(page: Page, method: string, params: Record<string, any>): void {
@@ -623,8 +716,10 @@ export class AgentBrowser {
       case "Page.javascriptDialogOpening":
         // Nobody can answer a dialog in a window nobody sees, and the page stays frozen behind it.
         if (!page.visible) {
-          this.send(page, "Page.handleJavaScriptDialog", { accept: true }).catch(() => undefined);
-          this.log(page, { kind: "console", level: "warn", text: `대화상자를 자동으로 닫았습니다: ${String(params.message ?? "")}` });
+          // Only a dialog with nothing to decide is answered yes; a question is cancelled.
+          const accept = params.type === "alert" || params.type === "beforeunload";
+          this.send(page, "Page.handleJavaScriptDialog", { accept }).catch(() => undefined);
+          this.log(page, { kind: "console", level: "warn", text: `대화상자를 자동으로 닫았습니다${accept ? "" : "(취소)"}: ${String(params.message ?? "")}` });
         }
         break;
       case "Inspector.targetCrashed":
@@ -699,15 +794,28 @@ export class AgentBrowser {
       void pass();
       return;
     }
+    // With the window out, where it goes is the user's doing (the address bar, a link they clicked).
+    this.judge(page, url, page.visible, { pass, cut });
+  }
+
+  /** Decides one held document request under `page`'s rules, asking the user when it must. */
+  private judge(page: Page, url: string, userIsDriving: boolean, act: { pass(): unknown; cut(reason: string): unknown }): void {
     const verdict = this.classify(page, url);
-    if (verdict.kind === "free") void pass();
-    else if (verdict.kind === "blocked") void cut(verdict.reason);
-    else {
+    if (verdict.kind === "free") void act.pass();
+    else if (verdict.kind === "blocked") void act.cut(verdict.reason);
+    else if (userIsDriving) {
+      // Their own call: the host stays open to this session after the window is hidden again.
+      page.allowedOnce.add(verdict.site);
+      void act.pass();
+    } else {
       page.asking += 1;
       this.track(
         page,
         this.authorize(page, url)
-          .then(pass, (error: unknown) => cut(messageOf(error)))
+          .then(
+            () => act.pass(),
+            (error: unknown) => act.cut(messageOf(error)),
+          )
           .finally(() => {
             page.asking -= 1;
           }),
@@ -821,7 +929,7 @@ export class AgentBrowser {
   /** `timeoutMs` 0 waits for as long as the browser takes. */
   private async send<T = unknown>(page: Page, method: string, params: Record<string, unknown> = {}, timeoutMs = COMMAND_TIMEOUT_MS): Promise<T> {
     try {
-      return await page.pipe.send<T>(method, params, page.cdp, timeoutMs || undefined);
+      return await Promise.race([page.pipe.send<T>(method, params, page.cdp, timeoutMs || undefined), page.gone]);
     } catch (error) {
       throw this.translate(error);
     }

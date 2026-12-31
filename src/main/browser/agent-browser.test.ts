@@ -278,9 +278,95 @@ describe("AgentBrowser on a real Chrome", () => {
     await expect(browser.evaluate("a", "document.cookie")).rejects.toThrow(GOOGLE_SIGN_IN_NOTE);
     expect(pipe.calls.filter((call) => call.method.startsWith("Input.") || call.method === "Runtime.evaluate")).toEqual([]);
 
-    // Passing through the account host while signed in is not a sign-in screen.
-    pipe.targets.get("T1")!.url = "https://accounts.google.com/CheckCookie?continue=x";
+    // The rest of Google's account host may be passed through, but never driven: a signed-in
+    // session there could script the account itself.
+    pipe.targets.get("T1")!.url = "https://accounts.google.com/robots.txt";
+    expect(browser.state().pages[0].needsGoogleSignIn).toBe(true);
+    await browser.snapshot("a", null);
+    pipe.calls.length = 0;
+    for (const attempt of [() => browser.evaluate("a", "fetch('/')"), () => browser.click("a", 1), () => browser.type("a", 1, "x", false, true), () => browser.key("a", "Enter")]) {
+      await expect(attempt()).rejects.toThrow("구글 계정 페이지(accounts.google.com)에서는 세션이 입력하거나 스크립트를 실행할 수 없습니다.");
+    }
+    expect(pipe.calls.filter((call) => call.method.startsWith("Input.") || call.method === "Runtime.evaluate")).toEqual([]);
+
+    // Once the page has moved on to the site it was heading for, the session drives it again.
+    pipe.targets.get("T1")!.url = "https://console.cloud.google.com/";
     await expect(browser.evaluate("a", "1")).resolves.toEqual({ result: expect.any(String) });
+  });
+
+  it("names the sign-in window in every tool's error while it is open", async () => {
+    const { chrome, browser } = setup();
+    await browser.open("a", "localhost:1");
+    browser.drivingLost();
+    chrome.mode = "login";
+    await expect(browser.snapshot("a", null)).rejects.toThrow("사용자가 로그인 창을 쓰는 중입니다");
+    expect(() => browser.logs("a", false)).toThrow("사용자가 로그인 창을 쓰는 중입니다");
+  });
+
+  it("fails a call that was waiting on a window the user closed", async () => {
+    const { pipe, browser } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.handlers["Runtime.evaluate"] = () => pipe.hang();
+    const waiting = browser.evaluate("a", "new Promise(() => {})");
+    const outcome = expect(waiting).rejects.toThrow("브라우저가 닫혔습니다");
+    pipe.emit("Target.targetDestroyed", { targetId: "T1" });
+    await outcome;
+
+    await browser.open("b", "localhost:2");
+    pipe.handlers["Page.navigate"] = () => pipe.hang();
+    const opening = browser.open("b", "localhost:2/slow");
+    const closed = expect(opening).rejects.toThrow("브라우저가 닫혔습니다");
+    pipe.emit("Target.targetDestroyed", { targetId: "T2" });
+    await closed;
+  });
+
+  it("does not leave a window behind when the session closes while its window is being made", async () => {
+    const { pipe, browser, flush } = setup();
+    let finish!: () => void;
+    const original = pipe.handlers["Target.createTarget"];
+    pipe.handlers["Target.createTarget"] = async () => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      delete pipe.handlers["Target.createTarget"];
+      return pipe.send("Target.createTarget", { url: "about:blank" });
+    };
+    void original;
+    const opening = browser.open("a", "localhost:1");
+    const outcome = expect(opening).rejects.toThrow("브라우저가 닫혔습니다");
+    await flush();
+    browser.close("a");
+    finish();
+    await outcome;
+    expect(browser.state().pages).toEqual([]);
+    expect(pipe.sent("Target.closeTarget").map((call) => call.params.targetId)).toEqual(["T1"]);
+  });
+
+  it("answers yes only to dialogs that have no question in them", async () => {
+    const { pipe, browser, flush } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.emit("Page.javascriptDialogOpening", { type: "confirm", message: "정말 삭제할까요?" }, "S1");
+    pipe.emit("Page.javascriptDialogOpening", { type: "prompt", message: "이름" }, "S1");
+    pipe.emit("Page.javascriptDialogOpening", { type: "beforeunload", message: "" }, "S1");
+    await flush();
+    expect(pipe.sent("Page.handleJavaScriptDialog").map((call) => call.params)).toEqual([{ accept: false }, { accept: false }, { accept: true }]);
+    expect(browser.logs("a", false).entries.map((entry) => entry.text)).toContain("대화상자를 자동으로 닫았습니다(취소): 정말 삭제할까요?");
+  });
+
+  it("closes a new tab nobody can have opened by hand, and one whose opener just closed", async () => {
+    const { pipe, browser, flush } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.calls.length = 0;
+    // No session window is in front of the user, so a tab with no opener came from a session's keys.
+    pipe.emit("Target.attachedToTarget", { sessionId: "X1", targetInfo: { targetId: "TX", type: "page", url: "" }, waitingForDebugger: true });
+    await flush();
+    expect(pipe.sent("Target.closeTarget").map((call) => call.params)).toEqual([{ targetId: "TX" }]);
+    expect(pipe.sent("Runtime.runIfWaitingForDebugger", "X1")).toEqual([]);
+
+    browser.close("a");
+    pipe.calls.length = 0;
+    pipe.emit("Target.attachedToTarget", { sessionId: "X2", targetInfo: { targetId: "TY", type: "page", url: "", openerId: "T1" }, waitingForDebugger: true });
+    await flush();
+    expect(pipe.sent("Target.closeTarget").map((call) => call.params)).toEqual([{ targetId: "TY" }]);
+    expect(pipe.sent("Runtime.runIfWaitingForDebugger", "X2")).toEqual([]);
   });
 
   it("fails at once, opening nothing, while the user has the sign-in window open", async () => {
@@ -386,9 +472,80 @@ describe("AgentBrowser on a real Chrome", () => {
     expect(pipe.sent("Page.navigate", "S1").map((call) => call.params.url)).toEqual(["http://localhost:1/help"]);
   });
 
+  it("does not ask about where the page goes while the user has its window out", async () => {
+    const { pipe, browser, flush, pause } = setup();
+    await browser.open("a", "localhost:1");
+    await browser.toggleWindow("a");
+    const typed = pause("S1", "https://news.example.com/");
+    await flush();
+    expect(browser.state().approvals).toEqual([]);
+    expect(pipe.sent("Fetch.continueRequest").at(-1)!.params.requestId).toBe(typed);
+
+    // What is refused outright stays refused, and the session's own browser_open still asks.
+    const file = pause("S1", "file:///C:/Users/me/.ssh/id_rsa");
+    await flush();
+    expect(pipe.sent("Fetch.failRequest").at(-1)!.params.requestId).toBe(file);
+    void browser.open("a", "https://other.example.org/").catch(() => undefined);
+    await flush();
+    expect(browser.state().approvals.map((approval) => approval.site)).toEqual(["other.example.org"]);
+    browser.answerApproval(browser.state().approvals[0].id, "deny");
+    await flush();
+
+    // The host the user went to stays open to this session after the window is hidden again.
+    await browser.toggleWindow("a");
+    const later = pause("S1", "https://news.example.com/article");
+    await flush();
+    expect(browser.state().approvals).toEqual([]);
+    expect(pipe.sent("Fetch.continueRequest").at(-1)!.params.requestId).toBe(later);
+  });
+
+  it("keeps a Google sign-in popup as a real popup for the user, under the opener's rules", async () => {
+    const { pipe, browser, chips, flush } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.targets.set("TP", { targetId: "TP", session: "P1", url: "", title: "", windowState: "normal" });
+    pipe.calls.length = 0;
+    pipe.emit("Target.attachedToTarget", { sessionId: "P1", targetInfo: { targetId: "TP", type: "page", url: "", openerId: "T1" }, waitingForDebugger: true });
+    await flush();
+    pipe.emit("Fetch.requestPaused", { requestId: "G1", request: { url: "https://accounts.google.com/o/oauth2/v2/auth?client_id=x" }, frameId: "TP", resourceType: "Document" }, "P1");
+    await flush();
+    expect(pipe.sent("Target.closeTarget")).toEqual([]);
+    expect(pipe.sent("Fetch.continueRequest", "P1").map((call) => call.params.requestId)).toEqual(["G1"]);
+    expect(pipe.sent("Page.navigate", "S1")).toEqual([]);
+    const moved = pipe.sent("Browser.setWindowBounds").at(-1)!.params;
+    expect(moved.bounds.left).toBeGreaterThanOrEqual(0);
+    expect(chips).toContain("a:browser-popup:브라우저 확인: 구글 로그인 팝업");
+
+    // Back to the app that opened it: free. Somewhere the user never allowed: asked, as the opener would be.
+    pipe.emit("Fetch.requestPaused", { requestId: "G2", request: { url: "http://localhost:1/callback" }, frameId: "TP", resourceType: "Document" }, "P1");
+    pipe.emit("Fetch.requestPaused", { requestId: "G3", request: { url: "https://elsewhere.example.com/" }, frameId: "TP", resourceType: "Document" }, "P1");
+    await flush();
+    expect(pipe.sent("Fetch.continueRequest", "P1").map((call) => call.params.requestId)).toEqual(["G1", "G2"]);
+    expect(browser.state().approvals).toEqual([{ id: "approval-1", sessionId: "a", site: "elsewhere.example.com" }]);
+    browser.answerApproval("approval-1", "deny");
+    await flush();
+    expect(pipe.sent("Fetch.failRequest", "P1").map((call) => call.params.requestId)).toEqual(["G3"]);
+
+    pipe.emit("Target.targetDestroyed", { targetId: "TP" });
+    expect(chips).toContain("a:browser-popup:cleared");
+    expect(browser.state().pages).toHaveLength(1);
+  });
+
+  it("closes a Google sign-in popup when the session that opened it closes", async () => {
+    const { pipe, browser, flush } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.targets.set("TP", { targetId: "TP", session: "P1", url: "", title: "", windowState: "normal" });
+    pipe.emit("Target.attachedToTarget", { sessionId: "P1", targetInfo: { targetId: "TP", type: "page", url: "", openerId: "T1" }, waitingForDebugger: true });
+    await flush();
+    pipe.emit("Fetch.requestPaused", { requestId: "G1", request: { url: "https://accounts.google.com/gsi/select" }, frameId: "TP", resourceType: "Document" }, "P1");
+    await flush();
+    browser.close("a");
+    expect(pipe.sent("Target.closeTarget").map((call) => call.params.targetId).sort()).toEqual(["T1", "TP"]);
+  });
+
   it("leaves a tab the user opened themselves alone", async () => {
     const { pipe, browser, flush } = setup();
     await browser.open("a", "localhost:1");
+    await browser.toggleWindow("a");
     pipe.calls.length = 0;
     pipe.emit("Target.attachedToTarget", { sessionId: "U1", targetInfo: { targetId: "TU", type: "page", url: "chrome://newtab/" }, waitingForDebugger: true });
     await flush();

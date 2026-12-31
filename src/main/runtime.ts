@@ -1234,6 +1234,8 @@ export async function createDesktopRuntime(
     }
     if (patch.general?.peerAwareness !== undefined) void peerDigests.refresh();
     if (patch.pcRoots) void driveBase.refresh();
+    // Which browser sessions get depends on the path in settings; the settings page shows it.
+    if (patch.browser) agentBrowser.modeChanged();
     sendToMainWindow(host.getMainWindow(), "settings:changed", next);
     return next;
   };

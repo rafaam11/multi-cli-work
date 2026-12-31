@@ -18,4 +18,17 @@ export function isGoogleSignInPrompt(url: string): boolean {
   return PROMPT_PATHS.some((pattern) => pattern.test(parsed.pathname));
 }
 
+/**
+ * Any page on Google's account host. A session may pass through it (every Google site sends a
+ * signed-in user that way) but never act on it: script there runs as the signed-in account.
+ */
+export function isGoogleAccountHost(url: string): boolean {
+  try {
+    return new URL(url).hostname === "accounts.google.com";
+  } catch {
+    return false;
+  }
+}
+
+export const GOOGLE_ACCOUNT_NOTE = "구글 계정 페이지(accounts.google.com)에서는 세션이 입력하거나 스크립트를 실행할 수 없습니다.";
 export const GOOGLE_SIGN_IN_NOTE = "구글 로그인은 사용자가 로그인 창에서 해야 합니다. browser_show로 사용자를 부르고 기다리세요.";

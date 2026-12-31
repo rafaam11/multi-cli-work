@@ -24,6 +24,7 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
   const sites: string[] = [];
   const states: AgentBrowserState[] = [];
   const hits: string[] = [];
+  const chips: string[] = [];
   let server: http.Server;
   let port = 0;
   let host: ChromeHost;
@@ -46,6 +47,7 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
             "Dev page",
             `<h1>Orders</h1><button id="go">눌러 보기</button><input id="name" placeholder="이름"><p id="out"></p>
              <a href="/second" target="_blank">새 창 링크</a>
+             <button id="gsi" onclick="window.open('https://accounts.google.com/o/oauth2/v2/auth?client_id=test', 'gsi', 'width=480,height=640')">구글로 로그인</button>
              <script>
                document.getElementById("go").addEventListener("click", (e) => { document.getElementById("out").textContent = "trusted:" + e.isTrusted; console.error("clicked"); });
                document.getElementById("name").addEventListener("keydown", (e) => { if (e.key === "Enter") document.getElementById("out").textContent = "entered:" + e.target.value; });
@@ -71,8 +73,8 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
       allowedSites: () => sites,
       allowSite: async (site) => void sites.push(site),
       screenshotDir: path.join(root, "shots"),
-      setChip: () => {},
-      clearChip: () => {},
+      setChip: (sessionId, chip) => void chips.push(`${sessionId}:${chip.key}:set`),
+      clearChip: (sessionId, key) => void chips.push(`${sessionId}:${key}:cleared`),
       publish: (state) => void states.push(state),
       idFactory: () => `approval-${++ids}`,
     });
@@ -142,6 +144,19 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
     await browser.click("s1", refOf(snapshot.outline, "새 창 링크"));
     await waitFor(() => browser.state().pages[0].url.endsWith("/second"));
     expect(browser.state().pages).toHaveLength(1);
+  }, 60_000);
+
+  it("leaves a Google sign-in popup open for the user, and closes it with the session's window", async () => {
+    await browser.open("s1", `http://127.0.0.1:${port}/`);
+    const snapshot = (await browser.snapshot("s1", null)) as { outline: string };
+    chips.length = 0;
+    await browser.click("s1", refOf(snapshot.outline, "구글로 로그인"));
+    await waitFor(() => chips.includes("s1:browser-popup:set"));
+    // The opener stayed where it was: the popup was not folded into the session's tab.
+    expect(browser.state().pages[0].url).toBe(`http://127.0.0.1:${port}/`);
+    expect(await browser.evaluate("s1", "document.title")).toEqual({ result: '"Dev page"' });
+    browser.close("s1");
+    expect(chips).toContain("s1:browser-popup:cleared");
   }, 60_000);
 
   it("dismisses an alert in the hidden window so the page keeps running", async () => {

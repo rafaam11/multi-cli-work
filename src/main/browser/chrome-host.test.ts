@@ -183,6 +183,50 @@ describe("ChromeHost", () => {
     expect(children).toHaveLength(1);
   });
 
+  it("opens one sign-in window for a double click, and will not drive while it is opening", async () => {
+    const { host, children } = setup();
+    await host.connect();
+    const first = host.openLogin("https://accounts.google.com/");
+    const second = host.openLogin("https://accounts.google.com/");
+    await expect(host.connect()).rejects.toThrow("사용자가 로그인 창을 쓰는 중입니다");
+    await Promise.all([first, second]);
+    expect(children).toHaveLength(2);
+    expect(host.mode).toBe("login");
+  });
+
+  it("will not delete a profile that a Chrome left open from an earlier run still holds", async () => {
+    const { host, removed } = setup({ inUse: () => true });
+    await expect(host.clearProfile()).rejects.toThrow("세션 브라우저의 프로필을 쓰는 Chrome 창이 열려 있습니다. 그 창을 닫은 뒤 다시 지우세요.");
+    expect(removed).toEqual([]);
+  });
+
+  it("does not launch into a profile that is being deleted", async () => {
+    let release!: () => void;
+    const children: unknown[] = [];
+    const host = new ChromeHost({
+      locate: () => CHROME,
+      profileRoot: "data",
+      spawn: ((file: string, args: string[], options: Record<string, unknown>) => {
+        const child = new FakeChild(file, args, options);
+        children.push(child);
+        return child;
+      }) as never,
+      onModeChanged: () => {},
+      onDrivingLost: () => {},
+      profileInUse: () => false,
+      makeDir: () => {},
+      removeDir: () => new Promise<void>((resolve) => (release = resolve)),
+    });
+    const clearing = host.clearProfile();
+    await new Promise((resolve) => setImmediate(resolve));
+    await expect(host.connect()).rejects.toThrow("세션 브라우저의 데이터를 지우는 중입니다. 잠시 뒤 다시 시도하세요.");
+    expect(children).toHaveLength(0);
+    release();
+    await clearing;
+    await host.connect();
+    expect(children).toHaveLength(1);
+  });
+
   it("kills a Chrome that ignores Browser.close", async () => {
     vi.useFakeTimers();
     try {
@@ -205,7 +249,7 @@ describe("ChromeHost", () => {
     await host.stop();
     expect(children[0].kill).not.toHaveBeenCalled();
     expect(host.mode).toBe("login");
-    await expect(host.clearProfile()).rejects.toThrow("로그인 창이 열려 있습니다");
+    await expect(host.clearProfile()).rejects.toThrow("Chrome 창이 열려 있습니다");
     expect(removed).toEqual([]);
   });
 

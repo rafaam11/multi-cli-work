@@ -32,7 +32,9 @@ export interface ChromeHostOptions {
 const NO_BROWSER = "Chrome을 찾지 못했습니다. 설치하거나 설정 › 일반 › 세션 브라우저에 실행 파일 경로를 적으세요.";
 const LOGIN_OPEN = "사용자가 로그인 창을 쓰는 중입니다. 사용자가 그 창을 닫은 뒤 다시 시도하세요.";
 const PROFILE_IN_USE = "세션 브라우저의 프로필을 쓰는 Chrome 창이 이미 열려 있습니다. 그 창을 닫은 뒤 다시 시도하세요.";
-const CLEAR_WHILE_LOGIN = "로그인 창이 열려 있습니다. 그 창을 닫은 뒤 다시 지우세요.";
+const CLEAR_WHILE_OPEN = "세션 브라우저의 프로필을 쓰는 Chrome 창이 열려 있습니다. 그 창을 닫은 뒤 다시 지우세요.";
+const CLEARING = "세션 브라우저의 데이터를 지우는 중입니다. 잠시 뒤 다시 시도하세요.";
+const PROFILE_KINDS = ["chrome", "edge"] as const;
 const READY_TIMEOUT_MS = 20_000;
 const CLOSE_GRACE_MS = 5_000;
 
@@ -68,6 +70,9 @@ export class ChromeHost {
   private pipe: CdpPipe | null = null;
   private connecting: Promise<CdpPipe> | null = null;
   private loginChild: ChildProcess | null = null;
+  /** The sign-in window is on its way up: the driven Chrome is closing, or the new one is being spawned. */
+  private loginOpening: Promise<void> | null = null;
+  private clearing: Promise<void> | null = null;
 
   constructor(private readonly options: ChromeHostOptions) {}
 
@@ -82,7 +87,8 @@ export class ChromeHost {
 
   /** The pipe to the driven Chrome, launching it if needed. Concurrent callers share one launch. */
   connect(): Promise<CdpPipe> {
-    if (this.currentMode === "login") return Promise.reject(new ChromeHostError(LOGIN_OPEN));
+    if (this.currentMode === "login" || this.loginOpening) return Promise.reject(new ChromeHostError(LOGIN_OPEN));
+    if (this.clearing) return Promise.reject(new ChromeHostError(CLEARING));
     if (this.pipe && !this.pipe.closed) return Promise.resolve(this.pipe);
     this.connecting ??= this.launch().finally(() => {
       this.connecting = null;
@@ -91,8 +97,17 @@ export class ChromeHost {
   }
 
   /** Closes the driven Chrome, then opens the same profile with no debugger attached. */
-  async openLogin(startUrl: string): Promise<void> {
-    if (this.currentMode === "login") return;
+  openLogin(startUrl: string): Promise<void> {
+    if (this.currentMode === "login") return Promise.resolve();
+    if (this.clearing) return Promise.reject(new ChromeHostError(CLEARING));
+    // A second press while the first is still closing Chrome must not spawn a second window.
+    this.loginOpening ??= this.launchLogin(startUrl).finally(() => {
+      this.loginOpening = null;
+    });
+    return this.loginOpening;
+  }
+
+  private async launchLogin(startUrl: string): Promise<void> {
     await this.stop();
     const { browser, profileDir } = this.prepareProfile();
     const child = this.options.spawn(browser.path, loginArgs(profileDir, startUrl), { detached: true, stdio: "ignore" });
@@ -121,9 +136,19 @@ export class ChromeHost {
     clearTimeout(timer);
   }
 
-  async clearProfile(): Promise<void> {
-    if (this.currentMode === "login") throw new ChromeHostError(CLEAR_WHILE_LOGIN);
+  clearProfile(): Promise<void> {
+    if (this.currentMode === "login" || this.loginOpening) return Promise.reject(new ChromeHostError(CLEAR_WHILE_OPEN));
+    this.clearing ??= this.removeProfile().finally(() => {
+      this.clearing = null;
+    });
+    return this.clearing;
+  }
+
+  private async removeProfile(): Promise<void> {
     await this.stop();
+    // A sign-in window outlives the app, so one from an earlier run may still hold the profile.
+    const inUse = this.options.profileInUse ?? lockfileHeld;
+    if (PROFILE_KINDS.some((kind) => inUse(path.join(this.options.profileRoot, kind)))) throw new ChromeHostError(CLEAR_WHILE_OPEN);
     const remove = this.options.removeDir ?? ((dir: string) => fs.promises.rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 250 }));
     await remove(this.options.profileRoot);
   }
