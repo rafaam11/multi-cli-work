@@ -99,6 +99,7 @@ function setup() {
   const sites: string[] = [];
   const chips: string[] = [];
   const published: AgentBrowserState[] = [];
+  const notes: string[] = [];
   const chrome = {
     mode: "stopped" as ChromeMode,
     browser: null,
@@ -123,6 +124,7 @@ function setup() {
     setChip: (sessionId, chip) => void chips.push(`${sessionId}:${chip.key}:${chip.text}`),
     clearChip: (sessionId, key) => void chips.push(`${sessionId}:${key}:cleared`),
     publish: (state) => void published.push(state),
+    notify: (sessionId, text) => void notes.push(`${sessionId}: ${text}`),
     idFactory: () => `approval-${++ids}`,
   });
   const flush = async () => {
@@ -132,7 +134,7 @@ function setup() {
     pipe.emit("Fetch.requestPaused", { requestId, request: { url }, frameId: frameId ?? pipe.bySession(session)!.targetId, resourceType: "Document" }, session);
     return requestId;
   };
-  return { pipe, chrome, browser, sites, chips, published, flush, pause };
+  return { pipe, chrome, browser, sites, chips, published, notes, flush, pause };
 }
 
 afterEach(async () => {
@@ -211,9 +213,54 @@ describe("AgentBrowser on a real Chrome", () => {
     expect(pipe.sent("Fetch.continueRequest").at(-1)!.params.requestId).toBe(google);
   });
 
-  it("does not time a page out while the user is deciding about a redirect", async () => {
+  it("says it is waiting for the user instead of holding the call, and reports the outcome later", async () => {
     vi.useFakeTimers();
-    const { pipe, browser, pause } = setup();
+    const { browser, notes, sites } = setup();
+    let settled: any = "pending";
+    void browser.open("a", "https://docs.example.com/guide").then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(settled).toBe("pending");
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(settled).toMatchObject({ pending: "site-approval", site: "docs.example.com" });
+    expect(settled.note).toContain("사용자의 승인을 기다리는 중");
+    expect(notes).toEqual([]);
+
+    browser.answerApproval(browser.state().approvals[0].id, "allow");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sites).toEqual(["docs.example.com"]);
+    expect(notes).toEqual(["a: [browser] docs.example.com 승인됨. 열었습니다: https://docs.example.com/guide"]);
+  });
+
+  it("reports a refusal that came after the call had already answered", async () => {
+    vi.useFakeTimers();
+    const { browser, notes } = setup();
+    let settled: any = "pending";
+    void browser.open("a", "https://docs.example.com/").then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(settled.pending).toBe("site-approval");
+    browser.answerApproval(browser.state().approvals[0].id, "deny");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toContain("a: [browser] 사용자가 docs.example.com 열기를 허용하지 않았습니다");
+  });
+
+  it("answers in one go, with no notice, when the user decides quickly", async () => {
+    vi.useFakeTimers();
+    const { browser, notes } = setup();
+    let settled: any = "pending";
+    void browser.open("a", "https://docs.example.com/").then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(5_000);
+    browser.answerApproval(browser.state().approvals[0].id, "once");
+    await vi.advanceTimersByTimeAsync(500);
+    expect(settled).toMatchObject({ url: "https://docs.example.com/" });
+    expect(settled).not.toHaveProperty("pending");
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(notes).toEqual([]);
+  });
+
+  it("does not time a page out while the user is deciding about a redirect, and says it is waiting", async () => {
+    vi.useFakeTimers();
+    const { pipe, browser, notes, pause } = setup();
     await browser.open("a", "localhost:1");
     let finishNavigation!: (value: unknown) => void;
     pipe.handlers["Page.navigate"] = (_params, sessionId) => {
@@ -221,17 +268,76 @@ describe("AgentBrowser on a real Chrome", () => {
       return new Promise((resolve) => (finishNavigation = resolve));
     };
     pipe.handlers["Fetch.continueRequest"] = () => {
+      pipe.targets.get("T1")!.url = "https://sso.example.com/login";
       finishNavigation({ frameId: "T1" });
       return {};
     };
-    let settled: unknown = "pending";
+    let settled: any = "pending";
     void browser.open("a", "localhost:1/go").then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(settled).toMatchObject({ pending: "site-approval", site: "sso.example.com" });
+    // Long past the thirty seconds a page gets: the wait was the user's.
     await vi.advanceTimersByTimeAsync(40_000);
-    expect(settled).toBe("pending");
     browser.answerApproval(browser.state().approvals[0].id, "once");
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(settled).not.toBe("pending");
-    expect(settled).not.toHaveProperty("loadError");
+    expect(notes).toEqual(["a: [browser] sso.example.com 승인됨. 열었습니다: https://sso.example.com/login"]);
+  });
+
+  it("does the same for a click that leads somewhere the user has to allow", async () => {
+    vi.useFakeTimers();
+    const { pipe, browser, notes, pause } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.handlers["Runtime.evaluate"] = () => ({ result: { type: "object", value: { x: 1, y: 2, tag: "a" } } });
+    pipe.handlers["Input.dispatchMouseEvent"] = (params, sessionId) => {
+      if (params.type === "mouseReleased") pause(sessionId!, "https://shop.example.com/", undefined, "nav");
+      return {};
+    };
+    pipe.handlers["Fetch.continueRequest"] = () => {
+      pipe.targets.get("T1")!.url = "https://shop.example.com/";
+      return {};
+    };
+    let settled: any = "pending";
+    void browser.click("a", 4).then((value) => (settled = value));
+    await vi.advanceTimersByTimeAsync(17_000);
+    expect(settled).toMatchObject({ clicked: "a", pending: "site-approval", site: "shop.example.com" });
+    browser.answerApproval(browser.state().approvals[0].id, "allow");
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(notes).toEqual(["a: [browser] shop.example.com 승인됨. 지금 주소: https://shop.example.com/"]);
+  });
+
+  it("tells the session when the user has looked at the window it asked them to look at", async () => {
+    const { browser, notes } = setup();
+    await browser.open("a", "localhost:1");
+    await browser.toggleWindow("a");
+    await browser.toggleWindow("a");
+    expect(notes).toEqual([]);
+
+    expect(browser.requestShow("a", "캡차").note).toContain("프롬프트로 알립니다");
+    await browser.toggleWindow("a");
+    expect(notes).toEqual([]);
+    await browser.toggleWindow("a");
+    expect(notes).toEqual(["a: [browser] 사용자가 브라우저 창을 보고 숨겼습니다. 지금 주소: http://localhost:1"]);
+    await browser.toggleWindow("a");
+    await browser.toggleWindow("a");
+    expect(notes).toHaveLength(1);
+  });
+
+  it("tells the sessions whose browsers the sign-in window closed when that window is gone", async () => {
+    const { chrome, browser, notes } = setup();
+    await browser.open("a", "localhost:1");
+    await browser.open("b", "localhost:2");
+    browser.close("b");
+    chrome.openLogin.mockImplementation(async () => {
+      chrome.mode = "login";
+      browser.drivingLost();
+      browser.modeChanged();
+    });
+    await browser.openLogin();
+    expect(notes).toEqual([]);
+    chrome.mode = "stopped";
+    browser.modeChanged();
+    browser.modeChanged();
+    expect(notes).toEqual(["a: [browser] 로그인 창이 닫혔습니다. browser_open으로 다시 여세요."]);
   });
 
   it("reports a page that never finishes opening, after thirty seconds of its own time", async () => {

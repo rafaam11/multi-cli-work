@@ -36,6 +36,10 @@ const EVAL_TIMEOUT_MS = 15_000;
 /** A page that stops answering must fail the tool call, not hang it: the agent can reload or reopen. */
 const COMMAND_TIMEOUT_MS = 25_000;
 const WINDOW_CHECK_MS = 2_000;
+/** How long a tool call waits on the user before it answers "waiting" and leaves the rest to a notice. */
+const APPROVAL_REPLY_MS = 15_000;
+const WAITING_NOTE =
+  "사용자의 승인을 기다리는 중입니다. 결과는 이 세션의 프롬프트로 알립니다. 그때까지 이 페이지가 필요 없는 일을 하거나 턴을 끝내고 기다리세요.";
 const POPUP_FIRST_REQUEST_MS = 5_000;
 const MAX_RESULT_CHARS = 20_000;
 const SHOW_CHIP_KEY = "browser";
@@ -88,6 +92,8 @@ interface Page {
   /** Why the guard last cut a navigation, for the load that was waiting on it. */
   blockReason: string | null;
   idleWaiters: Array<() => void>;
+  /** The window was brought out because the session asked; the session hears when it goes back. */
+  shownOnRequest: boolean;
   /** A dialog left for the user to answer, while the window is out. */
   dialog: { type: string; message: string } | null;
   requests: Map<string, string>;
@@ -129,7 +135,15 @@ export interface AgentBrowserOptions {
   setChip(sessionId: string, chip: { key: string; text: string; color: "amber" | "blue" }): void;
   clearChip(sessionId: string, key: string): void;
   publish(state: AgentBrowserState): void;
+  /** Puts a line in the session's prompt: the outcome of something the user was asked, after the tool call had answered. */
+  notify(sessionId: string, text: string): void;
   idFactory(): string;
+}
+
+interface Waiting {
+  pending?: "site-approval";
+  site?: string;
+  note?: string;
 }
 
 class BrowserError extends Error {}
@@ -163,6 +177,9 @@ export class AgentBrowser {
   /** Targets of windows that closed a moment ago: a popup they opened on the way out is not the user's. */
   private readonly retired = new Set<string>();
   private windowCheck: NodeJS.Timeout | null = null;
+  /** Sessions whose browser the sign-in window closed; they hear when that window is gone. */
+  private readonly awaitingLogin = new Set<string>();
+  private loginWasOpen = false;
 
   constructor(private readonly options: AgentBrowserOptions) {}
 
@@ -171,10 +188,34 @@ export class AgentBrowser {
   async open(sessionId: string, rawUrl: string) {
     const url = normalizeUrl(rawUrl);
     const page = await this.pageFor(sessionId);
+    const work = this.openNow(page, url);
+    const waiting = this.askedTooLong(page);
+    try {
+      const first = await Promise.race([work.then((result) => ({ result })), waiting.promise.then((site) => ({ site }))]);
+      if ("result" in first) return first.result;
+      // The user has not answered yet. The call answers now; what they decide arrives as a notice.
+      const { site } = first;
+      void work.then(
+        (result) =>
+          this.options.notify(
+            sessionId,
+            result.loadError
+              ? `[browser] ${site} 열지 못했습니다: ${result.loadError}`
+              : `[browser] ${site} 승인됨. 열었습니다: ${[result.title, result.url].filter(Boolean).join(" ")}`,
+          ),
+        (error: unknown) => this.options.notify(sessionId, `[browser] ${messageOf(error)}`),
+      );
+      return { pending: "site-approval" as const, site, note: WAITING_NOTE };
+    } finally {
+      waiting.cancel();
+    }
+  }
+
+  private async openNow(page: Page, url: string) {
     await this.authorize(page, url);
     const failure = await this.load(page, url);
     // The window went away while the page was loading: that is the outcome, not a slow page.
-    if (this.pages.get(sessionId) !== page) throw new BrowserError(CLOSED_MESSAGE);
+    if (this.pages.get(page.sessionId) !== page) throw new BrowserError(CLOSED_MESSAGE);
     await this.refresh(page);
     return {
       url: page.url,
@@ -184,6 +225,21 @@ export class AgentBrowser {
       consoleErrors: page.logs.filter((entry) => entry.level === "error").length,
       ...(isGoogleSignInPrompt(page.url) ? { note: GOOGLE_SIGN_IN_NOTE } : {}),
     };
+  }
+
+  /** Resolves with the site once this session has had a question before the user for APPROVAL_REPLY_MS. */
+  private askedTooLong(page: Page): { promise: Promise<string>; cancel(): void } {
+    let clock: NodeJS.Timeout | undefined;
+    const promise = new Promise<string>((resolve) => {
+      const tick = 250;
+      let waited = 0;
+      clock = setInterval(() => {
+        const approval = [...this.approvals.values()].find((candidate) => candidate.sessionId === page.sessionId);
+        waited = approval ? waited + tick : 0;
+        if (approval && waited >= APPROVAL_REPLY_MS) resolve(approval.site);
+      }, tick);
+    });
+    return { promise, cancel: () => clearInterval(clock) };
   }
 
   async snapshot(sessionId: string, selector: string | null) {
@@ -204,11 +260,12 @@ export class AgentBrowser {
     for (const type of ["mousePressed", "mouseReleased"]) {
       await this.send(page, "Input.dispatchMouseEvent", { type, x: target.x, y: target.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
     }
-    await this.settle(page);
+    const waiting = await this.settle(page);
     return {
       clicked: target.tag,
       ...(target.coveredBy ? { coveredBy: target.coveredBy } : {}),
       ...(page.url !== before ? { navigatedTo: page.url } : {}),
+      ...waiting,
     };
   }
 
@@ -218,18 +275,19 @@ export class AgentBrowser {
     if (focused.error) throw new BrowserError(focused.error);
     if (clear && text === "") await this.pressKey(page, "Delete");
     else await this.send(page, "Input.insertText", { text });
+    let waiting: Waiting = {};
     if (submit) {
       await this.pressKey(page, "Enter");
-      await this.settle(page);
+      waiting = await this.settle(page);
     }
-    return { typed: text.length, submitted: submit, url: page.url };
+    return { typed: text.length, submitted: submit, url: page.url, ...waiting };
   }
 
   async key(sessionId: string, combo: string) {
     const page = await this.pageForInput(sessionId);
     await this.pressKey(page, combo);
-    await this.settle(page);
-    return { pressed: combo, url: page.url };
+    const waiting = await this.settle(page);
+    return { pressed: combo, url: page.url, ...waiting };
   }
 
   async evaluate(sessionId: string, expression: string) {
@@ -275,8 +333,8 @@ export class AgentBrowser {
     return {
       shown: false,
       note: isGoogleSignInPrompt(page.url)
-        ? "사용자에게 구글 로그인이 필요하다고 알렸습니다. 사용자가 로그인 창을 열면 이 브라우저는 닫힙니다. 사용자가 로그인을 마쳤다고 알려 주면 browser_open으로 다시 여세요."
-        : "사용자에게 브라우저 창을 꺼내 달라고 알렸습니다. 사용자가 처리하고 알려 줄 때까지 기다리세요.",
+        ? "사용자에게 구글 로그인이 필요하다고 알렸습니다. 사용자가 로그인 창을 열면 이 브라우저는 닫힙니다. 로그인 창이 닫히면 프롬프트로 알립니다. 그때 browser_open으로 다시 여세요."
+        : "사용자에게 브라우저 창을 꺼내 달라고 알렸습니다. 사용자가 창을 보고 다시 숨기면 프롬프트로 알립니다. 그때까지 기다리세요.",
     };
   }
 
@@ -334,6 +392,7 @@ export class AgentBrowser {
     page.visible = true;
     if (page.showReason !== null) {
       page.showReason = null;
+      page.shownOnRequest = true;
       this.options.clearChip(sessionId, SHOW_CHIP_KEY);
     }
     this.publish();
@@ -344,7 +403,9 @@ export class AgentBrowser {
    * closes first, because one profile runs in one Chrome.
    */
   async openLogin(): Promise<void> {
+    const browsing = [...this.pages.keys()];
     await this.options.chrome.openLogin(LOGIN_START_URL);
+    for (const sessionId of browsing) this.awaitingLogin.add(sessionId);
     this.publish();
   }
 
@@ -372,6 +433,12 @@ export class AgentBrowser {
 
   /** The host switched between driving, the sign-in window, and stopped. */
   modeChanged(): void {
+    const loginOpen = this.options.chrome.mode === "login";
+    if (this.loginWasOpen && !loginOpen) {
+      for (const sessionId of this.awaitingLogin) this.options.notify(sessionId, "[browser] 로그인 창이 닫혔습니다. browser_open으로 다시 여세요.");
+      this.awaitingLogin.clear();
+    }
+    this.loginWasOpen = loginOpen;
     this.publish();
   }
 
@@ -491,6 +558,7 @@ export class AgentBrowser {
       blockReason: null,
       idleWaiters: [],
       dialog: null,
+      shownOnRequest: false,
       requests: new Map(),
     };
     this.pages.set(sessionId, page);
@@ -941,11 +1009,31 @@ export class AgentBrowser {
   }
 
   /** Gives a click or a key press time to start a navigation, then waits for the page to stop loading. */
-  private async settle(page: Page): Promise<void> {
+  private async settle(page: Page): Promise<Waiting> {
     await sleep(250);
-    while (page.pending.size > 0) await Promise.allSettled([...page.pending]);
+    const decided = (async () => {
+      while (page.pending.size > 0) await Promise.allSettled([...page.pending]);
+    })();
+    const waiting = this.askedTooLong(page);
+    try {
+      const site = await Promise.race([decided.then(() => null), waiting.promise]);
+      if (site !== null) {
+        // The navigation is the user's to allow. Answer now; tell the session how it ended.
+        page.blockReason = null;
+        void decided.then(async () => {
+          await Promise.race([this.idle(page), sleep(10_000)]);
+          await this.refresh(page);
+          if (this.pages.get(page.sessionId) !== page) return;
+          this.options.notify(page.sessionId, page.blockReason ? `[browser] ${page.blockReason}` : `[browser] ${site} 승인됨. 지금 주소: ${page.url}`);
+        });
+        return { pending: "site-approval", site, note: WAITING_NOTE };
+      }
+    } finally {
+      waiting.cancel();
+    }
     await Promise.race([this.idle(page), sleep(10_000)]);
     await this.refresh(page);
+    return {};
   }
 
   /** Reads where the page is now. Asked of the browser, not the page, so it answers even when the page hangs. */
@@ -1016,6 +1104,10 @@ export class AgentBrowser {
 
   private async becomeHidden(page: Page): Promise<void> {
     page.visible = false;
+    if (page.shownOnRequest) {
+      page.shownOnRequest = false;
+      this.options.notify(page.sessionId, `[browser] 사용자가 브라우저 창을 보고 숨겼습니다. 지금 주소: ${page.url}`);
+    }
     // A dialog the user walked away from would freeze the page for good.
     if (page.dialog) {
       this.dismissDialog(page, page.dialog.type, page.dialog.message);

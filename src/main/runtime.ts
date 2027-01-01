@@ -706,6 +706,11 @@ export async function createDesktopRuntime(
     setChip: (sessionId, chip) => indicators.setChip(sessionId, chip),
     clearChip: (sessionId, key) => indicators.clearChips(sessionId, key),
     publish: (state) => sendToMainWindow(host.getMainWindow(), "agent-browser:changed", state),
+    // Only an agent reads its prompt as words; in a shell the line would run as a command.
+    notify: (sessionId, text) => {
+      const session = coordinator.list().find((candidate) => candidate.id === sessionId);
+      if (session && isCodingAgentId(session.kind)) void delivery.enqueue({ to: sessionId, text, raw: true }).catch(() => undefined);
+    },
     idFactory: () => crypto.randomUUID(),
   });
   coordinator.onEvent((event) => {

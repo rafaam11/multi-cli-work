@@ -232,7 +232,7 @@ const SPECS: ToolSpec[] = [
     name: "browser_open",
     command: "browser-open",
     description:
-      "이 세션의 브라우저 창으로 주소를 연다(처음 부르면 창이 생긴다). localhost와 세션 폴더 안의 file:// 주소는 바로 열리고, 다른 사이트는 사용자가 한 번 승인해야 열린다(승인을 최대 5분 기다린다). 주소·제목·HTTP 상태·콘솔 오류 수를 돌려준다. 사용자가 로그인해 둔 사이트는 로그인된 채로 열린다. 구글 로그인 화면이 나오면 직접 입력하지 말고 browser_show로 사용자를 부른다(사용자가 로그인 창에서 로그인한다).",
+      "이 세션의 브라우저 창으로 주소를 연다(처음 부르면 창이 생긴다). localhost와 세션 폴더 안의 file:// 주소는 바로 열리고, 다른 사이트는 사용자가 한 번 승인해야 열린다. 승인이 15초 넘게 걸리면 pending: "site-approval"로 먼저 답하고, 사용자가 답하면 결과를 이 세션의 프롬프트로 알린다(최대 5분). 주소·제목·HTTP 상태·콘솔 오류 수를 돌려준다. 사용자가 로그인해 둔 사이트는 로그인된 채로 열린다. 구글 로그인 화면이 나오면 직접 입력하지 말고 browser_show로 사용자를 부른다(사용자가 로그인 창에서 로그인한다).",
     inputSchema: { type: "object", properties: { url: string("열 주소. localhost:3000처럼 써도 된다") }, required: ["url"], additionalProperties: false },
   },
   {
@@ -291,7 +291,7 @@ const SPECS: ToolSpec[] = [
   {
     name: "browser_show",
     command: "browser-show",
-    description: "사용자가 직접 해야 하는 일(로그인, 캡차, 2단계 인증)이 있을 때 이 세션의 브라우저 창을 봐 달라고 알린다. 구글 로그인이 필요할 때도 이것으로 부른다. 알린 뒤에는 사용자가 끝냈다고 할 때까지 기다린다.",
+    description: "사용자가 직접 해야 하는 일(로그인, 캡차, 2단계 인증)이 있을 때 이 세션의 브라우저 창을 봐 달라고 알린다. 구글 로그인이 필요할 때도 이것으로 부른다. 사용자가 창을 보고 다시 숨기면(구글 로그인은 로그인 창을 닫으면) 이 세션의 프롬프트로 알린다. 그때까지 기다린다.",
     inputSchema: { type: "object", properties: { reason: string("사용자에게 보일 이유(짧게)") }, required: ["reason"], additionalProperties: false },
   },
   {

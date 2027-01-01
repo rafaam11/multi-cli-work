@@ -25,6 +25,7 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
   const states: AgentBrowserState[] = [];
   const hits: string[] = [];
   const chips: string[] = [];
+  const notices: string[] = [];
   let server: http.Server;
   let port = 0;
   let host: ChromeHost;
@@ -76,6 +77,7 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
       setChip: (sessionId, chip) => void chips.push(`${sessionId}:${chip.key}:set`),
       clearChip: (sessionId, key) => void chips.push(`${sessionId}:${key}:cleared`),
       publish: (state) => void states.push(state),
+      notify: (sessionId, text) => void notices.push(`${sessionId}: ${text}`),
       idFactory: () => `approval-${++ids}`,
     });
   });
