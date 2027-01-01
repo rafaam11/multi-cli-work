@@ -56,6 +56,7 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
             `<h1>Orders</h1><button id="go">눌러 보기</button><input id="name" placeholder="이름"><p id="out"></p>
              <a href="/second" target="_blank">새 창 링크</a>
              <a href="/key.json">키 만들기</a>
+             <label>첨부 <input type="file" id="attach" onchange="document.getElementById('out').textContent = 'picked:' + this.files[0].name + ':' + this.files[0].size"></label>
              <button id="gsi" onclick="window.open('https://accounts.google.com/o/oauth2/v2/auth?client_id=test', 'gsi', 'width=480,height=640')">구글로 로그인</button>
              <script>
                document.getElementById("go").addEventListener("click", (e) => { document.getElementById("out").textContent = "trusted:" + e.isTrusted; console.error("clicked"); });
@@ -189,6 +190,17 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
     const opened = (await browser.open("s1", `http://127.0.0.1:${port}/key.json`)) as { loadError?: string; downloads?: Array<{ name: string }> };
     expect(opened.loadError).toBeUndefined();
     expect(opened.downloads?.map((file) => file.name)).toEqual(["service-key (2).json"]);
+  }, 60_000);
+
+  it("chooses a file from the session's folder in a file input, and refuses one from elsewhere", async () => {
+    fs.writeFileSync(path.join(root, "보고서.csv"), "a,b\n1,2\n");
+    await browser.open("s1", `http://127.0.0.1:${port}/`);
+    const snapshot = (await browser.snapshot("s1", null)) as { outline: string };
+    const input = refOf(snapshot.outline, "input(file)");
+    expect(await browser.upload("s1", input, "보고서.csv")).toEqual({ uploaded: "보고서.csv", size: 8 });
+    expect(await browser.evaluate("s1", "document.getElementById('out').textContent")).toEqual({ result: '"picked:보고서.csv:8"' });
+    await expect(browser.upload("s1", input, "C:/Windows/win.ini")).rejects.toThrow("세션 폴더 밖의 파일은 올릴 수 없습니다.");
+    await expect(browser.upload("s1", refOf(snapshot.outline, "눌러 보기"), "보고서.csv")).rejects.toThrow("파일을 고르는 입력이 아닙니다");
   }, 60_000);
 
   it("dismisses an alert in the hidden window so the page keeps running", async () => {

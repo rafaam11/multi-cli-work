@@ -49,7 +49,8 @@ export function siteMatches(host: string, pattern: string): boolean {
   return actual === wanted;
 }
 
-function insideRoot(filePath: string, root: string, platform: NodeJS.Platform): boolean {
+/** True when `filePath` is `root` or lies under it. Case-blind on Windows. */
+export function insideRoot(filePath: string, root: string, platform: NodeJS.Platform): boolean {
   const pathApi = platform === "win32" ? path.win32 : path.posix;
   const fold = (value: string) => (platform === "win32" ? value.toLowerCase() : value);
   const relative = pathApi.relative(fold(pathApi.resolve(root)), fold(pathApi.resolve(filePath)));

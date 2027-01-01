@@ -115,13 +115,14 @@ function setup() {
     clearProfile: vi.fn(async () => {}),
   };
   let ids = 0;
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "agent-browser-cwd-"));
   const downloads = new SessionDownloads(fs.mkdtempSync(path.join(os.tmpdir(), "agent-browser-dl-")));
   fs.mkdirSync(downloads.incomingDir, { recursive: true });
   const browser = new AgentBrowser({
     downloads,
     chrome,
     browserKind: () => "chrome",
-    cwdOf: (sessionId) => (sessionId === "ghost" ? null : "C:\\dev\\app"),
+    cwdOf: (sessionId) => (sessionId === "ghost" ? null : cwd),
     enabled: () => true,
     allowedSites: () => sites,
     allowSite: async (site) => void sites.push(site),
@@ -139,7 +140,7 @@ function setup() {
     pipe.emit("Fetch.requestPaused", { requestId, request: { url }, frameId: frameId ?? pipe.bySession(session)!.targetId, resourceType: "Document" }, session);
     return requestId;
   };
-  return { pipe, chrome, browser, sites, chips, published, notes, downloads, flush, pause };
+  return { pipe, chrome, browser, sites, chips, published, notes, downloads, cwd, flush, pause };
 }
 
 afterEach(async () => {
@@ -793,6 +794,37 @@ describe("AgentBrowser on a real Chrome", () => {
     await vi.waitFor(() => expect(fs.existsSync(path.join(downloads.dirOf("a"), "k.txt"))).toBe(true));
     await browser.forget("a");
     expect(fs.existsSync(downloads.dirOf("a"))).toBe(false);
+  });
+
+  it("puts a file from the session's folder into a file input, and nothing from outside it", async () => {
+    const { pipe, browser, cwd, downloads } = setup();
+    await browser.open("a", "localhost:1");
+    fs.writeFileSync(path.join(cwd, "report.csv"), "a,b\n1,2\n");
+    const outside = path.join(os.tmpdir(), `outside-${Date.now()}.txt`);
+    fs.writeFileSync(outside, "no");
+    let kind = "file-input";
+    pipe.handlers["Runtime.evaluate"] = (params) =>
+      params.returnByValue === false ? { result: { type: "object", objectId: "OBJ-7" } } : { result: { type: "string", value: kind } };
+    pipe.calls.length = 0;
+
+    expect(await browser.upload("a", 7, "report.csv")).toEqual({ uploaded: "report.csv", size: 8 });
+    expect(pipe.sent("DOM.setFileInputFiles", "S1").map((call) => call.params)).toEqual([{ files: [path.join(cwd, "report.csv")], objectId: "OBJ-7" }]);
+
+    // A file the session downloaded may be sent on.
+    fs.mkdirSync(downloads.dirOf("a"), { recursive: true });
+    fs.writeFileSync(path.join(downloads.dirOf("a"), "key.json"), "{}");
+    await expect(browser.upload("a", 7, path.join(downloads.dirOf("a"), "key.json"))).resolves.toMatchObject({ uploaded: "key.json" });
+
+    pipe.calls.length = 0;
+    await expect(browser.upload("a", 7, outside)).rejects.toThrow("세션 폴더 밖의 파일은 올릴 수 없습니다.");
+    await expect(browser.upload("a", 7, "../" + path.basename(outside))).rejects.toThrow("세션 폴더 밖의 파일은 올릴 수 없습니다.");
+    await expect(browser.upload("a", 7, "missing.csv")).rejects.toThrow("올릴 파일이 없습니다: missing.csv");
+    kind = "other";
+    await expect(browser.upload("a", 7, "report.csv")).rejects.toThrow("[7] 요소는 파일을 고르는 입력이 아닙니다.");
+    kind = "gone";
+    await expect(browser.upload("a", 7, "report.csv")).rejects.toThrow("browser_snapshot을 다시 받으세요");
+    expect(pipe.sent("DOM.setFileInputFiles")).toEqual([]);
+    fs.rmSync(outside);
   });
 
   it("presses keys through the debugger", async () => {

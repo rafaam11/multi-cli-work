@@ -301,6 +301,18 @@ const SPECS: ToolSpec[] = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
   {
+    name: "browser_upload",
+    command: "browser-upload",
+    description:
+      "파일을 고르는 입력(browser_snapshot에 input(file)로 보이는 것)에 파일 하나를 넣는다. 세션 폴더 안의 파일과 이 세션의 브라우저가 내려받은 파일만 넣을 수 있다. 넣은 뒤 올리기 버튼은 browser_click으로 따로 누른다.",
+    inputSchema: {
+      type: "object",
+      properties: { ref: integer("파일 입력의 요소 번호", 0, 100000), path: string("올릴 파일 경로. 세션 폴더 기준 상대 경로도 된다") },
+      required: ["ref", "path"],
+      additionalProperties: false,
+    },
+  },
+  {
     name: "browser_downloads",
     command: "browser-downloads",
     description:

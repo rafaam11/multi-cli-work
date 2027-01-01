@@ -15,6 +15,7 @@ export interface BrowserCommandTarget {
   requestShow(sessionId: string, reason: string): unknown;
   close(sessionId: string): unknown;
   downloads(sessionId: string): unknown;
+  upload(sessionId: string, ref: number, filePath: string): Promise<unknown>;
 }
 
 export const BROWSER_COMMAND_PREFIX = "browser-";
@@ -78,6 +79,8 @@ export async function handleBrowserCommand(
       return browser.close(callerSessionId);
     case "browser-downloads":
       return browser.downloads(callerSessionId);
+    case "browser-upload":
+      return browser.upload(callerSessionId, ref(args.ref), text(args.path, "path", MAX_URL_LENGTH));
     default:
       throw new Error(`알 수 없는 명령: ${command}`);
   }

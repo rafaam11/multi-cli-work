@@ -6,7 +6,7 @@ import type { ChromeHost } from "./chrome-host";
 import type { BrowserKind } from "./chrome-locator";
 import { GOOGLE_ACCOUNT_NOTE, GOOGLE_SIGN_IN_NOTE, isGoogleAccountHost, isGoogleSignInPrompt } from "./google-signin";
 import { keyEvents } from "./key-input";
-import { classifyUrl, normalizeUrl } from "./origin-policy";
+import { classifyUrl, insideRoot, normalizeUrl } from "./origin-policy";
 import { focusForTypingExpression, locateExpression, snapshotExpression } from "./page-snapshot";
 import type { DownloadedFile, SessionDownloads } from "./session-downloads";
 
@@ -329,6 +329,34 @@ export class AgentBrowser {
     const value = await this.evaluateValue(page, expression);
     const text = value === undefined ? "undefined" : JSON.stringify(value, null, 2);
     return { result: cap(text ?? "undefined") };
+  }
+
+  /**
+   * Chooses a file in a file input. Only the session's own folder and what its browser downloaded
+   * may be sent: a page must not be able to talk a session into uploading the user's other files.
+   */
+  async upload(sessionId: string, ref: number, filePath: string) {
+    const page = await this.pageForInput(sessionId);
+    const cwd = this.options.cwdOf(sessionId);
+    const roots = [...(cwd ? [cwd] : []), this.options.downloads.dirOf(sessionId)];
+    const wanted = path.resolve(cwd ?? roots[0], filePath);
+    const allowed = (candidate: string) => roots.some((root) => insideRoot(candidate, root, process.platform));
+    if (!allowed(wanted)) throw new BrowserError("세션 폴더 밖의 파일은 올릴 수 없습니다.");
+    // A link inside the folder must not lead out of it.
+    const real = await fs.realpath(wanted).catch(() => null);
+    const size = real ? await fs.stat(real).then((stat) => (stat.isFile() ? stat.size : null), () => null) : null;
+    if (real === null || size === null) throw new BrowserError(`올릴 파일이 없습니다: ${filePath}`);
+    const realRoots = await Promise.all(roots.map((root) => fs.realpath(root).catch(() => root)));
+    if (!realRoots.some((root) => insideRoot(real, root, process.platform))) throw new BrowserError("세션 폴더 밖의 파일은 올릴 수 없습니다.");
+
+    const element = `(window.__mcwRefs && window.__mcwRefs[${ref}])`;
+    const kind = await this.evaluateValue(page, `(function (e) { return !e || !e.isConnected ? "gone" : e.tagName === "INPUT" && e.type === "file" ? "file-input" : "other"; })(${element})`);
+    if (kind === "gone") throw new BrowserError(`[${ref}] 요소가 더는 없습니다. browser_snapshot을 다시 받으세요.`);
+    if (kind !== "file-input") throw new BrowserError(`[${ref}] 요소는 파일을 고르는 입력이 아닙니다.`);
+    const handle = await this.send<{ result?: { objectId?: string } }>(page, "Runtime.evaluate", { expression: element, returnByValue: false });
+    if (!handle.result?.objectId) throw new BrowserError(`[${ref}] 요소를 찾지 못했습니다. browser_snapshot을 다시 받으세요.`);
+    await this.send(page, "DOM.setFileInputFiles", { files: [wanted], objectId: handle.result.objectId });
+    return { uploaded: path.basename(wanted), size };
   }
 
   logs(sessionId: string, clear: boolean) {

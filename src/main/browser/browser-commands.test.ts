@@ -16,6 +16,7 @@ function target(): BrowserCommandTarget {
     requestShow: vi.fn(() => ({ shown: false })),
     close: vi.fn(() => ({ closed: true })),
     downloads: vi.fn(() => ({ folder: "d", files: [] })),
+    upload: vi.fn(async () => ({ uploaded: "a.csv", size: 1 })),
   };
 }
 
@@ -34,6 +35,9 @@ describe("browser commands", () => {
     await handleBrowserCommand("browser-close", {}, "s1", browser);
     expect(await handleBrowserCommand("browser-downloads", {}, "s1", browser)).toEqual({ folder: "d", files: [] });
     expect(browser.downloads).toHaveBeenCalledWith("s1");
+    expect(await handleBrowserCommand("browser-upload", { ref: 4, path: "out/a.csv" }, "s1", browser)).toEqual({ uploaded: "a.csv", size: 1 });
+    expect(browser.upload).toHaveBeenCalledWith("s1", 4, "out/a.csv");
+    await expect(handleBrowserCommand("browser-upload", { ref: 4 }, "s1", browser)).rejects.toThrow("path이(가) 필요합니다.");
     expect(browser.open).toHaveBeenCalledWith("s1", "localhost:3000");
     expect(browser.snapshot).toHaveBeenNthCalledWith(1, "s1", null);
     expect(browser.snapshot).toHaveBeenNthCalledWith(2, "s1", "main");
