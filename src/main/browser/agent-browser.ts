@@ -88,17 +88,22 @@ interface Page {
   /** Why the guard last cut a navigation, for the load that was waiting on it. */
   blockReason: string | null;
   idleWaiters: Array<() => void>;
+  /** A dialog left for the user to answer, while the window is out. */
+  dialog: { type: string; message: string } | null;
   requests: Map<string, string>;
   /** Rejects when the page is dropped, so a command waiting on a window that is gone fails at once. */
   gone: Promise<never>;
   fail(error: Error): void;
 }
 
+/** What the user said, or `closed`: the window went away before they said anything. */
+type ApprovalOutcome = AgentBrowserApprovalAnswer | "closed";
+
 interface PendingApproval {
   id: string;
   sessionId: string;
   site: string;
-  waiters: Array<(answer: AgentBrowserApprovalAnswer) => void>;
+  waiters: Array<(answer: ApprovalOutcome) => void>;
   timer: NodeJS.Timeout;
 }
 
@@ -151,7 +156,8 @@ export class AgentBrowser {
   /** Windows being created right now. A new tab with no opener is ours only while this is above zero. */
   private creating = 0;
   private readonly unclaimed = new Map<string, string>();
-  private readonly claimWaiters = new Map<string, (cdp: string) => void>();
+  private readonly claimWaiters = new Map<string, { resolve(cdp: string): void; reject(error: Error): void }>();
+  private disposed = false;
   /** Sessions that closed their browser while its window was still being made. */
   private readonly cancelled = new Set<string>();
   /** Targets of windows that closed a moment ago: a popup they opened on the way out is not the user's. */
@@ -193,6 +199,7 @@ export class AgentBrowser {
     const target = (await this.evaluateValue(page, locateExpression(ref))) as { error?: string; x: number; y: number; tag: string; coveredBy?: string };
     if (target.error) throw new BrowserError(target.error);
     const before = page.url;
+    await this.painted(page);
     await this.send(page, "Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x, y: target.y });
     for (const type of ["mousePressed", "mouseReleased"]) {
       await this.send(page, "Input.dispatchMouseEvent", { type, x: target.x, y: target.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
@@ -358,6 +365,7 @@ export class AgentBrowser {
     for (const popup of this.googlePopups.values()) this.options.clearChip(popup.opener.sessionId, POPUP_CHIP_KEY);
     this.googlePopups.clear();
     this.unclaimed.clear();
+    for (const waiter of [...this.claimWaiters.values()]) waiter.reject(new BrowserError(CLOSED_MESSAGE));
     for (const page of [...this.pages.values()]) this.drop(page);
     this.publish();
   }
@@ -368,6 +376,8 @@ export class AgentBrowser {
   }
 
   async dispose(): Promise<void> {
+    // A tool call that arrives while the app is quitting must not start a Chrome nobody will stop.
+    this.disposed = true;
     for (const page of [...this.pages.values()]) this.drop(page);
     this.stopWindowCheck();
     await this.options.chrome.stop();
@@ -392,6 +402,7 @@ export class AgentBrowser {
   }
 
   private pageFor(sessionId: string): Promise<Page> {
+    if (this.disposed) return Promise.reject(new BrowserError("앱을 끝내는 중입니다."));
     if (!this.options.enabled()) return Promise.reject(new BrowserError("세션 브라우저가 설정에서 꺼져 있습니다."));
     const existing = this.pages.get(sessionId);
     if (existing) return Promise.resolve(existing);
@@ -479,6 +490,7 @@ export class AgentBrowser {
       pending: new Set(),
       blockReason: null,
       idleWaiters: [],
+      dialog: null,
       requests: new Map(),
     };
     this.pages.set(sessionId, page);
@@ -514,10 +526,19 @@ export class AgentBrowser {
         this.claimWaiters.delete(targetId);
         reject(new BrowserError("새 브라우저 창에 연결하지 못했습니다. 다시 시도하세요."));
       }, COMMAND_TIMEOUT_MS);
-      this.claimWaiters.set(targetId, (cdp) => {
+      const settle = () => {
         clearTimeout(timer);
         this.claimWaiters.delete(targetId);
-        resolve(cdp);
+      };
+      this.claimWaiters.set(targetId, {
+        resolve: (cdp) => {
+          settle();
+          resolve(cdp);
+        },
+        reject: (error) => {
+          settle();
+          reject(error);
+        },
       });
     });
   }
@@ -537,7 +558,7 @@ export class AgentBrowser {
     this.retired.add(page.targetId);
     setTimeout(() => this.retired.delete(page.targetId), 10_000).unref?.();
     for (const approval of [...this.approvals.values()]) {
-      if (approval.sessionId === page.sessionId) this.settleApproval(approval.id, "deny");
+      if (approval.sessionId === page.sessionId) this.settleApproval(approval.id, "closed");
     }
     this.options.clearChip(page.sessionId, SHOW_CHIP_KEY);
     for (const [session, popup] of [...this.googlePopups]) {
@@ -607,7 +628,7 @@ export class AgentBrowser {
       }
       if (!info.openerId && this.creating > 0) {
         const waiter = this.claimWaiters.get(info.targetId);
-        if (waiter) waiter(session);
+        if (waiter) waiter.resolve(session);
         else this.unclaimed.set(String(info.targetId), session);
         return;
       }
@@ -715,12 +736,11 @@ export class AgentBrowser {
         break;
       case "Page.javascriptDialogOpening":
         // Nobody can answer a dialog in a window nobody sees, and the page stays frozen behind it.
-        if (!page.visible) {
-          // Only a dialog with nothing to decide is answered yes; a question is cancelled.
-          const accept = params.type === "alert" || params.type === "beforeunload";
-          this.send(page, "Page.handleJavaScriptDialog", { accept }).catch(() => undefined);
-          this.log(page, { kind: "console", level: "warn", text: `대화상자를 자동으로 닫았습니다${accept ? "" : "(취소)"}: ${String(params.message ?? "")}` });
-        }
+        if (page.visible) page.dialog = { type: String(params.type), message: String(params.message ?? "") };
+        else this.dismissDialog(page, String(params.type), String(params.message ?? ""));
+        break;
+      case "Page.javascriptDialogClosed":
+        page.dialog = null;
         break;
       case "Inspector.targetCrashed":
         this.log(page, { kind: "exception", level: "error", text: "페이지 프로세스가 죽었습니다" });
@@ -761,6 +781,13 @@ export class AgentBrowser {
         if (!params.canceled) this.log(page, { kind: "request", level: "error", text: `${params.errorText ?? "실패"} ${page.requests.get(params.requestId) ?? ""}` });
         break;
     }
+  }
+
+  /** Only a dialog with nothing to decide is answered yes; a question is cancelled. */
+  private dismissDialog(page: Page, type: string, message: string): void {
+    const accept = type === "alert" || type === "beforeunload";
+    this.send(page, "Page.handleJavaScriptDialog", { accept }).catch(() => undefined);
+    this.log(page, { kind: "console", level: "warn", text: `대화상자를 자동으로 닫았습니다${accept ? "" : "(취소)"}: ${message}` });
   }
 
   private log(page: Page, entry: BrowserLogEntry): void {
@@ -834,12 +861,13 @@ export class AgentBrowser {
     if (verdict.kind === "free") return;
     if (verdict.kind === "blocked") throw new BrowserError(verdict.reason);
     const answer = await this.askUser(page.sessionId, verdict.site);
+    if (answer === "closed") throw new BrowserError(CLOSED_MESSAGE);
     if (answer === "deny") throw new BrowserError(`사용자가 ${verdict.site} 열기를 허용하지 않았습니다(거절했거나 5분 안에 답하지 않음). 다른 방법을 찾거나 사용자에게 물어보세요.`);
     if (answer === "allow") await this.options.allowSite(verdict.site);
     else page.allowedOnce.add(verdict.site);
   }
 
-  private askUser(sessionId: string, site: string): Promise<AgentBrowserApprovalAnswer> {
+  private askUser(sessionId: string, site: string): Promise<ApprovalOutcome> {
     return new Promise((resolve) => {
       const existing = [...this.approvals.values()].find((approval) => approval.sessionId === sessionId && approval.site === site);
       if (existing) {
@@ -854,7 +882,7 @@ export class AgentBrowser {
     });
   }
 
-  private settleApproval(id: string, answer: AgentBrowserApprovalAnswer): void {
+  private settleApproval(id: string, answer: ApprovalOutcome): void {
     const approval = this.approvals.get(id);
     if (!approval) return;
     this.approvals.delete(id);
@@ -896,6 +924,15 @@ export class AgentBrowser {
     } finally {
       stopClock();
     }
+  }
+
+  /**
+   * Waits until the page has drawn a frame. Chrome drops mouse input that arrives before a newly
+   * loaded page's first frame, and a window nobody sees can take a moment to draw it.
+   */
+  private async painted(page: Page): Promise<void> {
+    const twoFrames = "new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))";
+    await Promise.race([this.evaluateValue(page, twoFrames).catch(() => undefined), sleep(1_000)]);
   }
 
   private idle(page: Page): Promise<void> {
@@ -979,6 +1016,11 @@ export class AgentBrowser {
 
   private async becomeHidden(page: Page): Promise<void> {
     page.visible = false;
+    // A dialog the user walked away from would freeze the page for good.
+    if (page.dialog) {
+      this.dismissDialog(page, page.dialog.type, page.dialog.message);
+      page.dialog = null;
+    }
     await this.send(page, "Emulation.setDeviceMetricsOverride", { ...HIDDEN_VIEWPORT, deviceScaleFactor: 1, mobile: false }).catch(() => undefined);
     this.publish();
   }

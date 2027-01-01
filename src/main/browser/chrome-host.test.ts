@@ -18,6 +18,8 @@ class FakeChild extends EventEmitter {
   pid = 4321;
   /** Set to false to model a browser that never answers. */
   answers = true;
+  /** Set before the next tick to model a process that could not be started. */
+  failToSpawn: Error | null = null;
   exited = false;
 
   constructor(
@@ -26,6 +28,7 @@ class FakeChild extends EventEmitter {
     readonly options: Record<string, unknown>,
   ) {
     super();
+    setImmediate(() => (this.failToSpawn ? this.emit("error", this.failToSpawn) : this.emit("spawn")));
     let buffer = "";
     this.toBrowser.on("data", (chunk: Buffer) => {
       buffer += chunk.toString("utf8");
@@ -132,7 +135,8 @@ describe("ChromeHost", () => {
         setImmediate(() => child.exit());
       },
     });
-    await expect(host.connect()).rejects.toThrow("이미 열려 있습니다");
+    // It may also have crashed on start, so the message does not claim to know.
+    await expect(host.connect()).rejects.toThrow("세션 브라우저(Chrome)가 뜨자마자 끝났습니다. 같은 프로필을 쓰는 Chrome 창이 열려 있으면 닫고 다시 시도하세요.");
     expect(host.mode).toBe("stopped");
     expect(modes).toEqual([]);
   });
@@ -225,6 +229,17 @@ describe("ChromeHost", () => {
     await clearing;
     await host.connect();
     expect(children).toHaveLength(1);
+  });
+
+  it("tells the user when the sign-in window could not be started", async () => {
+    const { host, modes } = setup({
+      prepare: (child) => {
+        child.failToSpawn = new Error("spawn EACCES");
+      },
+    });
+    await expect(host.openLogin("https://accounts.google.com/")).rejects.toThrow("로그인 창을 띄우지 못했습니다: spawn EACCES");
+    expect(host.mode).toBe("stopped");
+    expect(modes).toEqual([]);
   });
 
   it("kills a Chrome that ignores Browser.close", async () => {

@@ -1,9 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { AgentView } from "@shared/agent-types";
 import type { AppSettings, AppSettingsPatch, FileOpenTarget, NotifiableStatus } from "@shared/settings-types";
 import { TERMINAL_FONT_SIZE_RANGE, TERMINAL_LINE_HEIGHT_RANGE, TERMINAL_SCROLLBACK_RANGE } from "@shared/settings-types";
 import type { ToolCommand } from "@shared/terminal-types";
 import { BrowserLoginButton, useAgentBrowserState } from "../../agent-browser";
+import { useConfirmDialog } from "../../confirm-dialog";
+import { errorMessage } from "../../ipc-error";
 import { normalizeKeyEvent } from "../../keymap";
 import { toolAvailable, toolDetails } from "../../session-labels";
 import { UsageHistoryPanel } from "../../UsageHistoryPanel";
@@ -87,22 +90,35 @@ interface GeneralTabProps extends TabProps {
 }
 
 function BrowserDataButton() {
-  const [state, setState] = useState<"idle" | "busy" | "done" | "failed">("idle");
+  const [state, setState] = useState<"idle" | "busy" | "done">("idle");
+  const [failure, setFailure] = useState<string | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
+  const clear = async () => {
+    const confirmed = await confirm({
+      title: "로그인·쿠키 모두 지우기",
+      message: "세션 브라우저를 닫고 로그인·쿠키를 모두 지웁니다. 모든 세션의 브라우저가 닫히고, 사이트에 다시 로그인해야 합니다.",
+      confirmLabel: "지우기",
+      danger: true,
+    });
+    if (!confirmed) return;
+    setState("busy");
+    setFailure(null);
+    try {
+      await window.multiCliWork.agentBrowser.clearData();
+      setState("done");
+    } catch (error) {
+      setState("idle");
+      setFailure(errorMessage(error));
+    }
+  };
   return (
-    <button
-      type="button"
-      className="text-button"
-      disabled={state === "busy"}
-      onClick={() => {
-        setState("busy");
-        window.multiCliWork.agentBrowser.clearData().then(
-          () => setState("done"),
-          () => setState("failed"),
-        );
-      }}
-    >
-      {state === "done" ? "지웠습니다" : state === "failed" ? "지우지 못했습니다 — 다시" : "로그인·쿠키 모두 지우기"}
-    </button>
+    <>
+      {failure ? <span className="browser-login-open" role="alert">{failure}</span> : null}
+      <button type="button" className="text-button" disabled={state === "busy"} onClick={() => void clear()}>
+        {state === "done" ? "지웠습니다" : "로그인·쿠키 모두 지우기"}
+      </button>
+      {dialog ? createPortal(dialog, document.body) : null}
+    </>
   );
 }
 
@@ -110,6 +126,17 @@ function BrowserDataButton() {
 function BrowserExecutableField({ value, onSave }: { value: string; onSave(path: string): void }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]);
+  const clean = (text: string) => text.trim().replace(/^"(.*)"$/, "$1").trim();
+  // Closing settings with the field still focused never blurs it: save what was typed on the way out.
+  const latest = useRef({ draft, value, onSave });
+  latest.current = { draft, value, onSave };
+  useEffect(
+    () => () => {
+      const last = latest.current;
+      if (clean(last.draft) !== last.value) last.onSave(clean(last.draft));
+    },
+    [],
+  );
   return (
     <input
       type="text"
@@ -120,7 +147,7 @@ function BrowserExecutableField({ value, onSave }: { value: string; onSave(path:
       aria-label="세션 브라우저 실행 파일 경로"
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => {
-        if (draft.trim() !== value) onSave(draft.trim());
+        if (clean(draft) !== value) onSave(clean(draft));
       }}
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();

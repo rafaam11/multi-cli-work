@@ -202,7 +202,8 @@ export const MAX_BROWSER_EXECUTABLE_PATH = 1024;
 
 export function normalizeBrowserExecutablePath(value: unknown): string {
   if (typeof value !== "string") return "";
-  const trimmed = value.trim();
+  // Explorer's "경로로 복사" wraps the path in quotes.
+  const trimmed = value.trim().replace(/^"(.*)"$/, "$1").trim();
   return trimmed.length > MAX_BROWSER_EXECUTABLE_PATH ? "" : trimmed;
 }
 

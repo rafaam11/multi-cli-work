@@ -492,6 +492,8 @@ describe("files.compactFolders & notifications.mutedProjectIds", () => {
     expect(DEFAULT_SETTINGS.browser.executablePath).toBe("");
     expect(parseSettings({ browser: { executablePath: "  D:\\tools\\chrome.exe " } }).browser.executablePath).toBe("D:\\tools\\chrome.exe");
     expect(parseSettings({ browser: { executablePath: 7 } }).browser.executablePath).toBe("");
+    // Explorer's "경로로 복사" wraps the path in quotes.
+    expect(parseSettings({ browser: { executablePath: ' "C:\\Program Files\\chrome.exe" ' } }).browser.executablePath).toBe("C:\\Program Files\\chrome.exe");
     expect(parseSettings({ browser: { executablePath: "x".repeat(1025) } }).browser.executablePath).toBe("");
     const merged = mergeSettingsPatch(DEFAULT_SETTINGS, { browser: { executablePath: " C:\\chrome.exe " } });
     expect(merged.browser.executablePath).toBe("C:\\chrome.exe");

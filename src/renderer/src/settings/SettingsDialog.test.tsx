@@ -69,6 +69,30 @@ describe("SettingsDialog", () => {
     expect(screen.getByRole("button", { name: "로그인·쿠키 모두 지우기" })).toBeInTheDocument();
   });
 
+  it("세션 브라우저: 데이터를 지우기 전에 묻고, 못 지우면 이유를 보여 준다", async () => {
+    const clearData = vi.fn().mockRejectedValue(new Error("Error invoking remote method 'agent-browser:clear-data': Error: 세션 브라우저의 프로필을 쓰는 Chrome 창이 열려 있습니다. 그 창을 닫은 뒤 다시 지우세요."));
+    Object.assign(window.multiCliWork, {
+      agentBrowser: { state: vi.fn().mockResolvedValue({ pages: [], approvals: [], loginOpen: false, browser: "chrome" }), onChanged: vi.fn(() => () => undefined), clearData },
+    });
+    render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    fireEvent.click(screen.getByRole("button", { name: "로그인·쿠키 모두 지우기" }));
+    expect(screen.getByText("세션 브라우저를 닫고 로그인·쿠키를 모두 지웁니다. 모든 세션의 브라우저가 닫히고, 사이트에 다시 로그인해야 합니다.")).toBeInTheDocument();
+    expect(clearData).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "지우기" }));
+    await waitFor(() => expect(clearData).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/그 창을 닫은 뒤 다시 지우세요/)).toBeInTheDocument();
+  });
+
+  it("세션 브라우저: 경로를 적다가 설정을 닫아도 저장한다", async () => {
+    Object.assign(window.multiCliWork, {
+      agentBrowser: { state: vi.fn().mockResolvedValue({ pages: [], approvals: [], loginOpen: false, browser: "chrome" }), onChanged: vi.fn(() => () => undefined) },
+    });
+    const { unmount } = render(<SettingsDialog settings={DEFAULT_SETTINGS} onClose={() => undefined} />);
+    fireEvent.change(screen.getByLabelText("세션 브라우저 실행 파일 경로"), { target: { value: '"D:\\chrome.exe"' } });
+    unmount();
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ browser: { executablePath: "D:\\chrome.exe" } }));
+  });
+
   it("세션 브라우저: 브라우저를 못 찾았으면 그렇게 말한다", async () => {
     Object.assign(window.multiCliWork, {
       agentBrowser: { state: vi.fn().mockResolvedValue({ pages: [], approvals: [], loginOpen: false, browser: null }), onChanged: vi.fn(() => () => undefined) },

@@ -33,6 +33,7 @@ const NO_BROWSER = "Chrome을 찾지 못했습니다. 설치하거나 설정 ›
 const LOGIN_OPEN = "사용자가 로그인 창을 쓰는 중입니다. 사용자가 그 창을 닫은 뒤 다시 시도하세요.";
 const PROFILE_IN_USE = "세션 브라우저의 프로필을 쓰는 Chrome 창이 이미 열려 있습니다. 그 창을 닫은 뒤 다시 시도하세요.";
 const CLEAR_WHILE_OPEN = "세션 브라우저의 프로필을 쓰는 Chrome 창이 열려 있습니다. 그 창을 닫은 뒤 다시 지우세요.";
+const EARLY_EXIT = "세션 브라우저(Chrome)가 뜨자마자 끝났습니다. 같은 프로필을 쓰는 Chrome 창이 열려 있으면 닫고 다시 시도하세요.";
 const CLEARING = "세션 브라우저의 데이터를 지우는 중입니다. 잠시 뒤 다시 시도하세요.";
 const PROFILE_KINDS = ["chrome", "edge"] as const;
 const READY_TIMEOUT_MS = 20_000;
@@ -113,6 +114,10 @@ export class ChromeHost {
     const child = this.options.spawn(browser.path, loginArgs(profileDir, startUrl), { detached: true, stdio: "ignore" });
     // Detached and unreferenced: the window is the user's, and outlives this app.
     child.unref();
+    await new Promise<void>((resolve, reject) => {
+      child.once("spawn", () => resolve());
+      child.once("error", (error) => reject(new ChromeHostError(`로그인 창을 띄우지 못했습니다: ${error.message}`)));
+    });
     this.loginChild = child;
     const ended = () => {
       if (this.loginChild !== child) return;
@@ -172,8 +177,8 @@ export class ChromeHost {
       child.once("exit", () => {
         pipe.close();
         if (!ready) {
-          // A Chrome that exits before answering handed its work to one already holding the profile.
-          reject(new ChromeHostError(PROFILE_IN_USE));
+          // Usually it handed its work to a Chrome already holding the profile; it may also have crashed.
+          reject(new ChromeHostError(EARLY_EXIT));
           return;
         }
         if (this.child !== child) return;
@@ -194,7 +199,7 @@ export class ChromeHost {
       pipe.close();
       if (child.exitCode === null) child.kill();
       // The pipe usually closes a moment before the exit event arrives; both mean the same here.
-      throw error instanceof CdpClosedError ? new ChromeHostError(PROFILE_IN_USE) : error;
+      throw error instanceof CdpClosedError ? new ChromeHostError(EARLY_EXIT) : error;
     }
     ready = true;
     this.child = child;

@@ -340,6 +340,58 @@ describe("AgentBrowser on a real Chrome", () => {
     expect(pipe.sent("Target.closeTarget").map((call) => call.params.targetId)).toEqual(["T1"]);
   });
 
+  it("says the browser closed, not that the user refused, when a window goes while a site is being asked about", async () => {
+    const { pipe, browser, flush } = setup();
+    await browser.open("a", "localhost:1");
+    const opening = browser.open("a", "https://docs.example.com/");
+    const outcome = expect(opening).rejects.toThrow("브라우저가 닫혔습니다");
+    await flush();
+    expect(browser.state().approvals).toHaveLength(1);
+    pipe.emit("Target.targetDestroyed", { targetId: "T1" });
+    await outcome;
+    expect(browser.state().approvals).toEqual([]);
+  });
+
+  it("fails an open at once when Chrome dies between making the window and attaching to it", async () => {
+    const { pipe, chrome, browser, flush } = setup();
+    await browser.open("a", "localhost:1");
+    // The window is made, but the attach event never arrives.
+    pipe.handlers["Target.createTarget"] = () => ({ targetId: "T9" });
+    const opening = browser.open("b", "localhost:2");
+    const outcome = expect(opening).rejects.toThrow("브라우저가 닫혔습니다");
+    await flush();
+    pipe.close();
+    chrome.mode = "stopped";
+    browser.drivingLost();
+    await outcome;
+  });
+
+  it("opens nothing once the app is shutting down", async () => {
+    const { chrome, browser } = setup();
+    await browser.dispose();
+    chrome.connect.mockClear();
+    await expect(browser.open("a", "localhost:1")).rejects.toThrow("앱을 끝내는 중입니다");
+    expect(chrome.connect).not.toHaveBeenCalled();
+  });
+
+  it("answers a dialog that was left open when the user sends the window back", async () => {
+    const { pipe, browser, flush } = setup();
+    await browser.open("a", "localhost:1");
+    await browser.toggleWindow("a");
+    pipe.emit("Page.javascriptDialogOpening", { type: "confirm", message: "나갈까요?" }, "S1");
+    await flush();
+    expect(pipe.sent("Page.handleJavaScriptDialog")).toEqual([]);
+    await browser.toggleWindow("a");
+    expect(pipe.sent("Page.handleJavaScriptDialog").map((call) => call.params)).toEqual([{ accept: false }]);
+
+    // One the user answered themselves is not answered again.
+    await browser.toggleWindow("a");
+    pipe.emit("Page.javascriptDialogOpening", { type: "alert", message: "끝" }, "S1");
+    pipe.emit("Page.javascriptDialogClosed", { result: true }, "S1");
+    await browser.toggleWindow("a");
+    expect(pipe.sent("Page.handleJavaScriptDialog")).toHaveLength(1);
+  });
+
   it("answers yes only to dialogs that have no question in them", async () => {
     const { pipe, browser, flush } = setup();
     await browser.open("a", "localhost:1");
@@ -553,6 +605,23 @@ describe("AgentBrowser on a real Chrome", () => {
     expect(pipe.sent("Target.detachFromTarget").map((call) => call.params)).toEqual([{ sessionId: "U1" }]);
     expect(pipe.sent("Fetch.enable", "U1")).toEqual([]);
     expect(browser.state().pages).toHaveLength(1);
+  });
+
+  it("waits for the page to draw before it clicks, so the first click on a new page is not dropped", async () => {
+    const { pipe, browser } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.handlers["Runtime.evaluate"] = (params) =>
+      String(params.expression).includes("requestAnimationFrame") ? { result: { type: "boolean", value: true } } : { result: { type: "object", value: { x: 40, y: 50, tag: "button" } } };
+    pipe.calls.length = 0;
+    expect(await browser.click("a", 3)).toEqual({ clicked: "button" });
+    const order = pipe.calls.map((call) => (call.method === "Runtime.evaluate" ? (String(call.params.expression).includes("requestAnimationFrame") ? "frame" : "locate") : call.method));
+    expect(order.indexOf("frame")).toBeGreaterThan(order.indexOf("locate"));
+    expect(order.indexOf("frame")).toBeLessThan(order.indexOf("Input.dispatchMouseEvent"));
+    expect(pipe.sent("Input.dispatchMouseEvent", "S1").map((call) => [call.params.type, call.params.x, call.params.y])).toEqual([
+      ["mouseMoved", 40, 50],
+      ["mousePressed", 40, 50],
+      ["mouseReleased", 40, 50],
+    ]);
   });
 
   it("presses keys through the debugger", async () => {

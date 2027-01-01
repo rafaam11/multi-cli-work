@@ -202,11 +202,11 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
     expect(await browser.open("s1", `http://127.0.0.1:${port}/after-login`)).toMatchObject({ title: "after-login" });
   }, 90_000);
 
-  it("closes Chrome on dispose and opens it again for the next call", async () => {
+  it("closes Chrome on dispose and starts nothing after it", async () => {
     await browser.dispose();
     expect(host.mode).toBe("stopped");
     expect(browser.state().pages).toEqual([]);
-    const opened = await browser.open("s1", `http://127.0.0.1:${port}/again`);
-    expect(opened).toMatchObject({ title: "again" });
+    await expect(browser.open("s1", `http://127.0.0.1:${port}/again`)).rejects.toThrow("앱을 끝내는 중입니다");
+    expect(host.mode).toBe("stopped");
   }, 60_000);
 });
