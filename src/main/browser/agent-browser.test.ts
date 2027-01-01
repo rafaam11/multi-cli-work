@@ -962,7 +962,8 @@ describe("AgentBrowser on a real Chrome", () => {
     pipe.calls.length = 0;
 
     expect(await browser.upload("a", 7, "report.csv")).toEqual({ uploaded: "report.csv", size: 8 });
-    expect(pipe.sent("DOM.setFileInputFiles", "S1").map((call) => call.params)).toEqual([{ files: [path.join(cwd, "report.csv")], objectId: "OBJ-7" }]);
+    // The real path: on a machine whose temp folder has a short 8.3 name, that is the long form.
+    expect(pipe.sent("DOM.setFileInputFiles", "S1").map((call) => call.params)).toEqual([{ files: [fs.realpathSync(path.join(cwd, "report.csv"))], objectId: "OBJ-7" }]);
 
     // A file the session downloaded may be sent on.
     fs.mkdirSync(downloads.dirOf("a"), { recursive: true });
