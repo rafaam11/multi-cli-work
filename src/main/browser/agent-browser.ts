@@ -95,6 +95,10 @@ interface Page {
   /** Why the guard last cut a navigation, for the load that was waiting on it. */
   blockReason: string | null;
   idleWaiters: Array<() => void>;
+  /** How many times the session has asked to open an address here. A late approval must not undo a newer one. */
+  opens: number;
+  /** Frames inside the page, so what a frame downloads is the page's. */
+  frames: Set<string>;
   /** Downloads this page has started, ever. A navigation that "failed" while this grew was a download. */
   downloadsBegun: number;
   downloadChip: boolean;
@@ -116,6 +120,10 @@ interface PendingApproval {
   sessionId: string;
   site: string;
   waiters: Array<(answer: ApprovalOutcome) => void>;
+  /** Grows each time a call starts waiting on this question, so a call can tell its own from older ones. */
+  seq: number;
+  /** A tool call has answered "waiting" for this one: the session is owed its outcome, once. */
+  announce: boolean;
   timer: NodeJS.Timeout;
 }
 
@@ -145,6 +153,8 @@ export interface AgentBrowserOptions {
   publish(state: AgentBrowserState): void;
   /** Puts a line in the session's prompt: the outcome of something the user was asked, after the tool call had answered. */
   notify(sessionId: string, text: string): void;
+  /** False for a session that cannot read a notice (a shell). Its calls wait for the user instead. */
+  canNotify(sessionId: string): boolean;
   idFactory(): string;
 }
 
@@ -187,6 +197,7 @@ export class AgentBrowser {
   private windowCheck: NodeJS.Timeout | null = null;
   /** Sessions whose browser the sign-in window closed; they hear when that window is gone. */
   private readonly awaitingLogin = new Set<string>();
+  private approvalSeq = 0;
   private loginWasOpen = false;
 
   constructor(private readonly options: AgentBrowserOptions) {}
@@ -196,31 +207,25 @@ export class AgentBrowser {
   async open(sessionId: string, rawUrl: string) {
     const url = normalizeUrl(rawUrl);
     const page = await this.pageFor(sessionId);
-    const work = this.openNow(page, url);
-    const waiting = this.askedTooLong(page);
+    const since = this.approvalSeq;
+    page.opens += 1;
+    const work = this.openNow(page, url, page.opens);
+    const waiting = this.askedTooLong(page, since);
     try {
       const first = await Promise.race([work.then((result) => ({ result })), waiting.promise.then((site) => ({ site }))]);
       if ("result" in first) return first.result;
-      // The user has not answered yet. The call answers now; what they decide arrives as a notice.
-      const { site } = first;
-      void work.then(
-        (result) =>
-          this.options.notify(
-            sessionId,
-            result.loadError
-              ? `[browser] ${site} 열지 못했습니다: ${result.loadError}`
-              : `[browser] ${site} 승인됨. 열었습니다: ${[result.title, result.url].filter(Boolean).join(" ")}`,
-          ),
-        (error: unknown) => this.options.notify(sessionId, `[browser] ${messageOf(error)}`),
-      );
-      return { pending: "site-approval" as const, site, note: WAITING_NOTE };
+      // The user has not answered yet. The call answers now; their answer reaches the session as a notice.
+      work.catch(() => undefined);
+      return { pending: "site-approval" as const, site: first.site, note: WAITING_NOTE };
     } finally {
       waiting.cancel();
     }
   }
 
-  private async openNow(page: Page, url: string) {
+  private async openNow(page: Page, url: string, turn: number) {
     await this.authorize(page, url);
+    // Approved after the session had moved on: the page it is working on now stays where it is.
+    if (page.opens !== turn) throw new BrowserError("그사이 다른 주소를 열어서 이 주소로는 이동하지 않았습니다.");
     const begun = page.downloadsBegun;
     let failure = await this.load(page, url);
     // An address that answers with a file aborts the navigation. That is a download, not an error.
@@ -255,24 +260,43 @@ export class AgentBrowser {
   }
 
   /** Every file this session's browser has downloaded, and the folder they are in. */
-  downloads(sessionId: string): { folder: string; files: DownloadedFile[] } {
+  async downloads(sessionId: string): Promise<{ folder: string; files: DownloadedFile[] }> {
     this.options.downloads.takeNew(sessionId);
-    return { folder: this.options.downloads.dirOf(sessionId), files: this.options.downloads.list(sessionId) };
+    this.clearDownloadChip(sessionId);
+    return { folder: this.options.downloads.dirOf(sessionId), files: await this.options.downloads.listWithDisk(sessionId) };
   }
 
-  /** Resolves with the site once this session has had a question before the user for APPROVAL_REPLY_MS. */
-  private askedTooLong(page: Page): { promise: Promise<string>; cancel(): void } {
+  private clearDownloadChip(sessionId: string): void {
+    const page = this.pages.get(sessionId);
+    if (page) page.downloadChip = false;
+    this.options.clearChip(sessionId, DOWNLOAD_CHIP_KEY);
+  }
+
+  /**
+   * Resolves with the site once a question this call raised (asked after `since`) has been before
+   * the user for APPROVAL_REPLY_MS, and marks it as owing the session its outcome. Never resolves
+   * for a session that cannot be sent a notice: its call waits, as it always did.
+   */
+  private askedTooLong(page: Page, since: number): { promise: Promise<string>; cancel(): void } {
     let clock: NodeJS.Timeout | undefined;
     const promise = new Promise<string>((resolve) => {
+      if (!this.options.canNotify(page.sessionId)) return;
       const tick = 250;
       let waited = 0;
       clock = setInterval(() => {
-        const approval = [...this.approvals.values()].find((candidate) => candidate.sessionId === page.sessionId);
+        const approval = [...this.approvals.values()].find((candidate) => candidate.sessionId === page.sessionId && candidate.seq > since);
         waited = approval ? waited + tick : 0;
-        if (approval && waited >= APPROVAL_REPLY_MS) resolve(approval.site);
+        if (!approval || waited < APPROVAL_REPLY_MS) return;
+        approval.announce = true;
+        resolve(approval.site);
       }, tick);
     });
     return { promise, cancel: () => clearInterval(clock) };
+  }
+
+  /** A line for the session's prompt. Fixed wording and a host name only: nothing a page wrote goes in. */
+  private tell(sessionId: string, text: string): void {
+    if (this.options.canNotify(sessionId)) this.options.notify(sessionId, text.replace(/\s+/g, " ").slice(0, 300));
   }
 
   async snapshot(sessionId: string, selector: string | null, options: SnapshotOptions = { main: false, from: 0 }) {
@@ -285,15 +309,17 @@ export class AgentBrowser {
 
   async click(sessionId: string, ref: number) {
     const page = await this.pageForInput(sessionId);
+    const mark = this.mark(page);
+    // Draw first, then look: what is located must be where the click will land.
+    await this.painted(page);
     const target = (await this.evaluateValue(page, locateExpression(ref))) as { error?: string; x: number; y: number; tag: string; coveredBy?: string };
     if (target.error) throw new BrowserError(target.error);
     const before = page.url;
-    await this.painted(page);
     await this.send(page, "Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x, y: target.y });
     for (const type of ["mousePressed", "mouseReleased"]) {
       await this.send(page, "Input.dispatchMouseEvent", { type, x: target.x, y: target.y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1 });
     }
-    const waiting = await this.settle(page);
+    const waiting = await this.settle(page, mark);
     return {
       clicked: target.tag,
       ...(target.coveredBy ? { coveredBy: target.coveredBy } : {}),
@@ -311,16 +337,18 @@ export class AgentBrowser {
     else await this.send(page, "Input.insertText", { text });
     let waiting: Waiting = {};
     if (submit) {
+      const mark = this.mark(page);
       await this.pressKey(page, "Enter");
-      waiting = await this.settle(page);
+      waiting = await this.settle(page, mark);
     }
     return { typed: text.length, submitted: submit, url: page.url, ...waiting, ...this.freshDownloads(sessionId) };
   }
 
   async key(sessionId: string, combo: string) {
     const page = await this.pageForInput(sessionId);
+    const mark = this.mark(page);
     await this.pressKey(page, combo);
-    const waiting = await this.settle(page);
+    const waiting = await this.settle(page, mark);
     return { pressed: combo, url: page.url, ...waiting, ...this.freshDownloads(sessionId) };
   }
 
@@ -355,7 +383,8 @@ export class AgentBrowser {
     if (kind !== "file-input") throw new BrowserError(`[${ref}] 요소는 파일을 고르는 입력이 아닙니다.`);
     const handle = await this.send<{ result?: { objectId?: string } }>(page, "Runtime.evaluate", { expression: element, returnByValue: false });
     if (!handle.result?.objectId) throw new BrowserError(`[${ref}] 요소를 찾지 못했습니다. browser_snapshot을 다시 받으세요.`);
-    await this.send(page, "DOM.setFileInputFiles", { files: [wanted], objectId: handle.result.objectId });
+    // The path that was checked is the one Chrome is given.
+    await this.send(page, "DOM.setFileInputFiles", { files: [real], objectId: handle.result.objectId });
     return { uploaded: path.basename(wanted), size };
   }
 
@@ -407,7 +436,8 @@ export class AgentBrowser {
       if (this.opening.has(sessionId)) this.cancelled.add(sessionId);
       return { closed: false };
     }
-    this.drop(page);
+    // The session closed it itself: it needs no notice that it did.
+    this.drop(page, true);
     page.pipe.send("Target.closeTarget", { targetId: page.targetId }).catch(() => undefined);
     return { closed: true };
   }
@@ -416,7 +446,8 @@ export class AgentBrowser {
   async forget(sessionId: string): Promise<void> {
     this.close(sessionId);
     await fs.rm(path.join(this.options.screenshotDir, safeName(sessionId)), { recursive: true, force: true }).catch(() => undefined);
-    await this.options.downloads.forget(sessionId);
+    const receiving = await this.options.downloads.forget(sessionId);
+    for (const guid of receiving) this.wired?.pipe.send("Browser.cancelDownload", { guid }).catch(() => undefined);
   }
 
   // ── What the user's side calls ───────────────────────────────────────────────────────────────
@@ -489,6 +520,7 @@ export class AgentBrowser {
     for (const popup of this.googlePopups.values()) this.options.clearChip(popup.opener.sessionId, POPUP_CHIP_KEY);
     this.googlePopups.clear();
     this.unclaimed.clear();
+    this.options.downloads.failReceiving();
     for (const waiter of [...this.claimWaiters.values()]) waiter.reject(new BrowserError(CLOSED_MESSAGE));
     for (const page of [...this.pages.values()]) this.drop(page);
     this.publish();
@@ -498,7 +530,7 @@ export class AgentBrowser {
   modeChanged(): void {
     const loginOpen = this.options.chrome.mode === "login";
     if (this.loginWasOpen && !loginOpen) {
-      for (const sessionId of this.awaitingLogin) this.options.notify(sessionId, "[browser] 로그인 창이 닫혔습니다. browser_open으로 다시 여세요.");
+      for (const sessionId of this.awaitingLogin) this.tell(sessionId, "[browser] 로그인 창이 닫혔습니다. browser_open으로 다시 여세요.");
       this.awaitingLogin.clear();
     }
     this.loginWasOpen = loginOpen;
@@ -508,7 +540,7 @@ export class AgentBrowser {
   async dispose(): Promise<void> {
     // A tool call that arrives while the app is quitting must not start a Chrome nobody will stop.
     this.disposed = true;
-    for (const page of [...this.pages.values()]) this.drop(page);
+    for (const page of [...this.pages.values()]) this.drop(page, true);
     this.stopWindowCheck();
     await this.options.chrome.stop();
   }
@@ -519,10 +551,7 @@ export class AgentBrowser {
     const page = this.pages.get(sessionId);
     if (!page && this.options.chrome.mode === "login") throw new BrowserError(LOGIN_OPEN_MESSAGE);
     if (!page) throw new BrowserError("이 세션은 아직 브라우저를 열지 않았습니다. browser_open으로 먼저 페이지를 여세요.");
-    if (page.downloadChip) {
-      page.downloadChip = false;
-      this.options.clearChip(sessionId, DOWNLOAD_CHIP_KEY);
-    }
+    if (page.downloadChip) this.clearDownloadChip(sessionId);
     return page;
   }
 
@@ -632,6 +661,8 @@ export class AgentBrowser {
       idleWaiters: [],
       dialog: null,
       shownOnRequest: false,
+      opens: 0,
+      frames: new Set(),
       downloadsBegun: 0,
       downloadChip: false,
       requests: new Map(),
@@ -693,7 +724,7 @@ export class AgentBrowser {
   }
 
   /** Forgets a page whose window is gone or going. Does not talk to the browser. */
-  private drop(page: Page): void {
+  private drop(page: Page, bySession = false): void {
     if (this.pages.get(page.sessionId) !== page) return;
     this.pages.delete(page.sessionId);
     this.byCdp.delete(page.cdp);
@@ -701,9 +732,13 @@ export class AgentBrowser {
     this.retired.add(page.targetId);
     setTimeout(() => this.retired.delete(page.targetId), 10_000).unref?.();
     for (const approval of [...this.approvals.values()]) {
-      if (approval.sessionId === page.sessionId) this.settleApproval(approval.id, "closed");
+      if (approval.sessionId === page.sessionId) this.settleApproval(approval.id, "closed", bySession);
     }
+    // The session asked the user to look and was told it would hear back: closing the window is an answer too.
+    if (page.shownOnRequest && !bySession) this.tell(page.sessionId, "[browser] 브라우저 창이 닫혔습니다. 필요하면 browser_open으로 다시 여세요.");
+    page.shownOnRequest = false;
     this.options.clearChip(page.sessionId, SHOW_CHIP_KEY);
+    this.options.clearChip(page.sessionId, DOWNLOAD_CHIP_KEY);
     for (const [session, popup] of [...this.googlePopups]) {
       if (popup.opener !== page) continue;
       this.googlePopups.delete(session);
@@ -752,7 +787,7 @@ export class AgentBrowser {
 
   /** A download belongs to the session whose page started it. One nobody can be tied to does not happen. */
   private onDownloadBegin(pipe: CdpPipe, params: Record<string, any>): void {
-    const page = this.pageByTarget(params.frameId);
+    const page = [...this.pages.values()].find((candidate) => candidate.targetId === params.frameId || candidate.frames.has(params.frameId));
     if (!page) {
       pipe.send("Browser.cancelDownload", { guid: params.guid }).catch(() => undefined);
       return;
@@ -768,11 +803,8 @@ export class AgentBrowser {
     if (outcome === null) return;
     if (outcome === "too-big") {
       pipe.send("Browser.cancelDownload", { guid }).catch(() => undefined);
-      for (const page of this.pages.values()) {
-        if (this.options.downloads.list(page.sessionId).some((file) => file.state === "receiving")) {
-          this.log(page, { kind: "request", level: "error", text: "내려받기를 끊었습니다: 500MB를 넘는 파일은 받지 않습니다." });
-        }
-      }
+      const owner = this.pages.get(this.options.downloads.sessionOf(guid) ?? "");
+      if (owner) this.log(owner, { kind: "request", level: "error", text: "내려받기를 끊었습니다: 500MB를 넘는 파일은 받지 않습니다." });
       return;
     }
     const page = this.pages.get(outcome.sessionId);
@@ -904,6 +936,13 @@ export class AgentBrowser {
           for (const waiter of page.idleWaiters.splice(0)) waiter();
           this.publish();
         }
+        break;
+      case "Page.frameAttached":
+        page.frames.add(String(params.frameId));
+        break;
+      case "Page.frameDetached":
+        // "swap" is a frame moving to another process, not leaving the page.
+        if (params.reason !== "swap") page.frames.delete(String(params.frameId));
         break;
       case "Page.frameNavigated":
         if (!params.frame?.parentId) this.noteLocation(page, { url: params.frame?.url });
@@ -1049,17 +1088,18 @@ export class AgentBrowser {
       const existing = [...this.approvals.values()].find((approval) => approval.sessionId === sessionId && approval.site === site);
       if (existing) {
         existing.waiters.push(resolve);
+        existing.seq = ++this.approvalSeq;
         return;
       }
       const id = this.options.idFactory();
       const timer = setTimeout(() => this.settleApproval(id, "deny"), APPROVAL_TIMEOUT_MS);
-      this.approvals.set(id, { id, sessionId, site, waiters: [resolve], timer });
+      this.approvals.set(id, { id, sessionId, site, waiters: [resolve], timer, seq: ++this.approvalSeq, announce: false });
       this.options.setChip(sessionId, { key: ASK_CHIP_KEY, text: `사이트 승인 대기: ${site}`, color: "amber" });
       this.publish();
     });
   }
 
-  private settleApproval(id: string, answer: ApprovalOutcome): void {
+  private settleApproval(id: string, answer: ApprovalOutcome, quiet = false): void {
     const approval = this.approvals.get(id);
     if (!approval) return;
     this.approvals.delete(id);
@@ -1068,6 +1108,18 @@ export class AgentBrowser {
       this.options.clearChip(approval.sessionId, ASK_CHIP_KEY);
     }
     for (const waiter of approval.waiters) waiter(answer);
+    // One notice per question, whatever was waiting on it, and it says what the user actually answered.
+    if (approval.announce && !quiet) {
+      const { site } = approval;
+      this.tell(
+        approval.sessionId,
+        answer === "closed"
+          ? `[browser] ${site} 승인을 기다리던 브라우저 창이 닫혔습니다. 필요하면 browser_open으로 다시 여세요.`
+          : answer === "deny"
+            ? `[browser] 사용자가 ${site} 열기를 허용하지 않았습니다(거절했거나 5분 안에 답하지 않음).`
+            : `[browser] 사용자가 ${site} 열기를 허용했습니다. browser_snapshot으로 지금 페이지를 확인하세요.`,
+      );
+    }
     this.publish();
   }
 
@@ -1118,31 +1170,29 @@ export class AgentBrowser {
   }
 
   /** Gives a click or a key press time to start a navigation, then waits for the page to stop loading. */
-  private async settle(page: Page): Promise<Waiting> {
+  private async settle(page: Page, mark: { since: number; before: Set<Promise<unknown>> }): Promise<Waiting> {
     await sleep(250);
+    // Only what this call set off. A navigation an earlier call is still waiting on is not this one's to wait for.
+    const own = () => [...page.pending].filter((work) => !mark.before.has(work));
     const decided = (async () => {
-      while (page.pending.size > 0) await Promise.allSettled([...page.pending]);
+      for (let mine = own(); mine.length > 0; mine = own()) await Promise.allSettled(mine);
     })();
-    const waiting = this.askedTooLong(page);
+    const waiting = this.askedTooLong(page, mark.since);
     try {
       const site = await Promise.race([decided.then(() => null), waiting.promise]);
-      if (site !== null) {
-        // The navigation is the user's to allow. Answer now; tell the session how it ended.
-        page.blockReason = null;
-        void decided.then(async () => {
-          await Promise.race([this.idle(page), sleep(10_000)]);
-          await this.refresh(page);
-          if (this.pages.get(page.sessionId) !== page) return;
-          this.options.notify(page.sessionId, page.blockReason ? `[browser] ${page.blockReason}` : `[browser] ${site} 승인됨. 지금 주소: ${page.url}`);
-        });
-        return { pending: "site-approval", site, note: WAITING_NOTE };
-      }
+      // The navigation is the user's to allow. Answer now; their answer reaches the session as a notice.
+      if (site !== null) return { pending: "site-approval", site, note: WAITING_NOTE };
     } finally {
       waiting.cancel();
     }
     await Promise.race([this.idle(page), sleep(10_000)]);
     await this.refresh(page);
     return {};
+  }
+
+  /** Taken before a tool acts, so `settle` can tell what the action set off from what was already under way. */
+  private mark(page: Page): { since: number; before: Set<Promise<unknown>> } {
+    return { since: this.approvalSeq, before: new Set(page.pending) };
   }
 
   /** Reads where the page is now. Asked of the browser, not the page, so it answers even when the page hangs. */
@@ -1215,7 +1265,7 @@ export class AgentBrowser {
     page.visible = false;
     if (page.shownOnRequest) {
       page.shownOnRequest = false;
-      this.options.notify(page.sessionId, `[browser] 사용자가 브라우저 창을 보고 숨겼습니다. 지금 주소: ${page.url}`);
+      this.tell(page.sessionId, "[browser] 사용자가 브라우저 창을 보고 숨겼습니다. browser_snapshot으로 지금 페이지를 확인하세요.");
     }
     // A dialog the user walked away from would freeze the page for good.
     if (page.dialog) {

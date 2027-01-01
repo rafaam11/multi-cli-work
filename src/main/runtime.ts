@@ -695,7 +695,12 @@ export async function createDesktopRuntime(
   });
   // What sessions download: a folder per session under the app's data, never a synced drive.
   const agentBrowserDownloads = new SessionDownloads(path.join(userData, "browser-downloads"));
-  await agentBrowserDownloads.prepare();
+  // A downloads folder that cannot be made must not keep the app from starting.
+  await agentBrowserDownloads.prepare().catch(() => undefined);
+  const agentSessionReadsNotices = (sessionId: string) => {
+    const session = coordinator.list().find((candidate) => candidate.id === sessionId);
+    return session !== undefined && isCodingAgentId(session.kind);
+  };
   const agentBrowser: AgentBrowser = new AgentBrowser({
     chrome: agentChrome,
     downloads: agentBrowserDownloads,
@@ -712,9 +717,9 @@ export async function createDesktopRuntime(
     clearChip: (sessionId, key) => indicators.clearChips(sessionId, key),
     publish: (state) => sendToMainWindow(host.getMainWindow(), "agent-browser:changed", state),
     // Only an agent reads its prompt as words; in a shell the line would run as a command.
+    canNotify: agentSessionReadsNotices,
     notify: (sessionId, text) => {
-      const session = coordinator.list().find((candidate) => candidate.id === sessionId);
-      if (session && isCodingAgentId(session.kind)) void delivery.enqueue({ to: sessionId, text, raw: true }).catch(() => undefined);
+      if (agentSessionReadsNotices(sessionId)) void delivery.enqueue({ to: sessionId, text, raw: true }).catch(() => undefined);
     },
     idFactory: () => crypto.randomUUID(),
   });

@@ -19,7 +19,11 @@ const SNAPSHOT_SOURCE = String.raw`function (selector, maxChars, mainOnly, from)
   if (!root) return { error: "selector와 맞는 요소가 없습니다: " + selector };
   var note = null;
   if (!selector && mainOnly) {
-    var region = document.querySelector("main") || document.querySelector("[role=main]");
+    // The first one that is on screen: some pages keep a hidden <main> for another view.
+    var region = Array.from(document.querySelectorAll("main, [role=main]")).filter(function (candidate) {
+      var rect = candidate.getBoundingClientRect();
+      return rect.width > 0 && rect.height > 0;
+    })[0];
     if (region) root = region;
     else note = "이 페이지에는 본문 영역(main)이 없어 전체를 돌려줍니다.";
   }
@@ -157,6 +161,7 @@ const SNAPSHOT_SOURCE = String.raw`function (selector, maxChars, mainOnly, from)
     scroll: Math.round(scrollY) + "/" + Math.max(0, Math.round(document.documentElement.scrollHeight - innerHeight)),
     elements: refs.length,
     truncated: truncated,
+    lines: count,
     next: next === null ? undefined : next,
     note: note === null ? undefined : note,
     outline: lines.join("\n")

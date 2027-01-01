@@ -96,6 +96,7 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
       clearChip: (sessionId, key) => void chips.push(`${sessionId}:${key}:cleared`),
       publish: (state) => void states.push(state),
       notify: (sessionId, text) => void notices.push(`${sessionId}: ${text}`),
+      canNotify: () => true,
       idFactory: () => `approval-${++ids}`,
     });
   });
@@ -183,8 +184,8 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
     await browser.open("s1", `http://127.0.0.1:${port}/`);
     const snapshot = (await browser.snapshot("s1", null)) as { outline: string };
     const clicked = (await browser.click("s1", refOf(snapshot.outline, "키 만들기"))) as { downloads?: Array<{ path: string }> };
-    await waitFor(() => browser.downloads("s1").files.some((file) => file.state === "done"));
-    const listed = browser.downloads("s1");
+    await waitFor(() => downloads.list("s1").some((file) => file.state === "done"));
+    const listed = await browser.downloads("s1");
     expect(listed.folder).toBe(downloads.dirOf("s1"));
     expect(listed.files).toEqual([{ name: "service-key.json", path: path.join(downloads.dirOf("s1"), "service-key.json"), size: 29, state: "done" }]);
     expect(fs.readFileSync(listed.files[0].path!, "utf8")).toBe('{"private_key":"do-not-echo"}');

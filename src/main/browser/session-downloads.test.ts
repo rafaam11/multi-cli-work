@@ -64,6 +64,35 @@ describe("SessionDownloads", () => {
     expect(fs.readFileSync(path.join(root, "s", "report (3).pdf"), "utf8")).toBe("g3");
   });
 
+  it("keeps both files when two of the same name finish at the same moment", async () => {
+    for (const guid of ["g1", "g2"]) {
+      downloads.begin(guid, "s", "r.csv");
+      land(guid, guid);
+    }
+    const done = await Promise.all([downloads.progress("g1", "completed", 2), downloads.progress("g2", "completed", 2)]);
+    const paths = done.map((outcome) => (outcome && outcome !== "too-big" ? outcome.file.path! : ""));
+    expect(new Set(paths).size).toBe(2);
+    expect(paths.map((file) => fs.readFileSync(file, "utf8")).sort()).toEqual(["g1", "g2"]);
+  });
+
+  it("lists files left in the session's folder by an earlier run", async () => {
+    fs.mkdirSync(downloads.dirOf("s"), { recursive: true });
+    fs.writeFileSync(path.join(downloads.dirOf("s"), "old.json"), "12345");
+    expect(await downloads.listWithDisk("s")).toEqual([{ name: "old.json", path: path.join(downloads.dirOf("s"), "old.json"), size: 5, state: "done" }]);
+    expect(await downloads.listWithDisk("nobody")).toEqual([]);
+  });
+
+  it("reports an oversize download once, and hands back what to cancel when a session goes", async () => {
+    downloads.begin("g1", "s", "huge.bin");
+    downloads.begin("g2", "s", "more.bin");
+    expect(await downloads.progress("g1", "inProgress", MAX_DOWNLOAD_BYTES + 1)).toBe("too-big");
+    expect(await downloads.progress("g1", "inProgress", MAX_DOWNLOAD_BYTES + 2)).toBeNull();
+    expect(await downloads.forget("s")).toEqual(["g2"]);
+    downloads.begin("g3", "t", "x.bin");
+    downloads.failReceiving();
+    expect(downloads.list("t")).toEqual([{ name: "x.bin", path: null, size: 0, state: "failed" }]);
+  });
+
   it("marks a cancelled download failed and leaves nothing behind", async () => {
     downloads.begin("g1", "s", "big.iso");
     land("g1", "partial");
@@ -76,6 +105,7 @@ describe("SessionDownloads", () => {
   it("says when a download has grown past the limit, and ignores ones it was never told about", async () => {
     downloads.begin("g1", "s", "huge.bin");
     expect(await downloads.progress("g1", "inProgress", MAX_DOWNLOAD_BYTES + 1)).toBe("too-big");
+    expect(downloads.sessionOf("g1")).toBe("s");
     expect(await downloads.progress("unknown", "completed", 1)).toBeNull();
     expect(downloads.owns("g1")).toBe(true);
     expect(downloads.owns("unknown")).toBe(false);

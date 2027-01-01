@@ -43,6 +43,8 @@ export function safeFileName(suggested: string): string {
 
 export class SessionDownloads {
   private readonly entries = new Map<string, Entry>();
+  /** Disk work runs one piece at a time: two files of one name must not both find the name free. */
+  private queue: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly root: string) {}
 
@@ -65,6 +67,16 @@ export class SessionDownloads {
     return this.entries.has(guid);
   }
 
+  sessionOf(guid: string): string | null {
+    return this.entries.get(guid)?.sessionId ?? null;
+  }
+
+  private serial<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(work, work);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
   begin(guid: string, sessionId: string, suggestedFilename: string): void {
     this.entries.set(guid, { sessionId, name: safeFileName(suggestedFilename), path: null, size: 0, state: "receiving", reported: false });
   }
@@ -73,7 +85,11 @@ export class SessionDownloads {
    * Chrome's progress for one download. Resolves with the finished file once it has been moved,
    * `too-big` when it should be cancelled, and null otherwise.
    */
-  async progress(guid: string, state: string, receivedBytes: number): Promise<{ sessionId: string; file: DownloadedFile } | "too-big" | null> {
+  progress(guid: string, state: string, receivedBytes: number): Promise<{ sessionId: string; file: DownloadedFile } | "too-big" | null> {
+    return this.serial(() => this.settle(guid, state, receivedBytes));
+  }
+
+  private async settle(guid: string, state: string, receivedBytes: number): Promise<{ sessionId: string; file: DownloadedFile } | "too-big" | null> {
     const entry = this.entries.get(guid);
     if (!entry || entry.state !== "receiving") return null;
     entry.size = receivedBytes;
@@ -83,7 +99,13 @@ export class SessionDownloads {
       await fs.rm(incoming, { force: true }).catch(() => undefined);
       return null;
     }
-    if (state !== "completed") return receivedBytes > MAX_DOWNLOAD_BYTES ? "too-big" : null;
+    if (state !== "completed") {
+      if (receivedBytes <= MAX_DOWNLOAD_BYTES) return null;
+      // Said once. The caller cancels it; what Chrome reports afterwards is ignored.
+      entry.state = "failed";
+      await fs.rm(incoming, { force: true }).catch(() => undefined);
+      return "too-big";
+    }
     const directory = this.dirOf(entry.sessionId);
     try {
       await fs.mkdir(directory, { recursive: true });
@@ -111,11 +133,42 @@ export class SessionDownloads {
     return fresh.map((entry) => this.view(entry));
   }
 
-  async forget(sessionId: string): Promise<void> {
-    for (const [guid, entry] of [...this.entries]) {
-      if (entry.sessionId === sessionId) this.entries.delete(guid);
+  /** Every tracked file, plus what an earlier run left in the session's folder. */
+  async listWithDisk(sessionId: string): Promise<DownloadedFile[]> {
+    const tracked = this.list(sessionId);
+    const directory = this.dirOf(sessionId);
+    const names = await fs.readdir(directory).catch(() => [] as string[]);
+    const known = new Set(tracked.map((file) => file.path));
+    const found: DownloadedFile[] = [];
+    for (const name of names.sort()) {
+      const file = path.join(directory, name);
+      if (known.has(file)) continue;
+      const stat = await fs.stat(file).catch(() => null);
+      if (stat?.isFile()) found.push({ name, path: file, size: stat.size, state: "done" });
     }
-    await fs.rm(this.dirOf(sessionId), { recursive: true, force: true }).catch(() => undefined);
+    return [...found, ...tracked];
+  }
+
+  /** Chrome is gone: what it was still receiving will never finish. */
+  failReceiving(): void {
+    for (const entry of this.entries.values()) {
+      if (entry.state === "receiving") entry.state = "failed";
+    }
+  }
+
+  /** Removes the session's files. Resolves with the downloads still arriving, for the caller to cancel. */
+  forget(sessionId: string): Promise<string[]> {
+    return this.serial(async () => {
+      const receiving: string[] = [];
+      for (const [guid, entry] of [...this.entries]) {
+        if (entry.sessionId !== sessionId) continue;
+        if (entry.state === "receiving") receiving.push(guid);
+        this.entries.delete(guid);
+        await fs.rm(path.join(this.incomingDir, guid), { force: true }).catch(() => undefined);
+      }
+      await fs.rm(this.dirOf(sessionId), { recursive: true, force: true }).catch(() => undefined);
+      return receiving;
+    });
   }
 
   private view(entry: Entry): DownloadedFile {
