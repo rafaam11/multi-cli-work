@@ -31,6 +31,17 @@ const PAGE = `<!doctype html><html><head><title>Dev page</title></head>
 
 function serve(host: string): Promise<{ server: http.Server; port: number }> {
   const server = http.createServer((request, response) => {
+    if (request.url === "/export.csv") {
+      response.writeHead(200, { "content-type": "text/csv", "content-disposition": 'attachment; filename="orders.csv"' });
+      response.end("id,total\n42,9\n");
+      return;
+    }
+    if (request.url === "/tools") {
+      response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      response.end(`<title>Tools</title><nav><a href="/">Site menu</a></nav><main><h1>Tools</h1><a href="/export.csv">Export orders</a>
+        <label>Attach <input type="file" onchange="document.getElementById('picked').textContent = 'picked:' + this.files[0].name"></label><p id="picked">none</p></main>`);
+      return;
+    }
     if (request.url === "/" || request.url === "/second") {
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       response.end(request.url === "/" ? PAGE : "<title>Second</title><h1>Second page</h1>");
@@ -181,8 +192,9 @@ test("a session drives its own Chrome window through the MCP tools, and the user
     expect(opened).toMatchObject({ url: localUrl, title: "Dev page", status: 200, consoleErrors: 0 });
     await expect(globe).toBeVisible();
     expect((await browserState()).pages).toMatchObject([{ url: localUrl, visible: false, needsGoogleSignIn: false }]);
-    // The page is not drawn inside the app: the app still has its one window and no extra view.
-    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((window) => window.isVisible()).length)).toBe(1);
+    // The page is not drawn inside the app: the app opened no window of its own for it. (Not "exactly
+    // one visible": on a desk in use the app's window can be hidden for a moment by something else.)
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1);
     // It runs in the profile of its own, under the app's data folder.
     expect(await fs.access(path.join(userData, "agent-chrome-profile", "chrome")).then(() => true, () => false)).toBe(true);
 
@@ -248,6 +260,21 @@ test("a session drives its own Chrome window through the MCP tools, and the user
     await expect(strip).toContainText("127.0.0.2");
     await strip.getByRole("button", { name: "이번만" }).click();
     expect(await redirected.read()).toMatchObject({ url: outsideUrl, title: "Dev page" });
+
+    // Only the main region, a download kept in the app's folder by path, and a file sent from the session's folder.
+    expect(await tool("browser_open", { url: `${localUrl}tools` })).toMatchObject({ title: "Tools" });
+    const toolsOutline = (await tool("browser_snapshot", { main: true })).outline as string;
+    expect(toolsOutline).toContain("# Tools");
+    expect(toolsOutline).not.toContain("Site menu");
+    await tool("browser_click", { ref: Number(/\[(\d+)\] link "Export orders"/.exec(toolsOutline)?.[1]) });
+    await expect.poll(async () => ((await tool("browser_downloads")).files as Array<{ state: string }>).map((file) => file.state)).toEqual(["done"]);
+    const downloaded = (await tool("browser_downloads")).files[0] as { name: string; path: string; size: number };
+    expect(downloaded).toMatchObject({ name: "orders.csv", size: 14 });
+    expect(downloaded.path.startsWith(path.join(userData, "browser-downloads"))).toBe(true);
+    expect(await fs.readFile(downloaded.path, "utf8")).toBe("id,total\n42,9\n");
+    expect(await tool("browser_upload", { ref: Number(/\[(\d+)\] input\(file\)/.exec(toolsOutline)?.[1]), path: "local.html" })).toMatchObject({ uploaded: "local.html" });
+    expect((await tool("browser_eval", { expression: "document.getElementById('picked').textContent" })).result).toBe('"picked:local.html"');
+    expect((await tool("browser_upload", { ref: 0, path: path.join(os.homedir(), ".gitconfig") })).error).toContain("세션 폴더 밖");
 
     // The agent asks the user to look; the globe brings the session's Chrome window out, and sends it back.
     expect(await tool("browser_show", { reason: "로그인 필요" })).toMatchObject({ shown: false });
