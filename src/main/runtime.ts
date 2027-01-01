@@ -86,6 +86,7 @@ import { HtmlPreviewView } from "./providers/html-preview-view";
 import { AgentBrowser } from "./browser/agent-browser";
 import { ChromeHost } from "./browser/chrome-host";
 import { locateBrowser } from "./browser/chrome-locator";
+import { SessionDownloads } from "./browser/session-downloads";
 import { ProjectService } from "./projects/project-service";
 import { PROJECT_REGISTRY_PATH, readProjectRegistry, restoreProjectRegistryFromBackup } from "./projects/project-registry";
 import { WorkProjectService } from "./projects/work-project-service";
@@ -692,8 +693,12 @@ export async function createDesktopRuntime(
     onModeChanged: () => agentBrowser.modeChanged(),
     onDrivingLost: () => agentBrowser.drivingLost(),
   });
+  // What sessions download: a folder per session under the app's data, never a synced drive.
+  const agentBrowserDownloads = new SessionDownloads(path.join(userData, "browser-downloads"));
+  await agentBrowserDownloads.prepare();
   const agentBrowser: AgentBrowser = new AgentBrowser({
     chrome: agentChrome,
+    downloads: agentBrowserDownloads,
     browserKind: () => locateAgentBrowser()?.kind ?? null,
     cwdOf: (sessionId) => coordinator.list().find((session) => session.id === sessionId)?.cwd ?? null,
     enabled: () => settingsService.current().browser.enabled,

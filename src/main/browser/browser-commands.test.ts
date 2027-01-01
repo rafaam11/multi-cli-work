@@ -15,6 +15,7 @@ function target(): BrowserCommandTarget {
     screenshot: vi.fn(async () => ({ path: "shot.png" })),
     requestShow: vi.fn(() => ({ shown: false })),
     close: vi.fn(() => ({ closed: true })),
+    downloads: vi.fn(() => ({ folder: "d", files: [] })),
   };
 }
 
@@ -31,6 +32,8 @@ describe("browser commands", () => {
     await handleBrowserCommand("browser-screenshot", { fullPage: true }, "s1", browser);
     await handleBrowserCommand("browser-show", { reason: "로그인 필요" }, "s1", browser);
     await handleBrowserCommand("browser-close", {}, "s1", browser);
+    expect(await handleBrowserCommand("browser-downloads", {}, "s1", browser)).toEqual({ folder: "d", files: [] });
+    expect(browser.downloads).toHaveBeenCalledWith("s1");
     expect(browser.open).toHaveBeenCalledWith("s1", "localhost:3000");
     expect(browser.snapshot).toHaveBeenNthCalledWith(1, "s1", null);
     expect(browser.snapshot).toHaveBeenNthCalledWith(2, "s1", "main");

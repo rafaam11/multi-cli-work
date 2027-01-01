@@ -13,6 +13,7 @@ import type { AgentBrowserState } from "../../shared/agent-browser-types";
 import { AgentBrowser } from "./agent-browser";
 import { ChromeHost } from "./chrome-host";
 import { locateBrowser } from "./chrome-locator";
+import { SessionDownloads } from "./session-downloads";
 
 const located = locateBrowser({ override: "", env: process.env, platform: process.platform, exists: fs.existsSync });
 const enabled = process.env.MCW_REAL_CHROME === "1" && located !== null;
@@ -30,12 +31,18 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
   let port = 0;
   let host: ChromeHost;
   let browser: AgentBrowser;
+  let downloads: SessionDownloads;
   let ids = 0;
 
   beforeAll(async () => {
     server = http.createServer((request, response) => {
       const url = request.url ?? "/";
       hits.push(`${request.headers.host}${url}`);
+      if (url === "/key.json") {
+        response.writeHead(200, { "content-type": "application/json", "content-disposition": 'attachment; filename="service-key.json"' });
+        response.end('{"private_key":"do-not-echo"}');
+        return;
+      }
       if (url === "/redirect") {
         response.writeHead(302, { location: `http://127.0.0.2:${port}/outside` });
         response.end();
@@ -48,6 +55,7 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
             "Dev page",
             `<h1>Orders</h1><button id="go">눌러 보기</button><input id="name" placeholder="이름"><p id="out"></p>
              <a href="/second" target="_blank">새 창 링크</a>
+             <a href="/key.json">키 만들기</a>
              <button id="gsi" onclick="window.open('https://accounts.google.com/o/oauth2/v2/auth?client_id=test', 'gsi', 'width=480,height=640')">구글로 로그인</button>
              <script>
                document.getElementById("go").addEventListener("click", (e) => { document.getElementById("out").textContent = "trusted:" + e.isTrusted; console.error("clicked"); });
@@ -66,8 +74,11 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
       onModeChanged: () => browser.modeChanged(),
       onDrivingLost: () => browser.drivingLost(),
     });
+    downloads = new SessionDownloads(path.join(root, "downloads"));
+    await downloads.prepare();
     browser = new AgentBrowser({
       chrome: host,
+      downloads,
       browserKind: () => located!.kind,
       cwdOf: () => root,
       enabled: () => true,
@@ -159,6 +170,25 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
     expect(await browser.evaluate("s1", "document.title")).toEqual({ result: '"Dev page"' });
     browser.close("s1");
     expect(chips).toContain("s1:browser-popup:cleared");
+  }, 60_000);
+
+  it("saves what the page downloads in the session's folder and hands back the path, not the file", async () => {
+    await browser.open("s1", `http://127.0.0.1:${port}/`);
+    const snapshot = (await browser.snapshot("s1", null)) as { outline: string };
+    const clicked = (await browser.click("s1", refOf(snapshot.outline, "키 만들기"))) as { downloads?: Array<{ path: string }> };
+    await waitFor(() => browser.downloads("s1").files.some((file) => file.state === "done"));
+    const listed = browser.downloads("s1");
+    expect(listed.folder).toBe(downloads.dirOf("s1"));
+    expect(listed.files).toEqual([{ name: "service-key.json", path: path.join(downloads.dirOf("s1"), "service-key.json"), size: 29, state: "done" }]);
+    expect(fs.readFileSync(listed.files[0].path!, "utf8")).toBe('{"private_key":"do-not-echo"}');
+    expect(JSON.stringify([clicked, listed])).not.toContain("do-not-echo");
+    // The page the link was on is still there.
+    expect(browser.state().pages[0].url).toBe(`http://127.0.0.1:${port}/`);
+
+    // Opening the address directly is a download too, not a page that failed to load.
+    const opened = (await browser.open("s1", `http://127.0.0.1:${port}/key.json`)) as { loadError?: string; downloads?: Array<{ name: string }> };
+    expect(opened.loadError).toBeUndefined();
+    expect(opened.downloads?.map((file) => file.name)).toEqual(["service-key (2).json"]);
   }, 60_000);
 
   it("dismisses an alert in the hidden window so the page keeps running", async () => {

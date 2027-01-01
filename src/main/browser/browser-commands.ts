@@ -14,6 +14,7 @@ export interface BrowserCommandTarget {
   screenshot(sessionId: string, fullPage: boolean): Promise<unknown>;
   requestShow(sessionId: string, reason: string): unknown;
   close(sessionId: string): unknown;
+  downloads(sessionId: string): unknown;
 }
 
 export const BROWSER_COMMAND_PREFIX = "browser-";
@@ -75,6 +76,8 @@ export async function handleBrowserCommand(
       return browser.requestShow(callerSessionId, text(args.reason, "reason", 200));
     case "browser-close":
       return browser.close(callerSessionId);
+    case "browser-downloads":
+      return browser.downloads(callerSessionId);
     default:
       throw new Error(`알 수 없는 명령: ${command}`);
   }

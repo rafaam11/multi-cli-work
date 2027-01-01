@@ -1,5 +1,6 @@
 // @vitest-environment node
 
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +9,7 @@ import { AgentBrowser } from "./agent-browser";
 import { CdpClosedError, type CdpEvent } from "./cdp-pipe";
 import { ChromeHostError, type ChromeMode } from "./chrome-host";
 import { GOOGLE_SIGN_IN_NOTE } from "./google-signin";
+import { MAX_DOWNLOAD_BYTES, SessionDownloads } from "./session-downloads";
 
 type Handler = (params: Record<string, any>, sessionId?: string) => unknown;
 
@@ -113,7 +115,10 @@ function setup() {
     clearProfile: vi.fn(async () => {}),
   };
   let ids = 0;
+  const downloads = new SessionDownloads(fs.mkdtempSync(path.join(os.tmpdir(), "agent-browser-dl-")));
+  fs.mkdirSync(downloads.incomingDir, { recursive: true });
   const browser = new AgentBrowser({
+    downloads,
     chrome,
     browserKind: () => "chrome",
     cwdOf: (sessionId) => (sessionId === "ghost" ? null : "C:\\dev\\app"),
@@ -134,7 +139,7 @@ function setup() {
     pipe.emit("Fetch.requestPaused", { requestId, request: { url }, frameId: frameId ?? pipe.bySession(session)!.targetId, resourceType: "Document" }, session);
     return requestId;
   };
-  return { pipe, chrome, browser, sites, chips, published, notes, flush, pause };
+  return { pipe, chrome, browser, sites, chips, published, notes, downloads, flush, pause };
 }
 
 afterEach(async () => {
@@ -152,7 +157,7 @@ describe("AgentBrowser on a real Chrome", () => {
     expect(created).toHaveLength(2);
     expect(created[0].params).toMatchObject({ url: "about:blank", newWindow: true, background: true, left: -32000, top: -32000 });
     expect(pipe.sent("Browser.setDownloadBehavior")).toHaveLength(1);
-    expect(pipe.sent("Browser.setDownloadBehavior")[0].params).toMatchObject({ behavior: "deny" });
+    expect(pipe.sent("Browser.setDownloadBehavior")[0].params).toMatchObject({ behavior: "allowAndName", eventsEnabled: true });
 
     const order = pipe.calls.filter((call) => call.sessionId === "S1").map((call) => call.method);
     expect(order.indexOf("Fetch.enable")).toBeGreaterThanOrEqual(0);
@@ -728,6 +733,66 @@ describe("AgentBrowser on a real Chrome", () => {
       ["mousePressed", 40, 50],
       ["mouseReleased", 40, 50],
     ]);
+  });
+
+  it("keeps what a session's page downloads in that session's folder, and hands back the path only", async () => {
+    const { pipe, browser, chips, downloads, flush } = setup();
+    await browser.open("a", "localhost:1");
+    expect(pipe.sent("Browser.setDownloadBehavior")[0].params.downloadPath).toBe(downloads.incomingDir);
+
+    pipe.emit("Browser.downloadWillBegin", { frameId: "T1", guid: "g1", url: "http://localhost:1/key", suggestedFilename: "key.json" });
+    fs.writeFileSync(path.join(downloads.incomingDir, "g1"), "secret");
+    pipe.emit("Browser.downloadProgress", { guid: "g1", totalBytes: 6, receivedBytes: 6, state: "completed" });
+    const saved = path.join(downloads.dirOf("a"), "key.json");
+    // Moving the file is real disk work; it finishes a moment after the event.
+    await vi.waitFor(() => expect(chips).toContain("a:browser-download:내려받음: key.json"));
+    // The next thing the session does carries the news once, and the chip goes.
+    expect(await browser.key("a", "Escape")).toMatchObject({ downloads: [{ name: "key.json", path: saved, size: 6 }] });
+    expect(chips).toContain("a:browser-download:cleared");
+    expect(await browser.key("a", "Escape")).not.toHaveProperty("downloads");
+
+    // The list stays, with where each file is and nothing of what is in it.
+    expect(browser.downloads("a")).toEqual({ folder: downloads.dirOf("a"), files: [{ name: "key.json", path: saved, size: 6, state: "done" }] });
+    expect(JSON.stringify(browser.downloads("a"))).not.toContain("secret");
+  });
+
+  it("cancels a download it cannot tie to a session's page, and one that grows too large", async () => {
+    const { pipe, browser, flush } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.emit("Browser.downloadWillBegin", { frameId: "someone-elses-tab", guid: "g9", url: "https://x.example/", suggestedFilename: "x.exe" });
+    await flush();
+    expect(pipe.sent("Browser.cancelDownload").map((call) => call.params)).toEqual([{ guid: "g9" }]);
+
+    pipe.emit("Browser.downloadWillBegin", { frameId: "T1", guid: "g2", url: "http://localhost:1/big", suggestedFilename: "big.iso" });
+    pipe.emit("Browser.downloadProgress", { guid: "g2", totalBytes: 0, receivedBytes: MAX_DOWNLOAD_BYTES + 1, state: "inProgress" });
+    await flush();
+    expect(pipe.sent("Browser.cancelDownload").map((call) => call.params.guid)).toEqual(["g9", "g2"]);
+    expect(browser.logs("a", false).entries.map((entry) => entry.text).join("\n")).toContain("내려받기를 끊었습니다");
+  });
+
+  it("treats an address that turns out to be a download as a download, not a failed page", async () => {
+    const { pipe, browser, downloads } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.handlers["Page.navigate"] = () => {
+      pipe.emit("Browser.downloadWillBegin", { frameId: "T1", guid: "g3", url: "http://localhost:1/export.csv", suggestedFilename: "export.csv" });
+      fs.writeFileSync(path.join(downloads.incomingDir, "g3"), "a,b");
+      pipe.emit("Browser.downloadProgress", { guid: "g3", totalBytes: 3, receivedBytes: 3, state: "completed" });
+      return { frameId: "T1", errorText: "net::ERR_ABORTED" };
+    };
+    const opened = await browser.open("a", "localhost:1/export.csv");
+    expect(opened).not.toHaveProperty("loadError");
+    expect(opened).toMatchObject({ downloads: [{ name: "export.csv", size: 3, state: "done" }] });
+  });
+
+  it("forgets a session's downloads with the session", async () => {
+    const { pipe, browser, downloads, flush } = setup();
+    await browser.open("a", "localhost:1");
+    pipe.emit("Browser.downloadWillBegin", { frameId: "T1", guid: "g1", url: "http://localhost:1/k", suggestedFilename: "k.txt" });
+    fs.writeFileSync(path.join(downloads.incomingDir, "g1"), "k");
+    pipe.emit("Browser.downloadProgress", { guid: "g1", totalBytes: 1, receivedBytes: 1, state: "completed" });
+    await vi.waitFor(() => expect(fs.existsSync(path.join(downloads.dirOf("a"), "k.txt"))).toBe(true));
+    await browser.forget("a");
+    expect(fs.existsSync(downloads.dirOf("a"))).toBe(false);
   });
 
   it("presses keys through the debugger", async () => {

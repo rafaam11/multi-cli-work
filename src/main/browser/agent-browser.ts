@@ -8,6 +8,7 @@ import { GOOGLE_ACCOUNT_NOTE, GOOGLE_SIGN_IN_NOTE, isGoogleAccountHost, isGoogle
 import { keyEvents } from "./key-input";
 import { classifyUrl, normalizeUrl } from "./origin-policy";
 import { focusForTypingExpression, locateExpression, snapshotExpression } from "./page-snapshot";
+import type { DownloadedFile, SessionDownloads } from "./session-downloads";
 
 /**
  * The browser a session drives: one window of a real Chrome, opened the first time the session
@@ -45,6 +46,8 @@ const MAX_RESULT_CHARS = 20_000;
 const SHOW_CHIP_KEY = "browser";
 const ASK_CHIP_KEY = "browser-ask";
 const POPUP_CHIP_KEY = "browser-popup";
+const DOWNLOAD_CHIP_KEY = "browser-download";
+const DOWNLOAD_SETTLE_MS = 3_000;
 const POPUP_BOUNDS = { left: 120, top: 90, width: 520, height: 700 };
 const LOGIN_START_URL = "https://accounts.google.com/";
 const CLOSED_MESSAGE = "브라우저가 닫혔습니다. browser_open으로 다시 여세요.";
@@ -92,6 +95,9 @@ interface Page {
   /** Why the guard last cut a navigation, for the load that was waiting on it. */
   blockReason: string | null;
   idleWaiters: Array<() => void>;
+  /** Downloads this page has started, ever. A navigation that "failed" while this grew was a download. */
+  downloadsBegun: number;
+  downloadChip: boolean;
   /** The window was brought out because the session asked; the session hears when it goes back. */
   shownOnRequest: boolean;
   /** A dialog left for the user to answer, while the window is out. */
@@ -132,6 +138,8 @@ export interface AgentBrowserOptions {
   /** Adds a host to the saved list. */
   allowSite(site: string): Promise<void>;
   screenshotDir: string;
+  /** Where downloads are kept, a folder per session, outside any synced drive. */
+  downloads: SessionDownloads;
   setChip(sessionId: string, chip: { key: string; text: string; color: "amber" | "blue" }): void;
   clearChip(sessionId: string, key: string): void;
   publish(state: AgentBrowserState): void;
@@ -213,7 +221,19 @@ export class AgentBrowser {
 
   private async openNow(page: Page, url: string) {
     await this.authorize(page, url);
-    const failure = await this.load(page, url);
+    const begun = page.downloadsBegun;
+    let failure = await this.load(page, url);
+    // An address that answers with a file aborts the navigation. That is a download, not an error.
+    // Chrome reports the download a moment after it reports the aborted navigation.
+    if (failure?.includes("ERR_ABORTED")) {
+      const soon = Date.now() + 1_000;
+      while (page.downloadsBegun === begun && Date.now() < soon) await sleep(25);
+    }
+    if (failure && page.downloadsBegun > begun) {
+      failure = null;
+      const deadline = Date.now() + DOWNLOAD_SETTLE_MS;
+      while (Date.now() < deadline && this.options.downloads.list(page.sessionId).some((file) => file.state === "receiving")) await sleep(50);
+    }
     // The window went away while the page was loading: that is the outcome, not a slow page.
     if (this.pages.get(page.sessionId) !== page) throw new BrowserError(CLOSED_MESSAGE);
     await this.refresh(page);
@@ -224,7 +244,20 @@ export class AgentBrowser {
       ...(failure ? { loadError: failure } : {}),
       consoleErrors: page.logs.filter((entry) => entry.level === "error").length,
       ...(isGoogleSignInPrompt(page.url) ? { note: GOOGLE_SIGN_IN_NOTE } : {}),
+      ...this.freshDownloads(page.sessionId),
     };
+  }
+
+  /** Files that finished downloading since the session was last told. Paths only, never contents. */
+  private freshDownloads(sessionId: string): { downloads?: DownloadedFile[] } {
+    const files = this.options.downloads.takeNew(sessionId);
+    return files.length > 0 ? { downloads: files } : {};
+  }
+
+  /** Every file this session's browser has downloaded, and the folder they are in. */
+  downloads(sessionId: string): { folder: string; files: DownloadedFile[] } {
+    this.options.downloads.takeNew(sessionId);
+    return { folder: this.options.downloads.dirOf(sessionId), files: this.options.downloads.list(sessionId) };
   }
 
   /** Resolves with the site once this session has had a question before the user for APPROVAL_REPLY_MS. */
@@ -266,6 +299,7 @@ export class AgentBrowser {
       ...(target.coveredBy ? { coveredBy: target.coveredBy } : {}),
       ...(page.url !== before ? { navigatedTo: page.url } : {}),
       ...waiting,
+      ...this.freshDownloads(sessionId),
     };
   }
 
@@ -280,14 +314,14 @@ export class AgentBrowser {
       await this.pressKey(page, "Enter");
       waiting = await this.settle(page);
     }
-    return { typed: text.length, submitted: submit, url: page.url, ...waiting };
+    return { typed: text.length, submitted: submit, url: page.url, ...waiting, ...this.freshDownloads(sessionId) };
   }
 
   async key(sessionId: string, combo: string) {
     const page = await this.pageForInput(sessionId);
     await this.pressKey(page, combo);
     const waiting = await this.settle(page);
-    return { pressed: combo, url: page.url, ...waiting };
+    return { pressed: combo, url: page.url, ...waiting, ...this.freshDownloads(sessionId) };
   }
 
   async evaluate(sessionId: string, expression: string) {
@@ -354,6 +388,7 @@ export class AgentBrowser {
   async forget(sessionId: string): Promise<void> {
     this.close(sessionId);
     await fs.rm(path.join(this.options.screenshotDir, safeName(sessionId)), { recursive: true, force: true }).catch(() => undefined);
+    await this.options.downloads.forget(sessionId);
   }
 
   // ── What the user's side calls ───────────────────────────────────────────────────────────────
@@ -456,6 +491,10 @@ export class AgentBrowser {
     const page = this.pages.get(sessionId);
     if (!page && this.options.chrome.mode === "login") throw new BrowserError(LOGIN_OPEN_MESSAGE);
     if (!page) throw new BrowserError("이 세션은 아직 브라우저를 열지 않았습니다. browser_open으로 먼저 페이지를 여세요.");
+    if (page.downloadChip) {
+      page.downloadChip = false;
+      this.options.clearChip(sessionId, DOWNLOAD_CHIP_KEY);
+    }
     return page;
   }
 
@@ -499,7 +538,13 @@ export class AgentBrowser {
         await pipe.send("Target.setDiscoverTargets", { discover: true }, undefined, COMMAND_TIMEOUT_MS);
         // Every new tab stops before its first request, so a popup cannot slip past the site rules.
         await pipe.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, undefined, COMMAND_TIMEOUT_MS);
-        await pipe.send("Browser.setDownloadBehavior", { behavior: "deny" }, undefined, COMMAND_TIMEOUT_MS);
+        // Files arrive under random names in one folder and are moved to their session's when complete.
+        await pipe.send(
+          "Browser.setDownloadBehavior",
+          { behavior: "allowAndName", downloadPath: this.options.downloads.incomingDir, eventsEnabled: true },
+          undefined,
+          COMMAND_TIMEOUT_MS,
+        );
       })();
       const wired = { pipe, ready };
       this.wired = wired;
@@ -559,6 +604,8 @@ export class AgentBrowser {
       idleWaiters: [],
       dialog: null,
       shownOnRequest: false,
+      downloadsBegun: 0,
+      downloadChip: false,
       requests: new Map(),
     };
     this.pages.set(sessionId, page);
@@ -651,6 +698,10 @@ export class AgentBrowser {
         const page = this.pageByTarget(params.targetId);
         if (page) this.drop(page);
         else this.googlePopupClosed(String(params.targetId));
+      } else if (method === "Browser.downloadWillBegin") {
+        this.onDownloadBegin(pipe, params);
+      } else if (method === "Browser.downloadProgress") {
+        void this.onDownloadProgress(pipe, params);
       } else if (method === "Target.targetInfoChanged") {
         const page = this.pageByTarget(params.targetInfo?.targetId);
         if (page) this.noteLocation(page, params.targetInfo);
@@ -669,6 +720,36 @@ export class AgentBrowser {
         cut: () => pipe.send("Fetch.failRequest", { requestId: params.requestId, errorReason: "Aborted" }, session).catch(() => undefined),
       });
     }
+  }
+
+  /** A download belongs to the session whose page started it. One nobody can be tied to does not happen. */
+  private onDownloadBegin(pipe: CdpPipe, params: Record<string, any>): void {
+    const page = this.pageByTarget(params.frameId);
+    if (!page) {
+      pipe.send("Browser.cancelDownload", { guid: params.guid }).catch(() => undefined);
+      return;
+    }
+    page.downloadsBegun += 1;
+    this.options.downloads.begin(String(params.guid), page.sessionId, String(params.suggestedFilename ?? ""));
+  }
+
+  private async onDownloadProgress(pipe: CdpPipe, params: Record<string, any>): Promise<void> {
+    const guid = String(params.guid);
+    if (!this.options.downloads.owns(guid)) return;
+    const outcome = await this.options.downloads.progress(guid, String(params.state), Number(params.receivedBytes ?? 0));
+    if (outcome === null) return;
+    if (outcome === "too-big") {
+      pipe.send("Browser.cancelDownload", { guid }).catch(() => undefined);
+      for (const page of this.pages.values()) {
+        if (this.options.downloads.list(page.sessionId).some((file) => file.state === "receiving")) {
+          this.log(page, { kind: "request", level: "error", text: "내려받기를 끊었습니다: 500MB를 넘는 파일은 받지 않습니다." });
+        }
+      }
+      return;
+    }
+    const page = this.pages.get(outcome.sessionId);
+    if (page) page.downloadChip = true;
+    this.options.setChip(outcome.sessionId, { key: DOWNLOAD_CHIP_KEY, text: `내려받음: ${outcome.file.name.slice(0, 40)}`, color: "blue" });
   }
 
   private pageByTarget(targetId: unknown): Page | undefined {

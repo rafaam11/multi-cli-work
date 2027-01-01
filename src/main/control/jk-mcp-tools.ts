@@ -232,7 +232,7 @@ const SPECS: ToolSpec[] = [
     name: "browser_open",
     command: "browser-open",
     description:
-      "이 세션의 브라우저 창으로 주소를 연다(처음 부르면 창이 생긴다). localhost와 세션 폴더 안의 file:// 주소는 바로 열리고, 다른 사이트는 사용자가 한 번 승인해야 열린다. 승인이 15초 넘게 걸리면 pending: "site-approval"로 먼저 답하고, 사용자가 답하면 결과를 이 세션의 프롬프트로 알린다(최대 5분). 주소·제목·HTTP 상태·콘솔 오류 수를 돌려준다. 사용자가 로그인해 둔 사이트는 로그인된 채로 열린다. 구글 로그인 화면이 나오면 직접 입력하지 말고 browser_show로 사용자를 부른다(사용자가 로그인 창에서 로그인한다).",
+      "이 세션의 브라우저 창으로 주소를 연다(처음 부르면 창이 생긴다). localhost와 세션 폴더 안의 file:// 주소는 바로 열리고, 다른 사이트는 사용자가 한 번 승인해야 열린다. 승인이 15초 넘게 걸리면 pending: site-approval로 먼저 답하고, 사용자가 답하면 결과를 이 세션의 프롬프트로 알린다(최대 5분). 주소·제목·HTTP 상태·콘솔 오류 수를 돌려준다. 사용자가 로그인해 둔 사이트는 로그인된 채로 열린다. 구글 로그인 화면이 나오면 직접 입력하지 말고 browser_show로 사용자를 부른다(사용자가 로그인 창에서 로그인한다).",
     inputSchema: { type: "object", properties: { url: string("열 주소. localhost:3000처럼 써도 된다") }, required: ["url"], additionalProperties: false },
   },
   {
@@ -298,6 +298,13 @@ const SPECS: ToolSpec[] = [
     name: "browser_close",
     command: "browser-close",
     description: "이 세션의 브라우저 창을 닫는다. 로그인 상태는 남는다.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "browser_downloads",
+    command: "browser-downloads",
+    description:
+      "이 세션의 브라우저가 내려받은 파일 목록(이름·경로·크기·상태)과 그 폴더를 돌려준다. 파일은 앱 데이터 폴더의 세션별 폴더에 저장되고 500MB까지 받는다. 내용은 돌려주지 않으니 필요하면 경로를 파일 도구로 읽는다. 비밀 값이 든 파일(키·토큰)은 내용을 대화에 옮기지 말고 경로로만 다룬다.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
   },
 ];

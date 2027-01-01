@@ -85,7 +85,7 @@ describe("jk MCP tools", () => {
     expect(controlCallFor("browser_open", { url: "localhost:3000" })).toEqual({ command: "browser-open", args: { url: "localhost:3000" } });
     expect(controlCallFor("browser_type", { ref: 2, text: "hi", submit: true })).toEqual({ command: "browser-type", args: { ref: 2, text: "hi", submit: true } });
     expect(JK_MCP_TOOLS.filter((tool) => tool.name.startsWith("browser_")).map((tool) => tool.name)).toEqual([
-      "browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_key", "browser_eval", "browser_logs", "browser_screenshot", "browser_show", "browser_close",
+      "browser_open", "browser_snapshot", "browser_click", "browser_type", "browser_key", "browser_eval", "browser_logs", "browser_screenshot", "browser_show", "browser_close", "browser_downloads",
     ]);
   });
 
