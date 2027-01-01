@@ -49,6 +49,12 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
         return;
       }
       response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      if (url === "/console") {
+        const menu = Array.from({ length: 40 }, (_, index) => `<a href="/menu-${index}">메뉴 ${index}</a>`).join("");
+        const rows = Array.from({ length: 700 }, (_, index) => `<p>행 ${index} — 이 줄은 개요가 잘릴 만큼 길어야 해서 글자를 채운다</p>`).join("");
+        response.end(html("Console", `<nav>${menu}</nav><main><h1>서비스 계정</h1>${rows}<button onclick="document.title='pressed'">끝 버튼</button></main>`));
+        return;
+      }
       if (url === "/") {
         response.end(
           html(
@@ -201,6 +207,33 @@ describe.skipIf(!enabled)("a session's browser on a real Chrome", () => {
     expect(await browser.evaluate("s1", "document.getElementById('out').textContent")).toEqual({ result: '"picked:보고서.csv:8"' });
     await expect(browser.upload("s1", input, "C:/Windows/win.ini")).rejects.toThrow("세션 폴더 밖의 파일은 올릴 수 없습니다.");
     await expect(browser.upload("s1", refOf(snapshot.outline, "눌러 보기"), "보고서.csv")).rejects.toThrow("파일을 고르는 입력이 아닙니다");
+  }, 60_000);
+
+  it("reads only the main region, and continues an outline that was cut, with the same element numbers", async () => {
+    await browser.open("s1", `http://127.0.0.1:${port}/console`);
+    const whole = (await browser.snapshot("s1", null)) as { outline: string; truncated: boolean; next?: number };
+    expect(whole.outline).toContain("메뉴 0");
+
+    const main = (await browser.snapshot("s1", null, { main: true, from: 0 })) as { outline: string; truncated: boolean; next?: number; elements: number };
+    expect(main.outline.startsWith("# 서비스 계정")).toBe(true);
+    expect(main.outline).not.toContain("메뉴 0");
+    expect(main.truncated).toBe(true);
+    expect(main.next).toBeGreaterThan(100);
+    expect(main.outline).not.toContain("끝 버튼");
+    // Every element is numbered even when its line was cut off: the button is the only one in main.
+    expect(main.elements).toBe(1);
+
+    const rest = (await browser.snapshot("s1", null, { main: true, from: main.next! })) as { outline: string; truncated: boolean; next?: number };
+    const lastShown = Number(/행 (\d+)/.exec(main.outline.trimEnd().split("\n").at(-1)!)![1]);
+    expect(rest.outline.startsWith(`행 ${lastShown + 1} `)).toBe(true);
+    const tail = rest.truncated ? ((await browser.snapshot("s1", null, { main: true, from: rest.next! })) as { outline: string }) : rest;
+    expect(tail.outline).toContain('[0] button "끝 버튼"');
+    await browser.click("s1", 0);
+    expect(browser.state().pages[0].title).toBe("pressed");
+
+    // A page with no main region is given whole, and says so.
+    await browser.open("s1", `http://127.0.0.1:${port}/plain`);
+    expect(await browser.snapshot("s1", null, { main: true, from: 0 })).toMatchObject({ note: expect.stringContaining("본문 영역") });
   }, 60_000);
 
   it("dismisses an alert in the hidden window so the page keeps running", async () => {

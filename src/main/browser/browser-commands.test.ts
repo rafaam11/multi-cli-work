@@ -26,6 +26,7 @@ describe("browser commands", () => {
     await handleBrowserCommand("browser-open", { url: "localhost:3000" }, "s1", browser);
     await handleBrowserCommand("browser-snapshot", {}, "s1", browser);
     await handleBrowserCommand("browser-snapshot", { selector: "main" }, "s1", browser);
+    await handleBrowserCommand("browser-snapshot", { main: true, from: 40 }, "s1", browser);
     await handleBrowserCommand("browser-click", { ref: 3 }, "s1", browser);
     await handleBrowserCommand("browser-type", { ref: 0, text: "" }, "s1", browser);
     await handleBrowserCommand("browser-type", { ref: 1, text: "hi", submit: true, clear: false }, "s1", browser);
@@ -39,8 +40,10 @@ describe("browser commands", () => {
     expect(browser.upload).toHaveBeenCalledWith("s1", 4, "out/a.csv");
     await expect(handleBrowserCommand("browser-upload", { ref: 4 }, "s1", browser)).rejects.toThrow("path이(가) 필요합니다.");
     expect(browser.open).toHaveBeenCalledWith("s1", "localhost:3000");
-    expect(browser.snapshot).toHaveBeenNthCalledWith(1, "s1", null);
-    expect(browser.snapshot).toHaveBeenNthCalledWith(2, "s1", "main");
+    expect(browser.snapshot).toHaveBeenNthCalledWith(1, "s1", null, { main: false, from: 0 });
+    expect(browser.snapshot).toHaveBeenNthCalledWith(2, "s1", "main", { main: false, from: 0 });
+    expect(browser.snapshot).toHaveBeenNthCalledWith(3, "s1", null, { main: true, from: 40 });
+    await expect(handleBrowserCommand("browser-snapshot", { from: -1 }, "s1", browser)).rejects.toThrow("from은 0 이상의 줄 번호입니다.");
     expect(browser.click).toHaveBeenCalledWith("s1", 3);
     expect(browser.type).toHaveBeenNthCalledWith(1, "s1", 0, "", false, true);
     expect(browser.type).toHaveBeenNthCalledWith(2, "s1", 1, "hi", true, false);

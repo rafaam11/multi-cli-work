@@ -7,7 +7,7 @@ import type { BrowserKind } from "./chrome-locator";
 import { GOOGLE_ACCOUNT_NOTE, GOOGLE_SIGN_IN_NOTE, isGoogleAccountHost, isGoogleSignInPrompt } from "./google-signin";
 import { keyEvents } from "./key-input";
 import { classifyUrl, insideRoot, normalizeUrl } from "./origin-policy";
-import { focusForTypingExpression, locateExpression, snapshotExpression } from "./page-snapshot";
+import { focusForTypingExpression, locateExpression, snapshotExpression, type SnapshotOptions } from "./page-snapshot";
 import type { DownloadedFile, SessionDownloads } from "./session-downloads";
 
 /**
@@ -275,9 +275,9 @@ export class AgentBrowser {
     return { promise, cancel: () => clearInterval(clock) };
   }
 
-  async snapshot(sessionId: string, selector: string | null) {
+  async snapshot(sessionId: string, selector: string | null, options: SnapshotOptions = { main: false, from: 0 }) {
     const page = this.requirePage(sessionId);
-    const result = (await this.evaluateValue(page, snapshotExpression(selector))) as { error?: string };
+    const result = (await this.evaluateValue(page, snapshotExpression(selector, options))) as { error?: string };
     if (result?.error) throw new BrowserError(result.error);
     await this.refresh(page);
     return isGoogleSignInPrompt(page.url) ? { ...result, note: GOOGLE_SIGN_IN_NOTE } : result;

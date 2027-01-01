@@ -14,9 +14,17 @@
 
 export const SNAPSHOT_MAX_CHARS = 20_000;
 
-const SNAPSHOT_SOURCE = String.raw`function (selector, maxChars) {
+const SNAPSHOT_SOURCE = String.raw`function (selector, maxChars, mainOnly, from) {
   var root = selector ? document.querySelector(selector) : document.body;
   if (!root) return { error: "selector와 맞는 요소가 없습니다: " + selector };
+  var note = null;
+  if (!selector && mainOnly) {
+    var region = document.querySelector("main") || document.querySelector("[role=main]");
+    if (region) root = region;
+    else note = "이 페이지에는 본문 영역(main)이 없어 전체를 돌려줍니다.";
+  }
+  var count = 0;
+  var next = null;
   var refs = [];
   var lines = [];
   var size = 0;
@@ -28,9 +36,14 @@ const SNAPSHOT_SOURCE = String.raw`function (selector, maxChars) {
     var flat = String(text == null ? "" : text).replace(/\s+/g, " ").trim();
     return flat.length > limit ? flat.slice(0, limit) + "…" : flat;
   }
+  // Every line is counted, and every element numbered, whether or not its line is returned:
+  // a later call that continues from "next" must see the same numbers.
   function push(line) {
-    if (truncated || !line) return;
-    if (size + line.length + 1 > maxChars) { truncated = true; return; }
+    if (!line) return;
+    var index = count;
+    count += 1;
+    if (index < from || truncated) return;
+    if (size + line.length + 1 > maxChars) { truncated = true; next = index; return; }
     lines.push(line);
     size += line.length + 1;
   }
@@ -100,7 +113,6 @@ const SNAPSHOT_SOURCE = String.raw`function (selector, maxChars) {
   }
   function tagIsNot(element, tag) { return element.tagName !== tag; }
   function walk(node) {
-    if (truncated) return;
     if (node.nodeType === 3) { inline += node.nodeValue || ""; return; }
     if (node.nodeType !== 1) return;
     var element = node;
@@ -145,6 +157,8 @@ const SNAPSHOT_SOURCE = String.raw`function (selector, maxChars) {
     scroll: Math.round(scrollY) + "/" + Math.max(0, Math.round(document.documentElement.scrollHeight - innerHeight)),
     elements: refs.length,
     truncated: truncated,
+    next: next === null ? undefined : next,
+    note: note === null ? undefined : note,
     outline: lines.join("\n")
   };
 }`;
@@ -180,6 +194,14 @@ const FOCUS_SOURCE = String.raw`function (ref, clear) {
 
 const call = (source: string, ...args: unknown[]) => `(${source})(${args.map((arg) => JSON.stringify(arg)).join(", ")})`;
 
-export const snapshotExpression = (selector: string | null, maxChars = SNAPSHOT_MAX_CHARS) => call(SNAPSHOT_SOURCE, selector, maxChars);
+export interface SnapshotOptions {
+  /** Only the page's main region (`main`, then `[role=main]`), when no selector is given. */
+  main: boolean;
+  /** The line to start from: the `next` of an outline that was cut. */
+  from: number;
+}
+
+export const snapshotExpression = (selector: string | null, options: SnapshotOptions = { main: false, from: 0 }, maxChars = SNAPSHOT_MAX_CHARS) =>
+  call(SNAPSHOT_SOURCE, selector, maxChars, options.main, options.from);
 export const locateExpression = (ref: number) => call(LOCATE_SOURCE, ref);
 export const focusForTypingExpression = (ref: number, clear: boolean) => call(FOCUS_SOURCE, ref, clear);

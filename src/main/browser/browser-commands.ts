@@ -5,7 +5,7 @@
 
 export interface BrowserCommandTarget {
   open(sessionId: string, url: string): Promise<unknown>;
-  snapshot(sessionId: string, selector: string | null): Promise<unknown>;
+  snapshot(sessionId: string, selector: string | null, options: { main: boolean; from: number }): Promise<unknown>;
   click(sessionId: string, ref: number): Promise<unknown>;
   type(sessionId: string, ref: number, text: string, submit: boolean, clear: boolean): Promise<unknown>;
   key(sessionId: string, combo: string): Promise<unknown>;
@@ -42,6 +42,12 @@ function ref(value: unknown): number {
   return value;
 }
 
+function lineNumber(value: unknown): number {
+  if (value === undefined) return 0;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 10_000_000) throw new Error("from은 0 이상의 줄 번호입니다.");
+  return value;
+}
+
 export async function handleBrowserCommand(
   command: string,
   args: Record<string, unknown>,
@@ -54,7 +60,10 @@ export async function handleBrowserCommand(
     case "browser-open":
       return browser.open(callerSessionId, text(args.url, "url", MAX_URL_LENGTH));
     case "browser-snapshot":
-      return browser.snapshot(callerSessionId, args.selector === undefined ? null : text(args.selector, "selector", 1_000));
+      return browser.snapshot(callerSessionId, args.selector === undefined ? null : text(args.selector, "selector", 1_000), {
+        main: flag(args.main, "main"),
+        from: lineNumber(args.from),
+      });
     case "browser-click":
       return browser.click(callerSessionId, ref(args.ref));
     case "browser-type":

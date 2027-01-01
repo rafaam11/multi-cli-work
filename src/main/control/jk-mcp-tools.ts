@@ -239,8 +239,16 @@ const SPECS: ToolSpec[] = [
     name: "browser_snapshot",
     command: "browser-snapshot",
     description:
-      "지금 페이지에 보이는 글과, 누르거나 입력할 수 있는 요소를 [번호]와 함께 개요로 돌려준다. 번호는 browser_click·browser_type의 ref로 쓴다. 페이지가 바뀌면 다시 받아야 한다. 길면 잘리니 selector로 범위를 좁힌다.",
-    inputSchema: { type: "object", properties: { selector: string("이 CSS 선택자 안쪽만") }, additionalProperties: false },
+      "지금 페이지에 보이는 글과, 누르거나 입력할 수 있는 요소를 [번호]와 함께 개요로 돌려준다. 번호는 browser_click·browser_type의 ref로 쓴다. 페이지가 바뀌면 다시 받아야 한다. 메뉴가 긴 사이트는 main: true로 본문만 받는다. 길어서 잘리면(truncated) 결과의 next를 from에 넣어 이어 받는다. 같은 범위라면 이어 받아도 번호는 같다.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        selector: string("이 CSS 선택자 안쪽만"),
+        main: boolean("메뉴·머리말을 빼고 본문 영역(main)만. selector를 주면 무시된다"),
+        from: integer("이 줄부터(잘린 결과의 next)", 0, 10000000),
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "browser_click",
